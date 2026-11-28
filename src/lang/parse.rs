@@ -74,6 +74,10 @@ pub fn expr_and_item_parsers<
         .map(|x| SyntaxExpr::Atom(Expr::Var(x)))
         .labelled("variable");
 
+    let import = just(Token::Import)
+        .ignore_then(select! { Token::Path(path) => path }.labelled("import path"))
+        .map(|path| SyntaxExpr::Atom(Expr::Import(path)));
+
     let binder = just(Token::Opl)
         .to(OpAssoc::Left)
         .or(just(Token::Opr).to(OpAssoc::Right))
@@ -118,7 +122,7 @@ pub fn expr_and_item_parsers<
         )))
         .labelled("parenthesized expression");
 
-    let atom = choice((lit, var))
+    let atom = choice((lit, var, import))
         .map_with(|expr, e| Spanned::new(expr, e.span()))
         .or(choice((block, paren)));
 
@@ -1214,12 +1218,13 @@ mod tests {
                     .map((src.len()..src.len()).into(), Spanned::as_parts),
             )
             .into_errors();
-        assert!(errors.iter().any(|error| {
-            &src[error.span().into_range()] == "opr 1 x @ (0 | 1)"
-                && error
-                    .to_string()
-                    .contains("expected unannotated `x`, found `opr 1 x`")
-        }));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(
+            error.to_string(),
+            "Expected matching bind annotations: expected unannotated `x`, but got `opr 1 x`"
+        );
+        assert_eq!(&src[error.span().into_range()], "opr 1 x @ (0 | 1)");
     }
 
     #[test]

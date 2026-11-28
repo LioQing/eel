@@ -16,14 +16,21 @@ fn test_monad_operations_require_local_bindings() {
 }
 
 #[test]
+fn test_monad_constructor_is_not_builtin() {
+    assert_failure(
+        &SourceFile::new("Monad").run(),
+        "Variable `Monad` not found",
+    );
+}
+
+#[test]
 fn test_generic_chain_with_custom_and_io_monads() {
     let output = SourceFile::new(
-        "let increment = fn(ops, action) {
-            case (ops) {
-                Monad(bind, return) => { let x <- action return(x + 1). }
-            }
+        "let increment = fn((bind, return), action) {
+             let x <- action
+             return(x + 1).
          }
-         let Identity = Monad(fn(x, next) next(x)., fn(x) x)
+         let Identity = (fn(x, next) next(x)., fn(x) x)
          let n = increment(Identity, 40).
          let plan = increment(IoMonad, io_return(n).).
          Io(plan io_bind print)",
@@ -36,7 +43,7 @@ fn test_generic_chain_with_custom_and_io_monads() {
 fn test_nested_let_bind_captures_results() {
     let file = SourceFile::new(
         "Io(case IoMonad {
-            Monad(bind, return) => {
+            (bind, return) => {
                 let x <- return(20).
                 let y <- return(x + 2).
                 let _ <- print(y).
@@ -61,7 +68,7 @@ fn test_let_bind_uses_local_operator_and_defers_body() {
 #[test]
 fn test_bind_destructures_the_result_with_pattern_fixity() {
     let file = SourceFile::new(
-        "let Monad(bind, return) = IoMonad
+        "let (bind, return) = IoMonad
          Io(let (x, opr 1 sub) <- return((10, -)).
             return(x sub 3 sub 2).)",
     );
@@ -153,8 +160,10 @@ fn test_invalid_io_result_preserves_earlier_output() {
     let output = file.run();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(output.stdout, b"7\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("Exit code must be in 0..=255, got 256")
+        stderr.contains("Expected exit code to be in 0..=255, but got 256"),
+        "{stderr}"
     );
     assert_source_diagnostic(&output, &file.0);
 }

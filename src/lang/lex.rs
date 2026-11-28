@@ -52,14 +52,23 @@ pub fn lexer<'src>()
         text::unicode::keyword("unit").to(Token::Unit),
     ));
 
+    let path = any()
+        .filter(|c: &char| !matches!(c, '"' | '\n' | '\r'))
+        .repeated()
+        .to_slice()
+        .delimited_by(just('"'), just('"'))
+        .map(Token::Path)
+        .labelled("import path");
+
     let ident = any()
         .filter(|c: &char| {
-            !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '|' | '@')
+            !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '|' | '@' | '"')
         })
         .repeated()
         .at_least(1)
         .to_slice()
         .map(|s| match s {
+            "import" => Token::Import,
             "=>" => Token::PattArm,
             "<-" => Token::BindArrow,
             "=" => Token::Assign,
@@ -72,6 +81,7 @@ pub fn lexer<'src>()
         int,
         ctrl.map(Ok),
         keyword.map(Ok),
+        path.map(Ok),
         ident.map(Ok),
     ));
 
@@ -228,6 +238,18 @@ mod tests {
             Token::Ident("🦀"),
             Token::Ident("::<>"),
             Token::Ident("a+b"),
+        );
+    }
+
+    #[test]
+    fn test_import_paths() {
+        assert_lex!(
+            r#"import "./a // b.eel" import ".\other.eel" import+"#,
+            Token::Import,
+            Token::Path("./a // b.eel"),
+            Token::Import,
+            Token::Path(r".\other.eel"),
+            Token::Ident("import+"),
         );
     }
 

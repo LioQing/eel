@@ -7,13 +7,15 @@ use chumsky::prelude::*;
 
 use crate::lang::{
     builtin,
-    declare::{Spanned, Value},
+    declare::{ModuleContext, Spanned, Value},
+    diagnostic::Diagnostic,
     fixity, interp, parse,
 };
 
 use super::{
+    imports::Imports,
     io_action::{self, ActionError},
-    source::{Diagnostic, SourceMap},
+    source::SourceMap,
 };
 
 #[derive(Debug)]
@@ -62,7 +64,8 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
 
     let arena = typed_arena::Arena::new();
     let mut sources = SourceMap::new(&arena);
-    let source = sources.add(filename.to_string_lossy().into_owned(), src);
+    let path = std::fs::canonicalize(filename).unwrap_or_else(|_| filename.to_path_buf());
+    let source = sources.add(filename.to_string_lossy().into_owned(), Some(path), src);
     let toks = match source.lex() {
         Ok(toks) => toks,
         Err(errors) => {
@@ -91,11 +94,15 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
     let mut output = io::stdout().lock();
     let mut diagnostics = io::stderr().lock();
 
-    let result = interp::eval(&expr, builtin::env())
-        .map_err(ActionError::Runtime)
+    let mut imports = Imports::default();
+    let mut load_module = |path, span| imports.load(&mut sources, path, span);
+    let mut modules = ModuleContext::new(&mut load_module);
+    let result = interp::eval(&expr, builtin::env(), &mut modules)
+        .map_err(ActionError::Diagnostic)
         .and_then(|value| {
             io_action::run_result(
                 Spanned::new(value, expr.span),
+                &mut modules,
                 &mut output,
                 &mut diagnostics,
             )
@@ -104,9 +111,9 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
     let value = match result {
         Ok(value) => value,
         Err(ActionError::Output(error)) => return Err(RunError::Output(error)),
-        Err(ActionError::Runtime(e)) => {
+        Err(ActionError::Diagnostic(error)) => {
             sources
-                .write_diagnostics([e.into()], &mut diagnostics)
+                .write_diagnostics([error], &mut diagnostics)
                 .map_err(RunError::Output)?;
             return Err(RunError::Runtime);
         }
@@ -116,7 +123,7 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
         Value::Unit => return Ok(0),
         Value::Int(code) => match u8::try_from(code) {
             Ok(code) => return Ok(code),
-            Err(_) => format!("Exit code must be in 0..=255, got {code}"),
+            Err(_) => format!("Expected exit code to be in 0..=255, but got {code}"),
         },
         _ => "Expected an integer exit code or `unit`".into(),
     };

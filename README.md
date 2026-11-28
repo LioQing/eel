@@ -108,6 +108,33 @@ function returns that value without forcing it, so accesses and calls can
 be chained. The field name must immediately follow the dot, so `f(x). + 1`
 still adds `1` to the result of `f(x).`.
 
+### File imports
+
+`import "./list.eel"` loads a file when the import expression runs and
+returns a struct, as if the file were the body of `fn() { ... }()`.
+Write the file as an ordinary expression, ending with `unit` if it only
+defines bindings.
+
+```eel
+let list = import "./list.eel"
+let xs = list.cons(1, list.cons(2, list.nil()))
+list.length(xs).
+// 2
+```
+
+The top-level bindings are fields. Accessing a field evaluates declarations
+without running the final expression. Use `list.` to evaluate the full body.
+The module sees built-ins, not the caller's bindings or operator declarations.
+
+Relative paths are resolved from the file containing the import, or from
+the working directory for REPL input. The path must be double-quoted;
+backslashes are literal. Each resolved file is loaded once per run or REPL
+session, so constructors from different imports of the same file match.
+Imports can refer back to one another as values, but a field or result that
+depends on itself is an error.
+
+Try `cargo run -- examples/imports/main.eel` for a runnable example.
+
 ### Tuples
 
 Tuples are positional values. `(x, y)` is a pair, `(x,)` is a one-element
@@ -165,22 +192,22 @@ and checks types at runtime.
 
 ## Monad operations
 
-The builtin `Monad` constructor pairs a binary `bind` function with a unary
-`return` function. Match the pair to use both operations in the same scope:
+Use a tuple to pair a binary `bind` function with a unary `return` function.
+Destructure the pair to bring both operations into scope:
 
 ```text
-let increment = fn(Monad(bind, return), action) {
+let increment = fn((bind, return), action) {
     let x <- action
     return(x + 1).
 }
 
-let Identity = Monad(fn(x, next) next(x)., fn(x) x)
+let Identity = (fn(x, next) next(x)., fn(x) x)
 increment(Identity, 41).
 // 42
 ```
 
-`IoMonad` pairs `io_bind` and `io_return`. There is no global `bind` or
-`return`: the `Monad(bind, return)` pattern above introduces both locally.
+`IoMonad` is the tuple `(io_bind, io_return)`. There is no global `bind` or
+`return`: the `(bind, return)` pattern above introduces both locally.
 With the same `increment`, `Io(increment(IoMonad, io_return(41).).)` runs
 the I/O plan as the final expression.
 
@@ -206,7 +233,7 @@ Use `let x <- action` to name the result for the rest of the expression:
 
 ```text
 Io(
-    let Monad(bind, return) = IoMonad
+    let (bind, return) = IoMonad
     let x <- return(20).
     let y <- return(x + 2).
     let _ <- print(y).

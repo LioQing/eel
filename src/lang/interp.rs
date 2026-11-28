@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{builtin, declare::*};
+use super::{builtin, declare::*, diagnostic::Diagnostic};
 
 fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<ClosureGroup<'src>>) {
     for (member, def) in group.members.iter().enumerate() {
@@ -23,14 +23,14 @@ fn insert_bindings<'src>(env: &mut Env<'src>, bindings: impl IntoIterator<Item =
 
 fn prepare_closure_call<'src>(
     closure: &Closure<'src>,
-    args: impl ExactSizeIterator<Item = Result<(Rc<Value<'src>>, Option<Span>), Error>>,
+    args: impl ExactSizeIterator<Item = Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>>,
     call_span: Span,
     callee_span: Span,
-) -> Result<Struct<'src>, Error> {
+) -> Result<Struct<'src>, Diagnostic> {
     let name = closure.name;
     let ClosureDef { params, body, .. } = closure.definition();
     if params.len() != args.len() {
-        return Err(Error::new(
+        return Err(Diagnostic::new(
             call_span,
             format!(
                 "Expected {} arguments for function {}, but got {}",
@@ -58,7 +58,7 @@ fn prepare_closure_call<'src>(
             let (value, span) = arg?;
             let bindings =
                 require_match(patt, &value, &pattern_env).map_err(|error| match span {
-                    Some(span) => error.with_secondary(span, "Argument passed here"),
+                    Some(span) => error.with_related(span, "Argument passed here"),
                     None => error,
                 })?;
             param_names.extend(bindings.iter().map(|binding| binding.name));
@@ -72,7 +72,7 @@ fn prepare_closure_call<'src>(
 
             Ok(StructArg { name, value })
         })
-        .collect::<Result<_, Error>>()?;
+        .collect::<Result<_, Diagnostic>>()?;
 
     Ok(Struct {
         ctor: closure.definition().id,
@@ -88,7 +88,7 @@ fn match_fields<'a, 'src: 'a>(
     patterns: &[Spanned<Patt<'src>>],
     values: impl ExactSizeIterator<Item = &'a Rc<Value<'src>>>,
     env: &Env<'src>,
-) -> Option<Result<Bindings<'src>, Error>> {
+) -> Option<Result<Bindings<'src>, Diagnostic>> {
     if patterns.len() != values.len() {
         return None;
     }
@@ -110,7 +110,7 @@ fn match_patt<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &Rc<Value<'src>>,
     env: &Env<'src>,
-) -> Option<Result<Bindings<'src>, Error>> {
+) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
@@ -150,12 +150,12 @@ fn match_patt<'src>(
     }
 }
 
-fn validate_operator_arity(name: Option<&str>, arity: usize, span: Span) -> Result<(), Error> {
+fn validate_operator_arity(name: Option<&str>, arity: usize, span: Span) -> Result<(), Diagnostic> {
     if arity == 2 {
         return Ok(());
     }
 
-    Err(Error::new(
+    Err(Diagnostic::new(
         span,
         format!(
             "Expected an operator, which is a function with exactly 2 parameters, but {} has {arity}",
@@ -169,9 +169,9 @@ fn require_match<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &Rc<Value<'src>>,
     env: &Env<'src>,
-) -> Result<Bindings<'src>, Error> {
+) -> Result<Bindings<'src>, Diagnostic> {
     match_patt(patt, value, env).ok_or_else(|| {
-        Error::new(
+        Diagnostic::new(
             patt.span,
             format!("Pattern {} did not match value {value}", patt.value),
         )
@@ -182,10 +182,10 @@ fn validated_binding<'src>(
     binder: Binder<'src>,
     value: Rc<Value<'src>>,
     span: Span,
-) -> Result<Binding<'src>, Error> {
+) -> Result<Binding<'src>, Diagnostic> {
     if binder.fixity.is_some() {
         let Value::Closure(closure) = value.as_ref() else {
-            return Err(Error::new(
+            return Err(Diagnostic::new(
                 span,
                 format!(
                     "Expected an operator, which is a function with exactly 2 parameters, but got {value}"
@@ -207,11 +207,12 @@ pub fn bind<'src>(
     patt: &Spanned<Patt<'src>>,
     expr: &Spanned<Expr<'src>>,
     env: &mut Env<'src>,
-) -> Result<(), Error> {
+    modules: &mut ModuleContext<'_, 'src>,
+) -> Result<(), Diagnostic> {
     let Patt::Var(binder) = patt.value else {
-        let value = Rc::new(eval(expr, env.clone())?);
+        let value = Rc::new(eval(expr, env.clone(), modules)?);
         let bindings = require_match(patt, &value, env)
-            .map_err(|error| error.with_secondary(expr.span, "Initializer supplied here"))?;
+            .map_err(|error| error.with_related(expr.span, "Initializer supplied here"))?;
 
         insert_bindings(env, bindings);
         return Ok(());
@@ -233,7 +234,7 @@ pub fn bind<'src>(
             member: 0,
         }),
         _ => {
-            let mut v = eval(expr, env.clone())?;
+            let mut v = eval(expr, env.clone(), modules)?;
             // An alias changes the display and struct name, not the scope.
             if let Value::Closure(closure) = &mut v {
                 closure.name = Some(binder.name);
@@ -243,7 +244,7 @@ pub fn bind<'src>(
     };
 
     let binding = validated_binding(binder, Rc::new(v), patt.span)
-        .map_err(|error| error.with_secondary(expr.span, "Initializer supplied here"))?;
+        .map_err(|error| error.with_related(expr.span, "Initializer supplied here"))?;
 
     env.insert_mut(binding.name, binding.value);
     Ok(())
@@ -253,7 +254,7 @@ pub fn bind<'src>(
 pub fn bind_rec_group<'src>(
     members: &[RecFn<'src, Rc<Spanned<Expr<'src>>>>],
     env: &mut Env<'src>,
-) -> Result<(), Error> {
+) -> Result<(), Diagnostic> {
     for member in members {
         if member.binder.value.fixity.is_some() {
             validate_operator_arity(
@@ -288,16 +289,18 @@ pub fn eval_unary_closure<'src>(
     closure: &Closure<'src>,
     arg: Rc<Value<'src>>,
     span: Span,
-) -> Result<Value<'src>, Error> {
+    modules: &mut ModuleContext<'_, 'src>,
+) -> Result<Value<'src>, Diagnostic> {
     // The runner supplies an evaluated value, not a source-level argument.
     let applied = prepare_closure_call(closure, std::iter::once(Ok((arg, None))), span, span)?;
-    eval(&applied.body, applied.applied_env)
+    eval(&applied.body, applied.applied_env, modules)
 }
 
 fn eval_field<'src>(
     applied: Struct<'src>,
     field: Spanned<&'src str>,
-) -> Result<Value<'src>, Error> {
+    modules: &mut ModuleContext<'_, 'src>,
+) -> Result<Value<'src>, Diagnostic> {
     let Struct {
         body,
         mut applied_env,
@@ -310,7 +313,7 @@ fn eval_field<'src>(
     loop {
         expr = match &expr.value {
             Expr::Let(Let { patt, init, body }) => {
-                bind(patt, init, &mut applied_env)?;
+                bind(patt, init, &mut applied_env, modules)?;
                 if !is_local {
                     patt.value
                         .visit_binders(&mut |binder| is_local |= binder.name == field.value);
@@ -332,53 +335,82 @@ fn eval_field<'src>(
         .get(field.value)
         .filter(|_| is_local)
         .map(|value| value.as_ref().clone())
-        .ok_or_else(|| Error::new(field.span, format!("Struct has no field `{}`", field.value)))
+        .ok_or_else(|| {
+            Diagnostic::new(field.span, format!("Struct has no field `{}`", field.value))
+        })
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
-pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Error> {
+pub fn eval<'src>(
+    expr: &Spanned<Expr<'src>>,
+    env: Env<'src>,
+    modules: &mut ModuleContext<'_, 'src>,
+) -> Result<Value<'src>, Diagnostic> {
     Ok(match &expr.value {
         Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
         Expr::Lit(v) => v.clone(),
         Expr::Var(x) => env
             .get(*x)
             .map(|v| v.as_ref().clone())
-            .ok_or_else(|| Error::new(expr.span, format!("Variable `{x}` not found")))?,
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
+        Expr::Import(path) => Value::Struct((modules.load_module)(path, expr.span)?),
         Expr::Tuple(elements) => Value::Tuple(
             elements
                 .iter()
-                .map(|element| eval(element, env.clone()).map(Rc::new))
+                .map(|element| eval(element, env.clone(), modules).map(Rc::new))
                 .collect::<Result<_, _>>()?,
         ),
-        Expr::Call(Call { callee, args }) => match eval(callee, env.clone())? {
+        Expr::Call(Call { callee, args }) => match eval(callee, env.clone(), modules)? {
             Value::Closure(closure) => Value::Struct(prepare_closure_call(
                 &closure,
                 args.value.iter().map(|arg| {
-                    eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span)))
+                    eval(arg, env.clone(), modules).map(|value| (Rc::new(value), Some(arg.span)))
                 }),
                 expr.span,
                 callee.span,
             )?),
             v @ Value::Struct(_) => {
-                return Err(Error::new(
+                return Err(Diagnostic::new(
                     expr.span,
                     format!("Expected a function, but got {v}. Use `.` to evaluate it"),
                 ));
             }
             v => {
-                return Err(Error::new(
+                return Err(Diagnostic::new(
                     expr.span,
                     format!("Expected a function, but got {v}"),
                 ));
             }
         },
-        Expr::Eval(Eval { operand, field }) => match eval(operand, env)? {
-            Value::Struct(applied) => match field {
-                Some(field) => eval_field(applied, *field)?,
-                None => eval(&applied.body, applied.applied_env)?,
-            },
+        Expr::Eval(Eval { operand, field }) => match eval(operand, env, modules)? {
+            Value::Struct(applied) => {
+                // An import can refer back to an existing module as a value. Reject only
+                // a field or result that depends on itself while it is being evaluated.
+                let key = match applied.ctor {
+                    DefinitionId::Module(id) => Some((id, field.map(|field| field.value))),
+                    _ => None,
+                };
+
+                if let Some(key) = key
+                    && !modules.active_modules.insert(key)
+                {
+                    return Err(Diagnostic::new(expr.span, "Circular module evaluation")
+                        .with_related(key.0, "Module defined here"));
+                }
+
+                let result = match field {
+                    Some(field) => eval_field(applied, *field, modules),
+                    None => eval(&applied.body, applied.applied_env, modules),
+                };
+
+                if let Some(key) = key {
+                    modules.active_modules.remove(&key);
+                }
+
+                result?
+            }
             v => {
-                return Err(Error::new(
+                return Err(Diagnostic::new(
                     expr.span,
                     format!("Expected a struct, but got {v}"),
                 ));
@@ -398,7 +430,7 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
             member: 0,
         }),
         Expr::Case(Case { scrutinee, arms }) => {
-            let v = Rc::new(eval(scrutinee, env.clone())?);
+            let v = Rc::new(eval(scrutinee, env.clone(), modules)?);
 
             let (patt_bindings, body) = arms
                 .value
@@ -407,18 +439,18 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
                     match_patt(patt, &v, &env).map(|bindings| (bindings, body))
                 })
                 .ok_or_else(|| {
-                    Error::new(expr.span, format!("No pattern matched for value {v}"))
+                    Diagnostic::new(expr.span, format!("No pattern matched for value {v}"))
                 })?;
 
             let bindings = patt_bindings
-                .map_err(|error| error.with_secondary(scrutinee.span, "Value matched here"))?;
+                .map_err(|error| error.with_related(scrutinee.span, "Value matched here"))?;
 
             let mut new_env = env;
             insert_bindings(&mut new_env, bindings);
 
-            eval(body, new_env)?
+            eval(body, new_env, modules)?
         }
-        Expr::Op(Op { lhs, op, rhs }) => match eval(op, env.clone())? {
+        Expr::Op(Op { lhs, op, rhs }) => match eval(op, env.clone(), modules)? {
             Value::Closure(closure) => {
                 let name = closure.name;
 
@@ -427,16 +459,17 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
                 let applied = prepare_closure_call(
                     &closure,
                     [lhs, rhs].into_iter().map(|arg| {
-                        eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span)))
+                        eval(arg, env.clone(), modules)
+                            .map(|value| (Rc::new(value), Some(arg.span)))
                     }),
                     expr.span,
                     op.span,
                 )?;
 
-                eval(&applied.body, applied.applied_env)?
+                eval(&applied.body, applied.applied_env, modules)?
             }
             v => {
-                return Err(Error::new(
+                return Err(Diagnostic::new(
                     op.span,
                     format!("Expected an operator, but got {v}"),
                 ));
@@ -444,15 +477,15 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
         },
         Expr::Let(Let { patt, init, body }) => {
             let mut new_env = env;
-            bind(patt, init, &mut new_env)?;
-            eval(body, new_env)?
+            bind(patt, init, &mut new_env, modules)?;
+            eval(body, new_env, modules)?
         }
         Expr::LetRec(LetRec { bindings, body }) => {
             let mut new_env = env;
             bind_rec_group(bindings, &mut new_env)?;
-            eval(body, new_env)?
+            eval(body, new_env, modules)?
         }
-        Expr::Scope(body) => eval(body, env)?,
+        Expr::Scope(body) => eval(body, env, modules)?,
         Expr::Builtin(f) => f(expr, &env)?,
     })
 }
@@ -460,6 +493,27 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn no_module_loader<'src>(_: &'src str, span: Span) -> Result<Struct<'src>, Diagnostic> {
+        Err(Diagnostic::new(span, "No module loader"))
+    }
+
+    fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
+        super::eval(expr, env, &mut ModuleContext::new(&mut no_module_loader))
+    }
+
+    fn bind<'src>(
+        patt: &Spanned<Patt<'src>>,
+        expr: &Spanned<Expr<'src>>,
+        env: &mut Env<'src>,
+    ) -> Result<(), Diagnostic> {
+        super::bind(
+            patt,
+            expr,
+            env,
+            &mut ModuleContext::new(&mut no_module_loader),
+        )
+    }
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -480,7 +534,7 @@ mod tests {
     fn assert_eval<'src>(expr: Spanned<Expr<'src>>, env: Env<'src>, expected: Value<'src>) {
         let value = match eval(&expr, env) {
             Ok(value) => value,
-            Err(e) => panic!("{}", e.msg),
+            Err(e) => panic!("{}", e.message),
         };
 
         assert_eq!(value, expected);
@@ -1258,7 +1312,7 @@ mod tests {
         let expr = evaluate(call(var("f"), vec![]));
         assert_eq!(
             eval(&expr, env_from([("f", closure), ("x", Value::Int(42))])),
-            Err(Error::new((12..13).into(), "Variable `x` not found"))
+            Err(Diagnostic::new((12..13).into(), "Variable `x` not found"))
         );
     }
 

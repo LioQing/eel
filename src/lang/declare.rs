@@ -3,6 +3,8 @@ use std::rc::Rc;
 
 use chumsky::span::SimpleSpan;
 
+use super::diagnostic::Diagnostic;
+
 pub use fixity::*;
 pub use interp::*;
 pub use lex::*;
@@ -137,6 +139,8 @@ mod lex {
         At,
         Wildcard,
         Fn,
+        Import,
+        Path(&'src str),
         Let,
         Case,
         Opl,
@@ -163,6 +167,8 @@ mod lex {
                 Token::At => write!(f, "@"),
                 Token::Wildcard => write!(f, "_"),
                 Token::Fn => write!(f, "fn"),
+                Token::Import => write!(f, "import"),
+                Token::Path(path) => write!(f, "\"{path}\""),
                 Token::Let => write!(f, "let"),
                 Token::Case => write!(f, "case"),
                 Token::Opl => write!(f, "opl"),
@@ -740,6 +746,7 @@ mod fixity {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum DefinitionId<'src> {
         Source(Span),
+        Module(Span),
         Builtin(&'src str),
     }
 
@@ -853,6 +860,7 @@ mod fixity {
         Err,
         Lit(Value<'src>),
         Var(&'src str),
+        Import(&'src str),
         Tuple(Vec<Spanned<Self>>),
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
@@ -862,7 +870,7 @@ mod fixity {
         Let(Let<'src, Self>),
         LetRec(LetRec<'src, Self, Rc<Spanned<Self>>>),
         Scope(Box<Spanned<Self>>),
-        Builtin(fn(&Spanned<Expr<'src>>, &Env<'src>) -> Result<Value<'src>, Error>),
+        Builtin(fn(&Spanned<Expr<'src>>, &Env<'src>) -> Result<Value<'src>, Diagnostic>),
     }
 
     impl<'src> fmt::Display for Expr<'src> {
@@ -871,6 +879,7 @@ mod fixity {
                 Expr::Err => write!(f, "<error>"),
                 Expr::Lit(value) => write!(f, "{value}"),
                 Expr::Var(ident) => write!(f, "{ident}"),
+                Expr::Import(path) => write!(f, "import \"{path}\""),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Expr::Call(Call { callee, args }) => write!(
                     f,
@@ -948,6 +957,7 @@ mod fixity {
                 (Expr::Err, Expr::Err) => true,
                 (Expr::Lit(l), Expr::Lit(r)) => l.spanless_eq(r),
                 (Expr::Var(l), Expr::Var(r)) => l == r,
+                (Expr::Import(l), Expr::Import(r)) => l == r,
                 (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
                 (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
                 (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
@@ -964,33 +974,28 @@ mod fixity {
 }
 
 mod interp {
+    use std::collections::HashSet;
+
     use super::*;
 
-    #[derive(Debug, Clone, PartialEq)]
-    pub struct Error {
-        pub msg: String,
-        pub span: Span,
-        pub secondary: Option<(Span, &'static str)>,
-    }
-
-    impl Error {
-        pub fn new(span: Span, msg: impl Into<String>) -> Self {
-            Self {
-                msg: msg.into(),
-                span,
-                secondary: None,
-            }
-        }
-
-        pub fn with_secondary(mut self, span: Span, label: &'static str) -> Self {
-            if span != self.span {
-                self.secondary = Some((span, label));
-            }
-            self
-        }
-    }
-
     pub type Env<'src> = rpds::HashTrieMap<&'src str, Rc<Value<'src>>>;
+
+    type LoadModule<'loader, 'src> =
+        dyn FnMut(&'src str, Span) -> Result<Struct<'src>, Diagnostic> + 'loader;
+
+    pub struct ModuleContext<'loader, 'src> {
+        pub load_module: &'loader mut LoadModule<'loader, 'src>,
+        pub active_modules: HashSet<(Span, Option<&'src str>)>,
+    }
+
+    impl<'loader, 'src> ModuleContext<'loader, 'src> {
+        pub fn new(load_module: &'loader mut LoadModule<'loader, 'src>) -> Self {
+            Self {
+                load_module,
+                active_modules: HashSet::new(),
+            }
+        }
+    }
 
     #[derive(Debug, Clone, PartialEq)]
     pub struct Binding<'src> {

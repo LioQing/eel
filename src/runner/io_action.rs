@@ -3,11 +3,11 @@ use std::{
     rc::Rc,
 };
 
-use crate::lang::{declare::*, interp};
+use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 #[derive(Debug)]
 pub enum ActionError {
-    Runtime(Error),
+    Diagnostic(Diagnostic),
     Output(io::Error),
 }
 
@@ -15,6 +15,7 @@ pub enum ActionError {
 /// itself is just a result value and is not run again.
 pub fn run_result<'src>(
     result: Spanned<Value<'src>>,
+    modules: &mut ModuleContext<'_, 'src>,
     mut output: impl Write,
     mut diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
@@ -25,7 +26,7 @@ pub fn run_result<'src>(
         return Ok(result.value);
     }
     let [plan] = wrapper.args.as_ref() else {
-        return Err(ActionError::Runtime(Error::new(
+        return Err(ActionError::Diagnostic(Diagnostic::new(
             result.span,
             "Expected one argument in `Io(plan)`",
         )));
@@ -36,7 +37,7 @@ pub fn run_result<'src>(
     let mut pending = Vec::new();
     loop {
         let Value::Struct(plan) = current.as_ref() else {
-            return Err(ActionError::Runtime(Error::new(
+            return Err(ActionError::Diagnostic(Diagnostic::new(
                 span,
                 "Expected an IO action struct",
             )));
@@ -44,7 +45,7 @@ pub fn run_result<'src>(
 
         let action_name = match plan.ctor {
             DefinitionId::Builtin(name) => Some(name),
-            DefinitionId::Source(_) => plan.name,
+            DefinitionId::Source(_) | DefinitionId::Module(_) => plan.name,
         };
         let value = match (action_name, plan.args.as_ref()) {
             (Some("IoReturn"), [arg]) => Rc::clone(&arg.value),
@@ -60,7 +61,7 @@ pub fn run_result<'src>(
                 let next = match next.value.as_ref() {
                     Value::Closure(next) if next.definition().params.len() == 1 => next,
                     _ => {
-                        return Err(ActionError::Runtime(Error::new(
+                        return Err(ActionError::Diagnostic(Diagnostic::new(
                             plan.body.span,
                             "Expected a unary function in `IoBind(plan, next)`",
                         )));
@@ -72,13 +73,13 @@ pub fn run_result<'src>(
                 continue;
             }
             (Some(name @ ("IoReturn" | "Print" | "Eprint" | "IoBind")), _) => {
-                return Err(ActionError::Runtime(Error::new(
+                return Err(ActionError::Diagnostic(Diagnostic::new(
                     span,
                     format!("Wrong number of arguments for IO action `{name}`"),
                 )));
             }
             _ => {
-                return Err(ActionError::Runtime(Error::new(
+                return Err(ActionError::Diagnostic(Diagnostic::new(
                     span,
                     "Expected an IO action (`IoReturn`, `Print`, `Eprint`, or `IoBind`)",
                 )));
@@ -90,7 +91,8 @@ pub fn run_result<'src>(
         };
 
         current = Rc::new(
-            interp::eval_unary_closure(&next, value, call_span).map_err(ActionError::Runtime)?,
+            interp::eval_unary_closure(&next, value, call_span, modules)
+                .map_err(ActionError::Diagnostic)?,
         );
         span = call_span;
     }

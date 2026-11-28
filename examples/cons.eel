@@ -16,7 +16,7 @@ let doubled_list = map(list, fn(x) { x * 2 }).
 let length_of_list = length(list).
 
 Io(
-    let Monad(bind, return) = IoMonad
+    let (bind, return) = IoMonad
 
     let _ <- print(list).
     // cons(x=1, xs=cons(x=2, xs=cons(x=3, xs=nil() unit) unit) unit) unit

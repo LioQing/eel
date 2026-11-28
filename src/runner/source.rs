@@ -3,6 +3,7 @@ use std::{
     fmt,
     io::{self, Write},
     ops::Range,
+    path::{Path, PathBuf},
 };
 
 use ariadne::{Cache, Color, Label, Report, ReportKind, Source as ReportSource};
@@ -10,61 +11,10 @@ use chumsky::prelude::*;
 use typed_arena::Arena;
 
 use crate::lang::{
-    declare::{Error, Span, Spanned, Token},
+    declare::{Span, Spanned, Token},
+    diagnostic::Diagnostic,
     lex,
 };
-
-#[derive(Debug)]
-pub struct Diagnostic {
-    span: Span,
-    message: String,
-    reason: String,
-    secondary_labels: Vec<(Span, String)>,
-}
-
-impl Diagnostic {
-    pub fn new(span: Span, message: String) -> Self {
-        Self {
-            span,
-            reason: message.clone(),
-            message,
-            secondary_labels: Vec::new(),
-        }
-    }
-
-    fn from_rich(error: Rich<'_, impl fmt::Display>, offset: usize) -> Self {
-        Self {
-            span: offset_span(*error.span(), offset),
-            message: error.to_string(),
-            reason: error.reason().to_string(),
-            secondary_labels: error
-                .contexts()
-                .map(|(label, span)| {
-                    (
-                        offset_span(*span, offset),
-                        format!("while parsing this {label}"),
-                    )
-                })
-                .collect(),
-        }
-    }
-}
-
-impl<T: fmt::Display> From<Rich<'_, T>> for Diagnostic {
-    fn from(error: Rich<'_, T>) -> Self {
-        Self::from_rich(error, 0)
-    }
-}
-
-impl From<Error> for Diagnostic {
-    fn from(error: Error) -> Self {
-        let mut diagnostic = Self::new(error.span, error.msg);
-        if let Some((span, label)) = error.secondary {
-            diagnostic.secondary_labels.push((span, label.into()));
-        }
-        diagnostic
-    }
-}
 
 fn offset_span(span: Span, offset: usize) -> Span {
     (span.start + offset..span.end + offset).into()
@@ -72,6 +22,7 @@ fn offset_span(span: Span, offset: usize) -> Span {
 
 pub struct Source<'src> {
     name: String,
+    path: Option<PathBuf>,
     text: &'src str,
     start: usize,
     report_source: OnceCell<ReportSource<&'src str>>,
@@ -91,7 +42,7 @@ impl<'src> Source<'src> {
             .map_err(|errors| {
                 errors
                     .into_iter()
-                    .map(|error| Diagnostic::from_rich(error, self.start))
+                    .map(|error| Diagnostic::from_rich(error, |span| offset_span(span, self.start)))
                     .collect::<Vec<_>>()
             })?;
         for token in &mut tokens {
@@ -134,13 +85,14 @@ impl<'src> SourceMap<'src> {
         }
     }
 
-    pub fn add(&mut self, name: String, text: String) -> &Source<'src> {
+    pub fn add(&mut self, name: String, path: Option<PathBuf>, text: String) -> &Source<'src> {
         // Leave the previous source's zero-width EOF span in its own range.
         let start = self.entries.last().map_or(0, |source| source.eof().end + 1);
         // ASTs borrow identifiers directly from input text.
         let text = self.arena.alloc(text).as_str();
         self.entries.push(Source {
             name,
+            path,
             text,
             start,
             report_source: OnceCell::new(),
@@ -148,11 +100,18 @@ impl<'src> SourceMap<'src> {
         self.entries.last().unwrap()
     }
 
-    fn location(&self, span: Span) -> (SourceId<'_>, Range<usize>) {
-        let index = self
-            .entries
+    fn source_index(&self, span: Span) -> usize {
+        self.entries
             .partition_point(|source| source.start <= span.start)
-            - 1;
+            - 1
+    }
+
+    pub fn path(&self, span: Span) -> Option<&Path> {
+        self.entries[self.source_index(span)].path.as_deref()
+    }
+
+    fn location(&self, span: Span) -> (SourceId<'_>, Range<usize>) {
+        let index = self.source_index(span);
         let source = &self.entries[index];
         // Ariadne 0.5 uses character offsets for the headers of secondary
         // sources even in byte mode. Convert all labels here to keep them consistent.
@@ -165,21 +124,25 @@ impl<'src> SourceMap<'src> {
 
     pub fn write_diagnostics(
         &self,
-        errors: impl IntoIterator<Item = Diagnostic>,
+        diagnostics: impl IntoIterator<Item = Diagnostic>,
         mut output: impl Write,
     ) -> io::Result<()> {
-        for error in errors {
-            let primary = self.location(error.span);
+        for diagnostic in diagnostics {
+            let primary = self.location(diagnostic.primary_span);
+            let primary_label = diagnostic
+                .primary_label
+                .as_deref()
+                .unwrap_or(&diagnostic.message);
             Report::build(ReportKind::Error, primary.clone())
-                .with_message(error.message)
+                .with_message(&diagnostic.message)
                 .with_label(
                     Label::new(primary)
-                        .with_message(error.reason)
+                        .with_message(primary_label)
                         .with_color(Color::Red),
                 )
-                .with_labels(error.secondary_labels.into_iter().map(|(span, label)| {
-                    Label::new(self.location(span))
-                        .with_message(label)
+                .with_labels(diagnostic.related_labels.into_iter().map(|label| {
+                    Label::new(self.location(label.span))
+                        .with_message(label.text)
                         .with_color(Color::Yellow)
                 }))
                 .finish()
@@ -207,45 +170,87 @@ impl<'src> Cache<SourceId<'_>> for &SourceMap<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::{builtin, fixity, interp, parse};
+    use crate::lang::{
+        builtin,
+        declare::{Env, Expr, ModuleContext, Value},
+        fixity, interp, parse,
+    };
+
+    fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
+        let mut no_module_loader = |_, span| Err(Diagnostic::new(span, "No module loader"));
+        let mut modules = ModuleContext::new(&mut no_module_loader);
+        interp::eval(expr, env, &mut modules)
+    }
 
     #[test]
     fn runtime_diagnostic_uses_the_original_source_and_byte_offsets() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        sources.add("first".into(), "0".into());
-        let source = sources.add("definition".into(), "fn() { // 🦀\n    missing\n}".into());
+        sources.add("first".into(), None, "0".into());
+        let source = sources.add(
+            "definition".into(),
+            None,
+            "fn() { // 🦀\n    missing\n}".into(),
+        );
         let toks = source.lex().unwrap();
         let (expr, _) = parse::expr_and_item_parsers();
         let syntax = expr
             .parse(toks.as_slice().map(source.eof(), Spanned::as_parts))
             .unwrap();
-        let closure = interp::eval(&fixity::resolve(syntax, &[]), builtin::env()).unwrap();
+        let closure = eval(&fixity::resolve(syntax, &[]), builtin::env()).unwrap();
 
-        let source = sources.add("call".into(), "f().".into());
+        let source = sources.add("call".into(), None, "f().".into());
         let toks = source.lex().unwrap();
         let (expr, _) = parse::expr_and_item_parsers();
         let syntax = expr
             .parse(toks.as_slice().map(source.eof(), Spanned::as_parts))
             .unwrap();
         let env = builtin::env().insert("f", std::rc::Rc::new(closure));
-        let error = interp::eval(&fixity::resolve(syntax, &[]), env).unwrap_err();
+        let error = eval(&fixity::resolve(syntax, &[]), env).unwrap_err();
+
+        let mut output = Vec::new();
+        sources.write_diagnostics([error], &mut output).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("definition:2:5"), "{output}");
+        assert_eq!(output.matches("Variable `missing` not found").count(), 2);
+    }
+
+    #[test]
+    fn diagnostic_renders_a_distinct_primary_label_and_multiple_related_labels() {
+        let arena = Arena::new();
+        let mut sources = SourceMap::new(&arena);
+        let main = sources.add("main".into(), None, "import \"bad\"".into());
+        let import_span = (main.start..main.eof().end).into();
+        let bad = sources.add("bad".into(), None, "let x =".into());
+        let context_span = (bad.start..bad.eof().end).into();
+        let mut diagnostic = Diagnostic::new(bad.eof(), "Could not parse module")
+            .with_related(context_span, "While parsing this binding")
+            .with_related(import_span, "Imported here");
+        diagnostic.primary_label = Some("Expected an expression".into());
 
         let mut output = Vec::new();
         sources
-            .write_diagnostics([error.into()], &mut output)
+            .write_diagnostics([diagnostic], &mut output)
             .unwrap();
         let output = String::from_utf8(output).unwrap();
-        assert!(output.contains("definition:2:5"), "{output}");
-        assert!(output.contains("Variable `missing` not found"), "{output}");
+        assert_eq!(
+            output.matches("Could not parse module").count(),
+            1,
+            "{output}"
+        );
+        assert!(output.contains("bad:1:8"), "{output}");
+        assert!(output.contains("Expected an expression"), "{output}");
+        assert!(output.contains("While parsing this binding"), "{output}");
+        assert!(output.contains("main:1:1"), "{output}");
+        assert!(output.contains("Imported here"), "{output}");
     }
 
     #[test]
     fn lexer_returns_diagnostics_for_the_correct_source() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        sources.add("first".into(), "0".into());
-        let source = sources.add("second".into(), "  9223372036854775808".into());
+        sources.add("first".into(), None, "0".into());
+        let source = sources.add("second".into(), None, "  9223372036854775808".into());
         let errors = source.lex().unwrap_err();
         let mut output = Vec::new();
         sources.write_diagnostics(errors, &mut output).unwrap();
@@ -257,14 +262,14 @@ mod tests {
     fn parser_diagnostic_at_eof_stays_with_its_source() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        sources.add("first".into(), "0".into());
-        let source = sources.add("incomplete".into(), "let x =".into());
+        sources.add("first".into(), None, "0".into());
+        let source = sources.add("incomplete".into(), None, "let x =".into());
         let toks = source.lex().unwrap();
         let (expr, _) = parse::expr_and_item_parsers();
         let errors = expr
             .parse(toks.as_slice().map(source.eof(), Spanned::as_parts))
             .into_errors();
-        sources.add("next".into(), "42".into());
+        sources.add("next".into(), None, "42".into());
 
         let mut output = Vec::new();
         sources

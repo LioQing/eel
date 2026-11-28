@@ -8,13 +8,15 @@ use typed_arena::Arena;
 
 use crate::lang::{
     builtin,
-    declare::{Env, LetItem, OpSpec, ReplItem, Spanned, Value},
+    declare::{Env, LetItem, ModuleContext, OpSpec, ReplItem, Spanned, Value},
+    diagnostic::Diagnostic,
     fixity, interp, parse,
 };
 
 use super::{
+    imports::Imports,
     io_action::{self, ActionError},
-    source::{Diagnostic, SourceMap},
+    source::SourceMap,
 };
 
 const HELP: &str = "\
@@ -111,6 +113,7 @@ enum SubmitError {
 
 struct Session<'src> {
     sources: SourceMap<'src>,
+    imports: Imports<'src>,
     next_input: usize,
     env: Env<'src>,
     specs: Vec<OpSpec<'src>>,
@@ -120,6 +123,7 @@ impl<'src> Session<'src> {
     fn new(arena: &'src Arena<String>) -> Self {
         Self {
             sources: SourceMap::new(arena),
+            imports: Imports::default(),
             next_input: 1,
             env: builtin::env(),
             specs: Vec::new(),
@@ -135,7 +139,7 @@ impl<'src> Session<'src> {
     ) -> Result<Option<Rc<Value<'src>>>, SubmitError> {
         let name = format!("<repl:{}>", self.next_input);
         self.next_input += 1;
-        let source = self.sources.add(name, input);
+        let source = self.sources.add(name, None, input);
         let toks = source.lex().map_err(SubmitError::Diagnostics)?;
         if toks.is_empty() {
             return Ok(None);
@@ -150,16 +154,18 @@ impl<'src> Session<'src> {
                 SubmitError::Diagnostics(errors.into_iter().map(Into::into).collect())
             })?;
 
+        let mut load_module = |path, span| self.imports.load(&mut self.sources, path, span);
+        let mut modules = ModuleContext::new(&mut load_module);
         match item {
             ReplItem::Expr(expr) => {
                 let expr = fixity::resolve(expr, &self.specs);
-                let value = interp::eval(&expr, self.env.clone())
-                    .map_err(|error| SubmitError::Diagnostics(vec![error.into()]))?;
+                let value = interp::eval(&expr, self.env.clone(), &mut modules)
+                    .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
                 let value = Spanned::new(value, expr.span);
-                let value = match io_action::run_result(value, output, diagnostics) {
+                let value = match io_action::run_result(value, &mut modules, output, diagnostics) {
                     Ok(value) => Rc::new(value),
-                    Err(ActionError::Runtime(error)) => {
-                        return Err(SubmitError::Diagnostics(vec![error.into()]));
+                    Err(ActionError::Diagnostic(error)) => {
+                        return Err(SubmitError::Diagnostics(vec![error]));
                     }
                     Err(ActionError::Output(error)) => return Err(SubmitError::Output(error)),
                 };
@@ -172,15 +178,15 @@ impl<'src> Session<'src> {
             }
             ReplItem::Let(LetItem { patt, init }) => {
                 let (expr, specs) = fixity::resolve_let(&patt.value, init, &self.specs);
-                interp::bind(&patt, &expr, &mut self.env)
-                    .map_err(|error| SubmitError::Diagnostics(vec![error.into()]))?;
+                interp::bind(&patt, &expr, &mut self.env, &mut modules)
+                    .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
                 self.specs = specs;
                 Ok(None)
             }
             ReplItem::LetRec(members) => {
                 let (members, specs) = fixity::resolve_let_rec(members, &self.specs);
                 interp::bind_rec_group(&members, &mut self.env)
-                    .map_err(|error| SubmitError::Diagnostics(vec![error.into()]))?;
+                    .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
                 self.specs = specs;
                 Ok(None)
             }

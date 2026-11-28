@@ -1,0 +1,9 @@
+let nil = fn() unit
+let cons = fn(x, xs) unit
+
+let length = fn(xs) case xs {
+    nil() => 0
+    cons(_, tail) => { 1 + length(tail). }
+}
+
+unit

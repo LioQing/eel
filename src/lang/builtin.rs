@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::declare::*;
+use super::{declare::*, diagnostic::Diagnostic};
 
 macro_rules! builtin {
     ($name:literal $expr:ident $env:ident [$($param:ident),* $(,)?] => $body:expr) => {
@@ -23,7 +23,7 @@ macro_rules! builtin {
                                 #[allow(unused_variables)]
                                 let $param = env.get(stringify!($param))
                                     .map(Rc::as_ref)
-                                    .ok_or_else(|| Error::new(
+                                    .ok_or_else(|| Diagnostic::new(
                                         expr.span, format!("Variable `{}` not found", stringify!($param)),
                                     ))?;
                             )*
@@ -121,7 +121,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 set_expr_span(body, span);
             }
             Expr::Scope(body) => set_expr_span(body, span),
-            Expr::Err | Expr::Lit(_) | Expr::Var(_) | Expr::Builtin(_) => {}
+            Expr::Err | Expr::Lit(_) | Expr::Var(_) | Expr::Import(_) | Expr::Builtin(_) => {}
         }
     }
 
@@ -192,10 +192,7 @@ pub fn env<'src>() -> Env<'src> {
         })
     }
 
-    // Monad typeclass
-    let monad = builtin!("Monad" expr env [bind, ret] => Ok(Value::Unit));
-
-    // IO monad
+    // IO plan wrapper
     let io = builtin!("Io" expr env [plan] => Ok(plan.clone()));
 
     // IO plan
@@ -219,23 +216,10 @@ pub fn env<'src>() -> Env<'src> {
         Binding { name: "next", value: Rc::new(next.clone()) },
     ])));
 
-    // IO monad typeclass instance
+    // IO operations in (bind, return) order
     let io_monad = (
         "IoMonad",
-        data(
-            "Monad",
-            (0..0).into(),
-            [
-                Binding {
-                    name: "bind",
-                    value: Rc::new(bind.1.clone()),
-                },
-                Binding {
-                    name: "ret",
-                    value: Rc::new(ret.1.clone()),
-                },
-            ],
-        ),
+        Value::Tuple([Rc::new(bind.1.clone()), Rc::new(ret.1.clone())].into()),
     );
 
     // Arithmetic operator
@@ -243,44 +227,44 @@ pub fn env<'src>() -> Env<'src> {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => a.checked_add(*b)
                 .map(Value::Int)
-                .ok_or_else(|| Error::new(expr.span, format!("Integer overflow: {a} + {b}"))),
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} + {b}"))),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
-            _ => Err(Error::new(expr.span, format!("Cannot add {a} and {b}"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot add {a} and {b}"))),
         }
     });
     let sub = builtin!("-" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => a.checked_sub(*b)
                 .map(Value::Int)
-                .ok_or_else(|| Error::new(expr.span, format!("Integer overflow: {a} - {b}"))),
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} - {b}"))),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a - b)),
-            _ => Err(Error::new(expr.span, format!("Cannot subtract {b} from {a}"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot subtract {b} from {a}"))),
         }
     });
     let mul = builtin!("*" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => a.checked_mul(*b)
                 .map(Value::Int)
-                .ok_or_else(|| Error::new(expr.span, format!("Integer overflow: {a} * {b}"))),
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} * {b}"))),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a * b)),
-            _ => Err(Error::new(expr.span, format!("Cannot multiply {a} and {b}"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot multiply {a} and {b}"))),
         }
     });
     let div = builtin!("/" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) if *b != 0 => a.checked_div(*b)
                 .map(Value::Int)
-                .ok_or_else(|| Error::new(expr.span, format!("Integer overflow: {a} / {b}"))),
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} / {b}"))),
             (Value::Float(a), Value::Float(b)) if *b != 0.0 => Ok(Value::Float(a / b)),
-            _ => Err(Error::new(expr.span, format!("Cannot divide {a} by {b}"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot divide {a} by {b}"))),
         }
     });
     let rem = builtin!("%" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) if *b != 0 => a.checked_rem(*b)
                 .map(Value::Int)
-                .ok_or_else(|| Error::new(expr.span, format!("Integer overflow: {a} % {b}"))),
-            _ => Err(Error::new(expr.span, format!("Cannot modulo {a} by {b}"))),
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} % {b}"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot modulo {a} by {b}"))),
         }
     });
 
@@ -290,7 +274,7 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a == b { 1 } else { 0 })),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a == b { 1 } else { 0 })),
             (Value::Unit, Value::Unit) => Ok(Value::Int(1)),
-            _ => Err(Error::new(expr.span, format!("Cannot compare {a} and {b} for equality"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for equality"))),
         }
     });
     let ne = builtin!("!=" expr env [a, b] => {
@@ -298,40 +282,39 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a != b { 1 } else { 0 })),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a != b { 1 } else { 0 })),
             (Value::Unit, Value::Unit) => Ok(Value::Int(0)),
-            _ => Err(Error::new(expr.span, format!("Cannot compare {a} and {b} for inequality"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for inequality"))),
         }
     });
     let gt = builtin!(">" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a > b { 1 } else { 0 })),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a > b { 1 } else { 0 })),
-            _ => Err(Error::new(expr.span, format!("Cannot compare {a} and {b} for greater than"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than"))),
         }
     });
     let lt = builtin!("<" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a < b { 1 } else { 0 })),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a < b { 1 } else { 0 })),
-            _ => Err(Error::new(expr.span, format!("Cannot compare {a} and {b} for less than"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than"))),
         }
     });
     let ge = builtin!(">=" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a >= b { 1 } else { 0 })),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a >= b { 1 } else { 0 })),
-            _ => Err(Error::new(expr.span, format!("Cannot compare {a} and {b} for greater than or equal"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than or equal"))),
         }
     });
     let le = builtin!("<=" expr env [a, b] => {
         match (a, b) {
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a <= b { 1 } else { 0 })),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a <= b { 1 } else { 0 })),
-            _ => Err(Error::new(expr.span, format!("Cannot compare {a} and {b} for less than or equal"))),
+            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than or equal"))),
         }
     });
 
     [
-        monad,
         io,
         return_plan,
         print_plan,
@@ -366,6 +349,12 @@ mod tests {
 
     use super::*;
     use crate::lang::interp;
+
+    fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
+        let mut no_module_loader = |_, span| Err(Diagnostic::new(span, "No module loader"));
+        let mut modules = ModuleContext::new(&mut no_module_loader);
+        interp::eval(expr, env, &mut modules)
+    }
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -495,20 +484,25 @@ mod tests {
         msg: &str,
     ) {
         let env = Env::new().insert(builtin.0, Rc::new(builtin.1));
-        let error = interp::eval(&expr, env).unwrap_err();
-        assert_eq!(error.msg, msg);
-        assert_eq!(error.span, expected);
-        assert!(src.get(error.span.into_range()).is_some());
+        let error = eval(&expr, env).unwrap_err();
+        assert_eq!(error.message, msg);
+        assert_eq!(error.primary_span, expected);
+        assert!(src.get(error.primary_span.into_range()).is_some());
 
         // Exercise Ariadne's byte-indexed rendering, not only the error payload.
         let mut output = Vec::new();
-        Report::build(ReportKind::Error, ("caller", error.span.into_range()))
-            .with_config(ariadne::Config::new().with_index_type(ariadne::IndexType::Byte))
-            .with_message(&error.msg)
-            .with_label(Label::new(("caller", error.span.into_range())).with_message(&error.msg))
-            .finish()
-            .write(sources([("caller", src)]), &mut output)
-            .unwrap();
+        Report::build(
+            ReportKind::Error,
+            ("caller", error.primary_span.into_range()),
+        )
+        .with_config(ariadne::Config::new().with_index_type(ariadne::IndexType::Byte))
+        .with_message(&error.message)
+        .with_label(
+            Label::new(("caller", error.primary_span.into_range())).with_message(&error.message),
+        )
+        .finish()
+        .write(sources([("caller", src)]), &mut output)
+        .unwrap();
         assert!(String::from_utf8(output).unwrap().contains(msg));
     }
 
@@ -792,11 +786,7 @@ mod tests {
             (7, "%", -3, 1),
         ] {
             for (expr, _) in applications(op, Value::Int(a), Value::Int(b)) {
-                assert_eq!(
-                    interp::eval(&expr, env()),
-                    Ok(Value::Int(expected)),
-                    "{a} {op} {b}"
-                );
+                assert_eq!(eval(&expr, env()), Ok(Value::Int(expected)), "{a} {op} {b}");
             }
         }
     }
@@ -825,8 +815,11 @@ mod tests {
         ] {
             for (expr, span) in applications(op, Value::Int(a), Value::Int(b)) {
                 assert_eq!(
-                    interp::eval(&expr, env()),
-                    Err(Error::new(span, format!("Integer overflow: {a} {op} {b}"))),
+                    eval(&expr, env()),
+                    Err(Diagnostic::new(
+                        span,
+                        format!("Integer overflow: {a} {op} {b}")
+                    )),
                     "{a} {op} {b}",
                 );
             }
@@ -838,9 +831,13 @@ mod tests {
         for a in [i64::MIN, -1, 0, 1, i64::MAX] {
             for (op, action) in [("/", "divide"), ("%", "modulo")] {
                 for (expr, span) in applications(op, Value::Int(a), Value::Int(0)) {
-                    let err = interp::eval(&expr, env()).unwrap_err();
-                    assert_eq!(err.msg, format!("Cannot {action} {a} by 0"), "{a} {op} 0");
-                    assert_eq!(err.span, span);
+                    let err = eval(&expr, env()).unwrap_err();
+                    assert_eq!(
+                        err.message,
+                        format!("Cannot {action} {a} by 0"),
+                        "{a} {op} 0"
+                    );
+                    assert_eq!(err.primary_span, span);
                 }
             }
         }
@@ -861,11 +858,7 @@ mod tests {
         ] {
             for (op, expected) in [("!=", unequal), ("==", 1 - unequal)] {
                 for (expr, _) in applications(op, a.clone(), b.clone()) {
-                    assert_eq!(
-                        interp::eval(&expr, env()),
-                        Ok(Value::Int(expected)),
-                        "{a} {op} {b}"
-                    );
+                    assert_eq!(eval(&expr, env()), Ok(Value::Int(expected)), "{a} {op} {b}");
                 }
             }
         }
@@ -920,12 +913,15 @@ mod tests {
             overflow,
         ));
         for expr in [variables, deferred, function, nested] {
-            let err = interp::eval(&expr, env()).unwrap_err();
+            let err = eval(&expr, env()).unwrap_err();
             assert!(
-                err.msg.starts_with("Integer overflow:"),
+                err.message.starts_with("Integer overflow:"),
                 "{expr:?}: {err:?}"
             );
-            assert!(err.span.start < err.span.end, "{expr:?}: {err:?}");
+            assert!(
+                err.primary_span.start < err.primary_span.end,
+                "{expr:?}: {err:?}"
+            );
         }
     }
 
@@ -941,7 +937,7 @@ mod tests {
         ] {
             for (expr, _) in applications(op, Value::Float(a), Value::Float(b)) {
                 assert_eq!(
-                    interp::eval(&expr, env()),
+                    eval(&expr, env()),
                     Ok(Value::Float(expected)),
                     "{a} {op} {b}"
                 );
@@ -949,15 +945,18 @@ mod tests {
         }
 
         assert!(matches!(
-            interp::eval(&applications("-", Value::Float(f64::INFINITY), Value::Float(f64::INFINITY))[0].0, env()),
+            eval(&applications("-", Value::Float(f64::INFINITY), Value::Float(f64::INFINITY))[0].0, env()),
             Ok(Value::Float(value)) if value.is_nan()
         ));
 
         for (a, b) in [(1.0, 0.0), (1.0, -0.0), (0.0, 0.0)] {
             for (expr, span) in applications("/", Value::Float(a), Value::Float(b)) {
-                let err = interp::eval(&expr, env()).unwrap_err();
-                assert!(err.msg.starts_with("Cannot divide"), "{a} / {b}: {err:?}");
-                assert_eq!(err.span, span);
+                let err = eval(&expr, env()).unwrap_err();
+                assert!(
+                    err.message.starts_with("Cannot divide"),
+                    "{a} / {b}: {err:?}"
+                );
+                assert_eq!(err.primary_span, span);
             }
         }
     }
@@ -978,23 +977,23 @@ mod tests {
                 (Value::Int(1), Value::Unit),
             ] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
-                    let err = interp::eval(&expr, env()).unwrap_err();
+                    let err = eval(&expr, env()).unwrap_err();
                     assert!(
-                        err.msg.starts_with(&format!("Cannot {action}")),
+                        err.message.starts_with(&format!("Cannot {action}")),
                         "{a} {op} {b}: {err:?}"
                     );
-                    assert_eq!(err.span, span);
+                    assert_eq!(err.primary_span, span);
                 }
             }
         }
 
         assert_eq!(
-            interp::eval(
+            eval(
                 &applications("%", Value::Float(1.0), Value::Float(2.0))[0].0,
                 env()
             )
             .unwrap_err()
-            .msg,
+            .message,
             "Cannot modulo 1 by 2",
         );
     }
@@ -1050,16 +1049,16 @@ mod tests {
         ] {
             for (op, comparison) in [("!=", "inequality"), ("==", "equality")] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
-                    let err = interp::eval(&expr, env()).unwrap_err();
+                    let err = eval(&expr, env()).unwrap_err();
                     assert!(
-                        err.msg.starts_with("Cannot compare "),
+                        err.message.starts_with("Cannot compare "),
                         "{a} {op} {b}: {err:?}"
                     );
                     assert!(
-                        err.msg.ends_with(&format!(" for {comparison}")),
+                        err.message.ends_with(&format!(" for {comparison}")),
                         "{a} {op} {b}: {err:?}"
                     );
-                    assert_eq!(err.span, span);
+                    assert_eq!(err.primary_span, span);
                 }
             }
         }
@@ -1075,7 +1074,7 @@ mod tests {
                     spanned(Expr::Lit(value.clone())),
                 ],
             );
-            let result = interp::eval(&expr, env());
+            let result = eval(&expr, env());
             assert!(
                 matches!(result, Ok(Value::Struct(Struct { name: Some("!="), ref args, .. }))
                     if args.iter().map(|arg| (arg.name, arg.value.as_ref()))
@@ -1095,6 +1094,6 @@ mod tests {
             .0
             .clone();
         let expr = spanned(binding("==", equality, inequality));
-        assert_eq!(interp::eval(&expr, env()), Ok(Value::Int(0)));
+        assert_eq!(eval(&expr, env()), Ok(Value::Int(0)));
     }
 }

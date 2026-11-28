@@ -140,9 +140,12 @@ fn test_file_result_sets_exit_code_without_printing() {
 #[test]
 fn test_invalid_exit_codes_have_source_diagnostics() {
     for (source, message) in [
-        ("-1", "Exit code must be in 0..=255, got -1"),
-        ("256", "Exit code must be in 0..=255, got 256"),
-        ("9223372036854775807", "Exit code must be in 0..=255"),
+        ("-1", "Expected exit code to be in 0..=255, but got -1"),
+        ("256", "Expected exit code to be in 0..=255, but got 256"),
+        (
+            "9223372036854775807",
+            "Expected exit code to be in 0..=255, but got 9223372036854775807",
+        ),
         ("42.0", "Expected an integer exit code or `unit`"),
         ("fn() { 0 }", "Expected an integer exit code or `unit`"),
     ] {

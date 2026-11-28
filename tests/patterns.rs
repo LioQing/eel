@@ -24,7 +24,7 @@ fn test_rejects_inconsistent_alternatives_even_if_unused() {
         ),
         (
             "let Box = fn(x) x let f = fn(Box(x | y)) x 42",
-            &["Alternative patterns must bind the same names"],
+            &["Expected matching bind names: expected x, but got y"],
         ),
         (
             "let _ | a @ _ = 42 42",
@@ -36,10 +36,10 @@ fn test_rejects_inconsistent_alternatives_even_if_unused() {
                 (opl 1 sub, opl 4 add, mul, 1) => 42
             }",
             &[
-                "same operator annotations",
-                "expected `opr 1 sub`, found `opl 1 sub`",
-                "expected `opl 2 add`, found `opl 4 add`",
-                "expected `opl 3 mul`, found unannotated `mul`",
+                "Expected matching bind annotations",
+                "expected `opr 1 sub`, but got `opl 1 sub`",
+                "expected `opl 2 add`, but got `opl 4 add`",
+                "expected `opl 3 mul`, but got unannotated `mul`",
             ],
         ),
     ] {

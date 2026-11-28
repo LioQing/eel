@@ -135,7 +135,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
     fn set_patt_span(patt: &mut Spanned<Patt<'_>>, span: Span) {
         patt.span = span;
         match &mut patt.value {
-            Patt::Tuple(elements) => {
+            Patt::Tuple(elements) | Patt::Or(elements) => {
                 for element in elements {
                     set_patt_span(element, span);
                 }
@@ -146,7 +146,11 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_patt_span(arg, span);
                 }
             }
-            Patt::Var(_) | Patt::Lit(_) => {}
+            Patt::Alias(AliasPatt { binder, patt }) => {
+                binder.span = span;
+                set_patt_span(patt, span);
+            }
+            Patt::Var(_) | Patt::Wildcard | Patt::Lit(_) => {}
         }
     }
 
@@ -550,7 +554,7 @@ mod tests {
                 var("a", 5..6),
                 Spanned::new(
                     vec![arm(
-                        Spanned::new(Patt::Var("_".into()), 9..10),
+                        Spanned::new(Patt::Wildcard, 9..10),
                         var("missing_internal", 14..30),
                     )],
                     7..32,
@@ -627,7 +631,7 @@ mod tests {
                                 patt(Patt::Lit(Value::Int(0))),
                                 Spanned::new(Expr::Lit(Value::Int(1)), span),
                             ),
-                            arm(patt(Patt::Var("_".into())), var("y")),
+                            arm(patt(Patt::Wildcard), var("y")),
                         ],
                         span,
                     ),
@@ -739,7 +743,7 @@ mod tests {
                         Spanned::new(Expr::Lit(Value::Int(0)), 14..15),
                     ),
                     arm(
-                        Spanned::new(Patt::Var("_".into()), 16..17),
+                        Spanned::new(Patt::Wildcard, 16..17),
                         var("missing_internal", 21..37),
                     ),
                 ],

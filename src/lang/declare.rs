@@ -133,6 +133,9 @@ mod lex {
         CloseBrace,
         Comma,
         Dot,
+        Pipe,
+        At,
+        Wildcard,
         Fn,
         Let,
         Case,
@@ -156,6 +159,9 @@ mod lex {
                 Token::CloseBrace => write!(f, "}}"),
                 Token::Comma => write!(f, ","),
                 Token::Dot => write!(f, "."),
+                Token::Pipe => write!(f, "|"),
+                Token::At => write!(f, "@"),
+                Token::Wildcard => write!(f, "_"),
                 Token::Fn => write!(f, "fn"),
                 Token::Let => write!(f, "let"),
                 Token::Case => write!(f, "case"),
@@ -233,11 +239,55 @@ mod parse {
         }
 
         #[derive(Debug, Clone, PartialEq)]
+        pub struct AliasPatt<'src> {
+            pub binder: Spanned<Binder<'src>>,
+            pub patt: Box<Spanned<Patt<'src>>>,
+        }
+
+        impl SpanlessPartialEq for AliasPatt<'_> {
+            fn spanless_eq(&self, other: &Self) -> bool {
+                self.binder.spanless_eq(&other.binder) && self.patt.spanless_eq(&other.patt)
+            }
+        }
+
+        #[derive(Debug, Clone, PartialEq)]
         pub enum Patt<'src> {
             Var(Binder<'src>),
+            Wildcard,
             Lit(Value<'src>),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
+            Or(Vec<Spanned<Self>>),
+            Alias(AliasPatt<'src>),
+        }
+
+        impl<'src> Patt<'src> {
+            /// Visits bindings in pattern order, using the first branch of each alternative.
+            pub fn visit_binders(&self, visit: &mut impl FnMut(Binder<'src>)) {
+                let children = match self {
+                    Self::Var(binder) => {
+                        visit(*binder);
+                        return;
+                    }
+                    Self::Alias(AliasPatt { binder, patt }) => {
+                        visit(binder.value);
+                        patt.value.visit_binders(visit);
+                        return;
+                    }
+                    Self::Or(alternatives) => {
+                        if let Some(first) = alternatives.first() {
+                            first.value.visit_binders(visit);
+                        }
+                        return;
+                    }
+                    Self::Tuple(elements) => elements.as_slice(),
+                    Self::Struct(patt) => &patt.args.value,
+                    Self::Wildcard | Self::Lit(_) => return,
+                };
+                for child in children {
+                    child.value.visit_binders(visit);
+                }
+            }
         }
 
         impl<'src> From<&'src str> for Spanned<Patt<'src>> {
@@ -250,6 +300,7 @@ mod parse {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match self {
                     Patt::Var(ident) => write!(f, "{ident}"),
+                    Patt::Wildcard => write!(f, "_"),
                     Patt::Lit(value) => write!(f, "{value}"),
                     Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                     Patt::Struct(StructPatt { name, args }) => {
@@ -264,6 +315,22 @@ mod parse {
                                 .join(", "),
                         )
                     }
+                    Patt::Or(alternatives) => {
+                        for (index, patt) in alternatives.iter().enumerate() {
+                            if index > 0 {
+                                write!(f, " | ")?;
+                            }
+                            match &patt.value {
+                                inner @ Patt::Or(_) => write!(f, "({inner})")?,
+                                inner => write!(f, "{inner}")?,
+                            }
+                        }
+                        Ok(())
+                    }
+                    Patt::Alias(AliasPatt { binder, patt }) => match &patt.value {
+                        inner @ Patt::Or(_) => write!(f, "{} @ ({inner})", binder.value),
+                        inner => write!(f, "{} @ {inner}", binder.value),
+                    },
                 }
             }
         }
@@ -272,9 +339,12 @@ mod parse {
             fn spanless_eq(&self, other: &Self) -> bool {
                 match (self, other) {
                     (Patt::Var(l), Patt::Var(r)) => l == r,
+                    (Patt::Wildcard, Patt::Wildcard) => true,
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
+                    (Patt::Or(l), Patt::Or(r)) => l.spanless_eq(r),
+                    (Patt::Alias(l), Patt::Alias(r)) => l.spanless_eq(r),
                     _ => false,
                 }
             }

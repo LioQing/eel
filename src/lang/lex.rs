@@ -39,6 +39,8 @@ pub fn lexer<'src>()
         just('}').to(Token::CloseBrace),
         just(',').to(Token::Comma),
         just('.').to(Token::Dot),
+        just('|').to(Token::Pipe),
+        just('@').to(Token::At),
     ));
 
     let keyword = choice((
@@ -51,7 +53,9 @@ pub fn lexer<'src>()
     ));
 
     let ident = any()
-        .filter(|c: &char| !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.'))
+        .filter(|c: &char| {
+            !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '|' | '@')
+        })
         .repeated()
         .at_least(1)
         .to_slice()
@@ -59,6 +63,7 @@ pub fn lexer<'src>()
             "=>" => Token::PattArm,
             "<-" => Token::BindArrow,
             "=" => Token::Assign,
+            "_" => Token::Wildcard,
             _ => Token::Ident(s),
         });
 
@@ -223,6 +228,24 @@ mod tests {
             Token::Ident("🦀"),
             Token::Ident("::<>"),
             Token::Ident("a+b"),
+        );
+    }
+
+    #[test]
+    fn test_pattern_tokens_without_spaces() {
+        assert_lex!(
+            "whole@Some(_)|Other(_name)",
+            Token::Ident("whole"),
+            Token::At,
+            Token::Ident("Some"),
+            Token::OpenParen,
+            Token::Wildcard,
+            Token::CloseParen,
+            Token::Pipe,
+            Token::Ident("Other"),
+            Token::OpenParen,
+            Token::Ident("_name"),
+            Token::CloseParen,
         );
     }
 }

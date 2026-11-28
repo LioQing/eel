@@ -16,6 +16,13 @@ enum Postfix<'src> {
     Eval(Option<Spanned<&'src str>>),
 }
 
+fn sorted_binders<'src>(patt: &Patt<'src>) -> Vec<Binder<'src>> {
+    let mut binders = Vec::new();
+    patt.visit_binders(&mut |binder| binders.push(binder));
+    binders.sort_by_key(|binder| binder.name);
+    binders
+}
+
 fn parenthesized<'toks, 'src: 'toks, I, T>(
     element: impl Parser<'toks, I, T, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone,
 ) -> impl Parser<'toks, I, Parenthesized<T>, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone
@@ -165,6 +172,7 @@ pub fn expr_and_item_parsers<
             .clone()
             .map(|binder| Patt::Var(binder.value))
             .labelled("variable pattern");
+        let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
         let lit = value.map(Patt::Lit).labelled("literal pattern");
         let paren = parenthesized(case_patt)
             .map_with(|paren, e| match paren {
@@ -174,9 +182,99 @@ pub fn expr_and_item_parsers<
             })
             .labelled("parenthesized pattern");
 
-        choice((r#struct, var, lit))
+        let atom = choice((r#struct, var, wildcard, lit))
             .map_with(|patt, e| Spanned::new(patt, e.span()))
-            .or(paren)
+            .or(paren);
+
+        let alternative = binder
+            .clone()
+            .then_ignore(just(Token::At))
+            .map_with(|binder, e| {
+                let span: Span = e.span();
+                (binder, span.start)
+            })
+            .repeated()
+            .collect::<Vec<_>>()
+            .then(atom)
+            .map_with(|(aliases, patt), e| {
+                let span: Span = e.span();
+                aliases.into_iter().rfold(patt, |patt, (binder, start)| {
+                    Spanned::new(
+                        Patt::Alias(AliasPatt {
+                            binder,
+                            patt: Box::new(patt),
+                        }),
+                        start..span.end,
+                    )
+                })
+            });
+
+        alternative
+            .separated_by(just(Token::Pipe))
+            .at_least(1)
+            .collect::<Vec<_>>()
+            .validate(|mut alternatives, e, emitter| {
+                if alternatives.len() == 1 {
+                    return alternatives.pop().unwrap();
+                }
+
+                let expected = sorted_binders(&alternatives[0].value);
+                for alternative in &alternatives[1..] {
+                    let actual = sorted_binders(&alternative.value);
+                    if expected
+                        .iter()
+                        .map(|b| b.name)
+                        .ne(actual.iter().map(|b| b.name))
+                    {
+                        let message = if expected.len() != actual.len() {
+                            format!(
+                                "Expected {} names to bind to, but got {}",
+                                expected.len(),
+                                actual.len()
+                            )
+                        } else {
+                            let differences = expected
+                                .iter()
+                                .zip(actual)
+                                .filter(|(expected, actual)| expected.name != actual.name)
+                                .map(|(expected, actual)| {
+                                    format!("expected {}, but got {}", expected.name, actual.name)
+                                })
+                                .collect::<Vec<_>>()
+                                .join("; ");
+                            format!("Expected matching bind names: {differences}")
+                        };
+
+                        emitter.emit(Rich::custom(alternative.span, message));
+                    } else if expected != actual {
+                        let describe = |binder: &Binder<'_>| match binder.fixity {
+                            Some(_) => format!("`{binder}`"),
+                            None => format!("unannotated `{binder}`"),
+                        };
+
+                        let differences = expected
+                            .iter()
+                            .zip(actual)
+                            .filter(|(expected, actual)| expected.fixity != actual.fixity)
+                            .map(|(expected, actual)| {
+                                format!(
+                                    "expected {}, but got {}",
+                                    describe(&expected),
+                                    describe(&actual)
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("; ");
+
+                        emitter.emit(Rich::custom(
+                            alternative.span,
+                            format!("Expected matching bind annotations: {differences}",),
+                        ));
+                    }
+                }
+
+                Spanned::new(Patt::Or(alternatives), e.span())
+            })
             .labelled("pattern")
     });
 
@@ -774,6 +872,44 @@ mod tests {
     }
 
     #[test]
+    fn test_alias_binds_more_tightly_than_alternation() {
+        let alias = |patt| {
+            Patt::Alias(AliasPatt {
+                binder: spanned("tag".into()),
+                patt: Box::new(spanned(patt)),
+            })
+        };
+        let zero = Patt::Lit(Value::Int(0));
+        let one = Patt::Lit(Value::Int(1));
+        assert_parse!(
+            "case x { tag@0|tag@1 => tag _ => 2 }",
+            case(
+                var("x"),
+                vec![
+                    (
+                        Patt::Or(vec![
+                            spanned(alias(zero.clone())),
+                            spanned(alias(one.clone()))
+                        ]),
+                        var("tag")
+                    ),
+                    (Patt::Wildcard, int(2)),
+                ],
+            ),
+        );
+        assert_parse!(
+            "case x { tag@(0|1) => tag }",
+            case(
+                var("x"),
+                vec![(
+                    alias(Patt::Or(vec![spanned(zero), spanned(one)])),
+                    var("tag")
+                )],
+            ),
+        );
+    }
+
+    #[test]
     fn test_case_multiple_arms() {
         assert_parse!(
             "
@@ -1051,6 +1187,60 @@ mod tests {
     }
 
     #[test]
+    fn test_rejects_malformed_alternatives_and_aliases() {
+        for src in [
+            "case v { 0 | => 1 }",
+            "case v { 0 || 1 => 2 }",
+            "case v { name @ => 1 }",
+            "case v { _ @ 0 => 1 }",
+            "case v { 0 @ _ => 1 }",
+            "case v { _ => _ }",
+            "let { _ = fn() 0 }",
+            "let opl 2 _ = +",
+        ] {
+            assert!(parse_repl_item(src).is_err(), "{src}");
+        }
+    }
+
+    #[test]
+    fn test_reports_the_inconsistent_alternative_span() {
+        let src = "case v { x @ _ | opr 1 x @ (0 | 1) => x }";
+        let tokens = lex::lexer().parse(src).unwrap();
+        let (expr, _) = expr_and_item_parsers();
+        let errors = expr
+            .parse(
+                tokens
+                    .as_slice()
+                    .map((src.len()..src.len()).into(), Spanned::as_parts),
+            )
+            .into_errors();
+        assert!(errors.iter().any(|error| {
+            &src[error.span().into_range()] == "opr 1 x @ (0 | 1)"
+                && error
+                    .to_string()
+                    .contains("expected unannotated `x`, found `opr 1 x`")
+        }));
+    }
+
+    #[test]
+    fn test_reports_binding_count_mismatch_on_the_later_alternative() {
+        let src = "case v { ((z, kept, a)) | (kept, d, c, b) => kept }";
+        let tokens = lex::lexer().parse(src).unwrap();
+        let (expr, _) = expr_and_item_parsers();
+        let errors = expr
+            .parse(
+                tokens
+                    .as_slice()
+                    .map((src.len()..src.len()).into(), Spanned::as_parts),
+            )
+            .into_errors();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(error.to_string(), "Expected 3 names to bind to, but got 4");
+        assert_eq!(&src[error.span().into_range()], "(kept, d, c, b)");
+    }
+
+    #[test]
     fn test_repl_item_accepts_standalone_let_with_infix_expr() {
         let item = parse_repl_item("let x = 2 + 3 * 4").unwrap();
         let expected = ReplItem::Let(LetItem {
@@ -1124,6 +1314,10 @@ mod tests {
             ("f(1).field", "f(1).field"),
             ("let t = (1, (2,),)", "let t = (1, (2,))"),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
+            (
+                "case x { tag@(0|1)|tag@_ => tag }",
+                "case x { tag @ (0 | 1) | tag @ _ => tag }",
+            ),
             ("let  x = 42", "let x = 42"),
             (
                 "let opr 3 sub = fn(a,b){a - b}",

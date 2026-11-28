@@ -66,6 +66,7 @@ fn prepare_closure_call<'src>(
 
             let name = match patt.value {
                 Patt::Var(binder) => Some(binder.name),
+                Patt::Alias(AliasPatt { binder, .. }) => Some(binder.value.name),
                 _ => None,
             };
 
@@ -111,10 +112,24 @@ fn match_patt<'src>(
     env: &Env<'src>,
 ) -> Option<Result<Bindings<'src>, Error>> {
     match (&patt.value, value.as_ref()) {
+        (Patt::Wildcard, _) => Some(Ok(vec![])),
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
         (Patt::Var(binder), _) => Some(
             validated_binding(*binder, Rc::clone(value), patt.span).map(|binding| vec![binding]),
         ),
+        (Patt::Or(alternatives), _) => alternatives
+            .iter()
+            .find_map(|alternative| match_patt(alternative, value, env)),
+        (Patt::Alias(AliasPatt { binder, patt }), _) => {
+            let matched = match_patt(patt, value, env)?;
+            Some(
+                validated_binding(binder.value, Rc::clone(value), binder.span).and_then(|alias| {
+                    let mut bindings = vec![alias];
+                    bindings.extend(matched?);
+                    Ok(bindings)
+                }),
+            )
+        }
         (Patt::Tuple(patterns), Value::Tuple(elements)) => {
             match_fields(patterns, elements.iter(), env)
         }
@@ -283,15 +298,6 @@ fn eval_field<'src>(
     applied: Struct<'src>,
     field: Spanned<&'src str>,
 ) -> Result<Value<'src>, Error> {
-    fn binds(patt: &Patt<'_>, name: &str) -> bool {
-        match patt {
-            Patt::Var(binder) => binder.name == name,
-            Patt::Tuple(elements) => elements.iter().any(|patt| binds(&patt.value, name)),
-            Patt::Struct(patt) => patt.args.value.iter().any(|patt| binds(&patt.value, name)),
-            Patt::Lit(_) => false,
-        }
-    }
-
     let Struct {
         body,
         mut applied_env,
@@ -305,7 +311,10 @@ fn eval_field<'src>(
         expr = match &expr.value {
             Expr::Let(Let { patt, init, body }) => {
                 bind(patt, init, &mut applied_env)?;
-                is_local |= binds(&patt.value, field.value);
+                if !is_local {
+                    patt.value
+                        .visit_binders(&mut |binder| is_local |= binder.name == field.value);
+                }
                 body
             }
             Expr::LetRec(LetRec { bindings, body }) => {
@@ -820,7 +829,7 @@ mod tests {
             var("x"),
             vec![
                 (spanned(Patt::Lit(Value::Int(42))), var("y")),
-                (spanned(Patt::Var("_".into())), var("x")),
+                (spanned(Patt::Wildcard), var("x")),
             ],
         );
 
@@ -1097,7 +1106,7 @@ mod tests {
                 vec![
                     (spanned(Patt::Lit(Value::Int(0))), int(1)),
                     (
-                        spanned(Patt::Var("_".into())),
+                        spanned(Patt::Wildcard),
                         op(
                             var("n"),
                             "*",
@@ -1118,7 +1127,7 @@ mod tests {
                 vec![
                     (spanned(Patt::Lit(Value::Int(0))), var("base")),
                     (
-                        spanned(Patt::Var("_".into())),
+                        spanned(Patt::Wildcard),
                         op(
                             var("n"),
                             "+",
@@ -1285,7 +1294,7 @@ mod tests {
                 );
                 let expr = case(
                     spanned(Expr::Lit(value.clone())),
-                    vec![(pattern, int(1)), (spanned(Patt::Var("_".into())), int(0))],
+                    vec![(pattern, int(1)), (spanned(Patt::Wildcard), int(0))],
                 );
                 assert_eval(expr, pattern_env(), Value::Int(0));
             }
@@ -1424,10 +1433,7 @@ mod tests {
             );
             let expr = case(
                 spanned(Expr::Lit(value.clone())),
-                vec![
-                    (pattern, int(1)),
-                    (spanned(Patt::Var("_".into())), var("tag")),
-                ],
+                vec![(pattern, int(1)), (spanned(Patt::Wildcard), var("tag"))],
             );
             assert_eval(
                 expr,
@@ -1462,7 +1468,7 @@ mod tests {
                     struct_pattern("box", vec![spanned(Patt::Var("a".into()))]),
                     var("a"),
                 ),
-                (spanned(Patt::Var("_".into())), int(3)),
+                (spanned(Patt::Wildcard), int(3)),
             ],
         );
         assert_eval(expr, pattern_env(), Value::Int(42));

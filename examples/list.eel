@@ -1,0 +1,37 @@
+// A more advanced and typed version of cons.eel, using more features of the language.
+
+let {
+    List = fn(Nil() | Cons(_, _)) unit
+    Cons = fn(x, List(xs)) unit
+    Nil = fn() unit
+}
+let opr 0 : = fn(x, xs) List(Cons(x, xs))
+
+let length = fn(List(xs)) case xs {
+    Nil() => 0
+    Cons(_, xs) => { 1 + length(xs). }
+}
+
+let map = fn(List(xs), f) case (xs) {
+    Nil() => List(Nil())
+    Cons(x, xs) => List(Cons(f(x)., map(xs, f).))
+}
+
+let list = (1 : 2 : 3 : List(Nil()))
+let doubled_list = map(list, fn(x) { x * 2 }).
+let length_of_list = length(list).
+
+Io(
+    let Monad(bind, return) = IoMonad
+
+    let _ <- print(list).
+    // List(Cons(x=1, List(Cons(x=2, List(Cons(x=3, List(Nil() unit) unit) unit) unit) unit) unit) unit) unit
+
+    let _ <- print(doubled_list).
+    // List(Cons(x=2, List(Cons(x=4, List(Cons(x=6, List(Nil() unit) unit) unit) unit) unit) unit) unit) unit
+
+    let _ <- print(length_of_list).
+    // 3
+
+    return(0).
+)

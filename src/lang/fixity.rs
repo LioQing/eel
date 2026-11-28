@@ -39,19 +39,7 @@ fn reduce_op<'src>(operands: &mut Vec<Spanned<Expr<'src>>>, op: Spanned<Expr<'sr
 }
 
 fn shadow_patt<'src>(patt: &Patt<'src>, specs: &mut Vec<OpSpec<'src>>) {
-    let children = match patt {
-        Patt::Var(binder) => {
-            specs.push((*binder).into());
-            return;
-        }
-        Patt::Tuple(elements) => elements,
-        Patt::Struct(patt) => &patt.args.value,
-        Patt::Lit(_) => return,
-    };
-
-    for child in children {
-        shadow_patt(&child.value, specs);
-    }
+    patt.visit_binders(&mut |binder| specs.push(binder.into()));
 }
 
 fn resolve_fn_body<'src>(
@@ -971,7 +959,7 @@ mod tests {
             ),
         );
         let zero = spanned(Patt::Lit(Value::Int(0)));
-        let wildcard = spanned(Patt::Var("_".into()));
+        let wildcard = spanned(Patt::Wildcard);
         assert_resolve(
             syntax_binding(
                 left,

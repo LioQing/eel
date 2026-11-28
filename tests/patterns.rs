@@ -3,6 +3,114 @@ mod common;
 use common::{SourceFile, assert_failure, assert_returned};
 
 #[test]
+fn test_alternatives_try_in_order_and_discard_failed_bindings() {
+    assert_returned("case (0, 42) { (x, 0) | (0, x) | (_, x) => x _ => 1 }", 42);
+    assert_returned("case (42, 7) { (x, _) | (_, x) => x }", 42);
+    assert_returned("case (1, 2) { (3, _) | (4, _) => 0 _ => 42 }", 42);
+    assert_returned("case 42 { 0 | _ => 42 }", 42);
+}
+
+#[test]
+fn test_alternatives_compare_bindings_by_name_not_position() {
+    assert_returned("case (1, 7, 49) { (0, x, y) | (1, y, x) => { x - y } }", 42);
+}
+
+#[test]
+fn test_rejects_inconsistent_alternatives_even_if_unused() {
+    for (source, messages) in [
+        (
+            "case 0 { 0 => 42 (x, _) | (_, _) => 1 }",
+            &["Expected 1 names to bind to, but got 0"][..],
+        ),
+        (
+            "let Box = fn(x) x let f = fn(Box(x | y)) x 42",
+            &["Alternative patterns must bind the same names"],
+        ),
+        (
+            "let _ | a @ _ = 42 42",
+            &["Expected 0 names to bind to, but got 1"],
+        ),
+        (
+            "case (-, +, *, 0) {
+                (opr 1 sub, opl 2 add, opl 3 mul, 0) |
+                (opl 1 sub, opl 4 add, mul, 1) => 42
+            }",
+            &[
+                "same operator annotations",
+                "expected `opr 1 sub`, found `opl 1 sub`",
+                "expected `opl 2 add`, found `opl 4 add`",
+                "expected `opl 3 mul`, found unannotated `mul`",
+            ],
+        ),
+    ] {
+        let output = SourceFile::new(source).run();
+        assert_failure(&output, "Parsing failed");
+        for message in messages {
+            assert_failure(&output, message);
+        }
+    }
+}
+
+#[test]
+fn test_alias_captures_original_struct_without_forcing() {
+    assert_returned(
+        "let Box = fn(item) missing
+         let old = Box((1, 22))
+         case old {
+             whole @ Box((2 | 3, x)) => 0
+             whole @ Box((0 | 1, x)) => { case whole.item { (_, y) => { x + y - 2 } } }
+         }",
+        42,
+    );
+    assert_returned("case 21 { x @ y @ (20 | 21) => { x + y } }", 42);
+}
+
+#[test]
+fn test_alias_and_alternatives_work_in_parameters_let_and_fields() {
+    assert_returned(
+        "let f = fn(arg @ ((0, x) | (1, x))) {
+             let pair @ ((0, y) | (1, y)) = arg
+             let (_ignored, _) = pair
+             missing
+         }
+         let applied = f((1, 21))
+         applied.x + applied.y",
+        42,
+    );
+    assert_returned(
+        "let f = fn(arg @ _) { let pair @ (_, _) = arg missing }
+         case f((0, 42)).pair { (_, _answer) => _answer }",
+        42,
+    );
+}
+
+#[test]
+fn test_alias_and_alternatives_work_in_let_bind() {
+    assert_returned(
+        "let bind = fn(action, next) next(action).
+         let whole @ ((0, x) | (1, x)) <- (1, 21)
+         case whole { (_, y) => { x + y } }",
+        42,
+    );
+}
+
+#[test]
+fn test_alternatives_and_aliases_preserve_scoped_fixities() {
+    assert_returned(
+        "let apply = fn((0, opr 1 sub @ _) | (1, opr 1 sub @ _)) { 43 sub 3 sub 2 }
+         apply((1, -)).",
+        42,
+    );
+    assert_returned(
+        "case (42, 1) { (opl 1 op @ 0, _) | (1, opl 1 op @ _) => 0 _ => 42 }",
+        42,
+    );
+    let output =
+        SourceFile::new("case (42, -) { (opl 1 op @ _, _) | (_, opl 1 op @ _) => 0 }").run();
+    assert_failure(&output, "Expected an operator");
+}
+
+#[test]
 fn test_let_destructures_against_outer_constructor_without_forcing() {
     assert_returned(
         "let Box = fn(x) { missing }

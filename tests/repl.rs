@@ -56,6 +56,25 @@ fn test_repl_persists_and_matches_tuples() {
 }
 
 #[test]
+fn test_repl_persists_aliases_and_recovers_from_failed_patterns() {
+    let output = run_repl(
+        "let whole @ ((0, x) | (1, x)) = (1, 42)
+         let whole @ ((0, x) | (1, x)) = (2, 0)
+         let (x, _) | (_, _) = (99, 0)
+         whole
+         x\n",
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.stdout, b"(1, 42)\n42\n");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("did not match value"), "{stderr}");
+    assert!(
+        stderr.contains("Expected 1 names to bind to, but got 0"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn test_repl_evaluates_a_multiline_recursive_definition() {
     let output = run_repl(
         ":{

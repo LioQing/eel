@@ -63,6 +63,27 @@ but the list code never evaluates them. The full
 [list example](examples/cons.eel) also defines `map`, which takes a function
 as an argument and uses `f(x).` to compute each new element.
 
+### Wildcards, alternatives, and aliases
+
+- `_` matches any value without binding a name. `_name` is a normal binding.
+- `p | q` tries the alternatives from left to right. Every alternative must
+  bind the same names the same number of times, with the same operator
+  annotations. The names can appear in different positions.
+- `name @ p` binds the entire matched value to `name`, in addition to any
+  names bound by `p`. `@` binds more tightly than `|`, so write
+  `name @ (p | q)` to capture whichever alternative matched.
+
+```eel
+case (1, 42) {
+    whole @ ((0, n) | (1, n)) => (whole, n)
+    _ => unit
+}
+// ((1, 42), 42)
+```
+
+These patterns also work in `let`, function parameters, and `let ... <- ...`.
+The characters `|` and `@` are reserved for patterns.
+
 ### Field access
 
 `f(x).name` evaluates the `let` and `let { ... }` declarations at the top

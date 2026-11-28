@@ -6,11 +6,13 @@ use std::{
 use chumsky::prelude::*;
 use typed_arena::Arena;
 
-use crate::lang::{
-    builtin,
-    declare::{Env, LetItem, ModuleContext, OpSpec, ReplItem, Spanned, Value},
-    diagnostic::Diagnostic,
-    fixity, interp, parse,
+use crate::{
+    RunOptions,
+    lang::{
+        declare::{Env, LetItem, ModuleContext, OpSpec, ReplItem, Spanned, Value},
+        diagnostic::Diagnostic,
+        fixity, interp, parse,
+    },
 };
 
 use super::{
@@ -32,9 +34,10 @@ pub fn run(
     mut output: impl Write,
     mut diagnostics: impl Write,
     show_prompt: bool,
+    options: RunOptions,
 ) -> io::Result<()> {
     let arena = Arena::new();
-    let mut session = Session::new(&arena);
+    let mut session = Session::new(&arena, options, &mut diagnostics)?;
     let mut line = String::new();
     let mut multiline: Option<String> = None;
 
@@ -120,14 +123,27 @@ struct Session<'src> {
 }
 
 impl<'src> Session<'src> {
-    fn new(arena: &'src Arena<String>) -> Self {
-        Self {
-            sources: SourceMap::new(arena),
-            imports: Imports::default(),
+    fn new(
+        arena: &'src Arena<String>,
+        options: RunOptions,
+        diagnostics: impl Write,
+    ) -> io::Result<Self> {
+        let mut sources = SourceMap::new(arena);
+        let mut imports = Imports::new(options);
+        let env = match imports.initial_env(&mut sources) {
+            Ok(env) => env,
+            Err(error) => {
+                sources.write_diagnostics([error], diagnostics)?;
+                return Err(io::Error::other("Failed to load the standard prelude"));
+            }
+        };
+        Ok(Self {
+            sources,
+            imports,
             next_input: 1,
-            env: builtin::env(),
+            env,
             specs: Vec::new(),
-        }
+        })
     }
 
     /// Runs any action returned by an expression before updating `it`.
@@ -154,15 +170,17 @@ impl<'src> Session<'src> {
                 SubmitError::Diagnostics(errors.into_iter().map(Into::into).collect())
             })?;
 
-        let mut load_module = |path, span| self.imports.load(&mut self.sources, path, span);
-        let mut modules = ModuleContext::new(&mut load_module);
         match item {
             ReplItem::Expr(expr) => {
                 let expr = fixity::resolve(expr, &self.specs);
-                let value = interp::eval(&expr, self.env.clone(), &mut modules)
-                    .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
-                let value = Spanned::new(value, expr.span);
-                let value = match io_action::run_result(value, &mut modules, output, diagnostics) {
+                let value = match io_action::eval_and_run(
+                    &expr,
+                    self.env.clone(),
+                    &mut self.imports,
+                    &mut self.sources,
+                    output,
+                    diagnostics,
+                ) {
                     Ok(value) => Rc::new(value),
                     Err(ActionError::Diagnostic(error)) => {
                         return Err(SubmitError::Diagnostics(vec![error]));
@@ -178,6 +196,8 @@ impl<'src> Session<'src> {
             }
             ReplItem::Let(LetItem { patt, init }) => {
                 let (expr, specs) = fixity::resolve_let(&patt.value, init, &self.specs);
+                let mut load_module = |path, span| self.imports.load(&mut self.sources, path, span);
+                let mut modules = ModuleContext::new(&mut load_module);
                 interp::bind(&patt, &expr, &mut self.env, &mut modules)
                     .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
                 self.specs = specs;
@@ -198,6 +218,10 @@ impl<'src> Session<'src> {
 mod tests {
     use super::*;
 
+    fn new_session(arena: &Arena<String>) -> Session<'_> {
+        Session::new(arena, RunOptions::default(), io::sink()).unwrap()
+    }
+
     fn submit<'src>(
         session: &mut Session<'src>,
         input: &str,
@@ -215,7 +239,14 @@ mod tests {
     fn run_with_input(input: &str, show_prompt: bool) -> (String, String) {
         let mut output = Vec::new();
         let mut diagnostics = Vec::new();
-        run(input.as_bytes(), &mut output, &mut diagnostics, show_prompt).unwrap();
+        run(
+            input.as_bytes(),
+            &mut output,
+            &mut diagnostics,
+            show_prompt,
+            RunOptions::default(),
+        )
+        .unwrap();
         (
             String::from_utf8(output).unwrap(),
             String::from_utf8(diagnostics).unwrap(),
@@ -261,8 +292,10 @@ mod tests {
 
     #[test]
     fn test_io_actions_write_to_the_repl_writers() {
-        let (output, diagnostics) =
-            run_with_input("Io(print(1). io_bind fn(_) { eprint(2). })\n", false);
+        let (output, diagnostics) = run_with_input(
+            "io.Io(io.io_bind(io.print(1)., fn(_) { io.eprint(2). }).)\n",
+            false,
+        );
         assert_eq!(output, "1\nunit\n");
         assert_eq!(diagnostics, "2\n");
     }
@@ -275,7 +308,7 @@ mod tests {
     #[test]
     fn test_session_persists_bindings_and_last_successful_expression() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         expect_diagnostics(&mut session, "it");
         assert!(submit(&mut session, "let x = 40").unwrap().is_none());
         assert_result(&mut session, "x + 2", 42);
@@ -289,7 +322,7 @@ mod tests {
     #[test]
     fn test_session_commits_fixity_only_after_successful_binding() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         assert!(submit(&mut session, "let opr 1 sub = -").unwrap().is_none());
         expect_diagnostics(&mut session, "let sub = missing");
         assert_result(&mut session, "10 sub 3 sub 2", 9);
@@ -300,7 +333,7 @@ mod tests {
     #[test]
     fn test_repl_pattern_bindings_commit_together() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         assert_result(&mut session, "42", 42);
         submit(&mut session, "let (x, opr 1 sub) = (20, -)").unwrap();
         for input in [
@@ -317,7 +350,7 @@ mod tests {
     #[test]
     fn test_session_installs_recursive_group_without_replacing_it() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         assert_result(&mut session, "42", 42);
 
         let group = "let {
@@ -333,7 +366,7 @@ mod tests {
     #[test]
     fn test_invalid_recursive_group_leaves_session_unchanged() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         submit(&mut session, "let opr 2 sub = -").unwrap();
         assert_result(&mut session, "42", 42);
 
@@ -352,7 +385,7 @@ mod tests {
     #[test]
     fn test_recursive_let_with_continuation_is_local_in_repl() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         assert_result(&mut session, "let { local = fn() 42 } local().", 42);
         expect_diagnostics(&mut session, "local");
         expect_diagnostics(&mut session, "let x = let { f = fn() 42 }");
@@ -361,7 +394,7 @@ mod tests {
     #[test]
     fn test_implicit_it_shadows_explicit_fixity() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         assert!(submit(&mut session, "let opr 1 it = -").unwrap().is_none());
         assert!(submit(&mut session, "-").unwrap().is_some());
         assert_result(&mut session, "10 it 3 it 2", 5);
@@ -370,7 +403,7 @@ mod tests {
     #[test]
     fn case_matches_the_captured_constructor_across_redefinitions() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         let definition = "let F = fn(x) { x }";
         submit(&mut session, definition).unwrap();
         submit(&mut session, "let alias = F").unwrap();
@@ -399,7 +432,7 @@ mod tests {
     #[test]
     fn test_session_keeps_lexical_bindings_and_source_locations() {
         let arena = Arena::new();
-        let mut session = Session::new(&arena);
+        let mut session = new_session(&arena);
         assert_result(&mut session, "40", 40);
         submit(&mut session, "let old = fn() { it + 2 }").unwrap();
         assert_result(&mut session, "0", 0);

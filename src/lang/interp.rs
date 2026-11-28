@@ -296,7 +296,7 @@ pub fn eval_unary_closure<'src>(
     eval(&applied.body, applied.applied_env, modules)
 }
 
-fn eval_field<'src>(
+pub fn eval_field<'src>(
     applied: Struct<'src>,
     field: Spanned<&'src str>,
     modules: &mut ModuleContext<'_, 'src>,

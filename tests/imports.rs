@@ -20,11 +20,20 @@ impl Project {
     }
 
     fn run(&self, entry: &str) -> std::process::Output {
-        cli().arg(self.0.join(entry)).output().unwrap()
+        self.run_with_args(entry, &[])
+    }
+
+    fn run_with_args(&self, entry: &str, args: &[&str]) -> std::process::Output {
+        cli().args(args).arg(self.0.join(entry)).output().unwrap()
     }
 
     fn repl(&self, input: &str) -> std::process::Output {
+        self.repl_with_args(input, &[])
+    }
+
+    fn repl_with_args(&self, input: &str, args: &[&str]) -> std::process::Output {
         let mut child = cli()
+            .args(args)
             .current_dir(&self.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -39,6 +48,134 @@ impl Project {
             .unwrap();
         child.wait_with_output().unwrap()
     }
+}
+
+#[test]
+fn bundled_io_is_available_by_default_without_global_exports() {
+    let project = Project::new();
+    project.write("main.eel", "io.Io(io.print(42).)");
+    assert_success(&project.run("main.eel"), "42\n", "");
+    assert_success(&project.repl("io.Io(io.print(42).)\n"), "42\nunit\n", "");
+
+    for name in ["print", "Io", "IoMonad", "Print"] {
+        project.write("main.eel", name);
+        assert_failure(
+            &project.run("main.eel"),
+            &format!("Variable `{name}` not found"),
+        );
+    }
+}
+
+#[test]
+fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
+    let project = Project::new();
+    project.write(
+        "producer.eel",
+        "let plan = import \"std/io\".print(42).\nunit",
+    );
+    let source = "let Print = io.Print\ncase import \"producer.eel\".plan { Print(x) => x }";
+    project.write("main.eel", source);
+    assert_exit(&project.run("main.eel"), 42, "", "");
+
+    assert_success(
+        &project
+            .repl("let Print = io.Print\ncase import \"std/io\".print(42). { Print(x) => x }\n"),
+        "42\n",
+        "",
+    );
+}
+
+#[test]
+fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
+    let project = Project::new();
+    project.write("std/io", include_str!("../src/std/io.eel"));
+    project.write("main.eel", "io.Io(import \"./std/io\".Print(42))");
+    assert_failure(
+        &project.run("main.eel"),
+        "Expected an IO action (`IoReturn`",
+    );
+}
+
+#[test]
+fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
+    let project = Project::new();
+    project.write("main.eel", "io.Io(io.print(42).)");
+    assert_failure(
+        &project.run_with_args("main.eel", &["--no-prelude"]),
+        "Variable `io` not found",
+    );
+
+    project.write(
+        "main.eel",
+        "let io = import \"std/io\"\nio.Io(io.print(42).)",
+    );
+    assert_success(
+        &project.run_with_args("main.eel", &["--no-prelude"]),
+        "42\n",
+        "",
+    );
+    assert_failure(
+        &project.run_with_args("main.eel", &["--no-std", "--no-prelude"]),
+        "bundled standard library is disabled (--no-std)",
+    );
+
+    let output = project.repl_with_args(
+        "io\nlet io = import \"std/io\"\nio.Io(io.print(42).)\n",
+        &["--no-prelude"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"42\nunit\n");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("Variable `io` not found"), "{stderr}");
+}
+
+#[test]
+fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
+    let project = Project::new();
+    project.write("std/io", "let answer = 40\nunit");
+    project.write("main.eel", "import \"./std/io\".answer + 2");
+    assert_exit(
+        &project.run_with_args("main.eel", &["--no-std"]),
+        42,
+        "",
+        "",
+    );
+
+    project.write("main.eel", "io.Io(io.print(99).)");
+    assert_failure(
+        &project.run_with_args("main.eel", &["--no-std"]),
+        "Variable `io` not found",
+    );
+
+    project.write("main.eel", "import \"std/io\".answer");
+    assert_failure(
+        &project.run_with_args("main.eel", &["--no-std"]),
+        "bundled standard library is disabled (--no-std)",
+    );
+
+    let output = project.repl_with_args(
+        "io\nimport \"std/io\"\nimport \"./std/io\".answer + 2\n",
+        &["--no-std"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"42\n");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("Variable `io` not found"), "{stderr}");
+    assert!(
+        stderr.contains("bundled standard library is disabled"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn unknown_bundled_module_does_not_fall_back_to_the_filesystem() {
+    let project = Project::new();
+    project.write("std/unknown", "42");
+    project.write("main.eel", "import \"std/unknown\".");
+    assert_failure(
+        &project.run("main.eel"),
+        "Unknown bundled module `std/unknown`",
+    );
 }
 
 impl Drop for Project {
@@ -98,7 +235,10 @@ fn modules_do_not_capture_callers_or_run_io_on_import() {
     assert_failure(&output, "Variable `secret` not found");
     assert!(String::from_utf8_lossy(&output.stderr).contains("isolated.eel:1:13"));
 
-    project.write("action.eel", "let value = 42\nIo(print(value).)");
+    project.write(
+        "action.eel",
+        "let io = import \"std/io\"\nlet value = 42\nio.Io(io.print(value).)",
+    );
     project.write("main.eel", "import \"action.eel\".value");
     assert_exit(&project.run("main.eel"), 42, "", "");
     project.write("main.eel", "import \"action.eel\".");
@@ -160,7 +300,7 @@ fn repl_keeps_imports_and_can_load_more_inside_an_io_action() {
     let output = project.repl(
         "let first = import \"./first.eel\"\n\
          let xs = import \"first.eel\".nil()\n\
-         Io(io_return(first.value(xs).). io_bind fn(x) { io_return(x + import \"second.eel\".value). })\n\
+         io.Io(io.io_bind(io.io_return(first.value(xs).)., fn(x) { io.io_return(x + import \"second.eel\".value). }).)\n\
          first.value(xs). + it\n",
     );
     assert_success(&output, "42\n62\n", "");

@@ -5,11 +5,13 @@ use std::{
 
 use chumsky::prelude::*;
 
-use crate::lang::{
-    builtin,
-    declare::{ModuleContext, Spanned, Value},
-    diagnostic::Diagnostic,
-    fixity, interp, parse,
+use crate::{
+    RunOptions,
+    lang::{
+        declare::{Spanned, Value},
+        diagnostic::Diagnostic,
+        fixity, parse,
+    },
 };
 
 use super::{
@@ -56,7 +58,7 @@ impl std::error::Error for RunError {
     }
 }
 
-pub fn run(filename: &Path) -> Result<u8, RunError> {
+pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
     let src = std::fs::read_to_string(filename).map_err(|error| RunError::Source {
         filename: filename.to_path_buf(),
         error,
@@ -94,15 +96,16 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
     let mut output = io::stdout().lock();
     let mut diagnostics = io::stderr().lock();
 
-    let mut imports = Imports::default();
-    let mut load_module = |path, span| imports.load(&mut sources, path, span);
-    let mut modules = ModuleContext::new(&mut load_module);
-    let result = interp::eval(&expr, builtin::env(), &mut modules)
+    let mut imports = Imports::new(options);
+    let result = imports
+        .initial_env(&mut sources)
         .map_err(ActionError::Diagnostic)
-        .and_then(|value| {
-            io_action::run_result(
-                Spanned::new(value, expr.span),
-                &mut modules,
+        .and_then(|env| {
+            io_action::eval_and_run(
+                &expr,
+                env,
+                &mut imports,
+                &mut sources,
                 &mut output,
                 &mut diagnostics,
             )

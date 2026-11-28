@@ -48,7 +48,7 @@ fn test_field_access_reads_parameters_and_body_bindings() {
     );
     assert_returned(
         "let f = fn() {
-             let (bind, return) = IoMonad
+             let (bind, return) = io.IoMonad
              unit
          }
          f().return(42)..value",

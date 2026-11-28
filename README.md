@@ -25,7 +25,7 @@ cargo run -- examples/cons.eel
 
 The file runner uses the final value as the exit code. It accepts integers
 from `0` to `255` and treats `unit` as `0`. For any other value, it reports
-an error and exits with code `1`. Use `Io(print(value).)` to print a value
+an error and exits with code `1`. Use `io.Io(io.print(value).)` to print a value
 and exit with code `0`.
 
 The REPL prints each expression result and saves it as `it`. A standalone
@@ -33,6 +33,19 @@ The REPL prints each expression result and saves it as `it`. A standalone
 enter an expression or declaration across multiple lines, put `:{` and `:}`
 on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
+
+Files run directly and the REPL start with `io` bound to the bundled
+`std/io` module. Pass `--no-prelude` to skip this automatic binding while
+still allowing `let io = import "std/io"`. Pass `--no-std` to disable both
+the prelude and explicit bundled imports:
+
+```bash
+cargo run -- --no-std examples/fib.eel
+cargo run -- --no-prelude
+```
+
+This does not disable ordinary file imports or the runner's I/O plan
+protocol.
 
 ## Structs and pattern matching
 
@@ -124,12 +137,16 @@ list.length(xs).
 
 The top-level bindings are fields. Accessing a field evaluates declarations
 without running the final expression. Use `list.` to evaluate the full body.
-The module sees built-ins, not the caller's bindings or operator declarations.
+An imported module sees built-ins, not the caller's bindings, prelude, or
+operator declarations. To use I/O in one, write `let io = import "std/io"`.
 
-Relative paths are resolved from the file containing the import, or from
+Import paths starting with `std/` refer to modules embedded in the interpreter.
+To load a local file under a folder named `std`, use `./std/...` instead.
+Other relative paths are resolved from the file containing the import, or from
 the working directory for REPL input. The path must be double-quoted;
 backslashes are literal. Each resolved file is loaded once per run or REPL
 session, so constructors from different imports of the same file match.
+An explicit `import "std/io"` and the prelude binding use the same module.
 Imports can refer back to one another as values, but a field or result that
 depends on itself is an error.
 
@@ -206,37 +223,37 @@ increment(Identity, 41).
 // 42
 ```
 
-`IoMonad` is the tuple `(io_bind, io_return)`. There is no global `bind` or
+`io.IoMonad` is the tuple `(io.io_bind, io.io_return)`. There is no global `bind` or
 `return`: the `(bind, return)` pattern above introduces both locally.
-With the same `increment`, `Io(increment(IoMonad, io_return(41).).)` runs
+With the same `increment`, `io.Io(increment(io.IoMonad, io.io_return(41).).)` runs
 the I/O plan as the final expression.
 
 ## I/O actions
 
-`print(x).` builds a plan to print `x`. To run the plan, return it from a
-file or REPL expression wrapped in `Io(...)`:
+`io.print(x).` builds a plan to print `x`. To run the plan, return it from a
+file or REPL expression wrapped in `io.Io(...)`:
 
 ```text
-Io(io_return(6). io_bind print)
+io.Io(io.print(6).)
 // Prints 6 and returns unit.
 ```
 
-`io_return(x).` builds a plan that yields `x` without doing I/O. When run, plans
-from `print(x).` and `eprint(x).` write to standard output and standard
+`io.io_return(x).` builds a plan that yields `x` without doing I/O. When run, plans
+from `io.print(x).` and `io.eprint(x).` write to standard output and standard
 error, respectively, and return `unit`.
 
-`first io_bind next` builds a plan that runs `first`, then applies and
-evaluates the unary function `next` with the result. `io_bind` groups to
-the left by default, so you can chain several actions.
+`io.io_bind(first, next).` builds a plan that runs `first`, then applies and
+evaluates the unary function `next` with the result. You can also bind it to a
+local name with `let bind = io.io_bind` and write `first bind next`.
 
 Use `let x <- action` to name the result for the rest of the expression:
 
 ```text
-Io(
-    let (bind, return) = IoMonad
+io.Io(
+    let (bind, return) = io.IoMonad
     let x <- return(20).
     let y <- return(x + 2).
-    let _ <- print(y).
+    let _ <- io.print(y).
     return(x + y).
 )
 // Prints 22 and returns 42.
@@ -251,10 +268,11 @@ For example, `let (x, y) <- action rest` means
 `action bind fn((x, y)) { rest }`. If `bind` skips the continuation,
 no match is attempted.
 
-The runner recognizes the built-in plan constructors `IoReturn`, `Print`, `Eprint`,
-and `IoBind`, even through aliases. It also accepts user-defined structs with
-those names and reads their arguments by position. It reports malformed plans
-when it reaches them.
+The runner recognizes the `std/io` wrapper `Io` and plan constructors
+`IoReturn`, `Print`, `Eprint`, and `IoBind` by constructor identity, just like
+pattern matching. Aliases work, but user-defined constructors with the same
+names do not trigger I/O. The runner reports malformed plans when it reaches
+them.
 
 The runner leaves `Io` structs inside other values or in standalone REPL
 bindings alone. When a plan runs, its result becomes the file's exit code

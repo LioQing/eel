@@ -164,64 +164,6 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
 }
 
 pub fn env<'src>() -> Env<'src> {
-    fn data<'src, const N: usize>(
-        name: &'static str,
-        body_span: Span,
-        fields: [Binding<'src>; N],
-    ) -> Value<'src> {
-        let param_names = Rc::from(fields.each_ref().map(|field| field.name));
-        let applied_env = fields
-            .iter()
-            .map(|arg| (arg.name, Rc::clone(&arg.value)))
-            .collect();
-
-        let args = fields
-            .map(|Binding { name, value }| StructArg {
-                name: Some(name),
-                value,
-            })
-            .into();
-
-        Value::Struct(Struct {
-            ctor: DefinitionId::Builtin(name),
-            name: Some(name),
-            body: Rc::new(Spanned::new(Expr::Lit(Value::Unit), body_span)),
-            args,
-            applied_env,
-            param_names,
-        })
-    }
-
-    // IO plan wrapper
-    let io = builtin!("Io" expr env [plan] => Ok(plan.clone()));
-
-    // IO plan
-    let return_plan = builtin!("IoReturn" expr env [value] => Ok(Value::Unit));
-    let print_plan = builtin!("Print" expr env [value] => Ok(Value::Unit));
-    let eprint_plan = builtin!("Eprint" expr env [value] => Ok(Value::Unit));
-    let bind_plan = builtin!("IoBind" expr env [plan, next] => Ok(Value::Unit));
-
-    // IO plan constructors
-    let ret = builtin!("io_return" expr env [value] => Ok(data("IoReturn", expr.span, [
-        Binding { name: "value", value: Rc::new(value.clone()) },
-    ])));
-    let print = builtin!("print" expr env [value] => Ok(data("Print", expr.span, [
-        Binding { name: "value", value: Rc::new(value.clone()) },
-    ])));
-    let eprint = builtin!("eprint" expr env [value] => Ok(data("Eprint", expr.span, [
-        Binding { name: "value", value: Rc::new(value.clone()) },
-    ])));
-    let bind = builtin!("io_bind" expr env [plan, next] => Ok(data("IoBind", expr.span, [
-        Binding { name: "plan", value: Rc::new(plan.clone()) },
-        Binding { name: "next", value: Rc::new(next.clone()) },
-    ])));
-
-    // IO operations in (bind, return) order
-    let io_monad = (
-        "IoMonad",
-        Value::Tuple([Rc::new(bind.1.clone()), Rc::new(ret.1.clone())].into()),
-    );
-
     // Arithmetic operator
     let add = builtin!("+" expr env [a, b] => {
         match (a, b) {
@@ -314,32 +256,10 @@ pub fn env<'src>() -> Env<'src> {
         }
     });
 
-    [
-        io,
-        return_plan,
-        print_plan,
-        eprint_plan,
-        bind_plan,
-        ret,
-        print,
-        eprint,
-        bind,
-        io_monad,
-        add,
-        sub,
-        mul,
-        div,
-        rem,
-        eq,
-        ne,
-        gt,
-        lt,
-        ge,
-        le,
-    ]
-    .into_iter()
-    .map(|(name, value)| (name, Rc::new(value)))
-    .collect()
+    [add, sub, mul, div, rem, eq, ne, gt, lt, ge, le]
+        .into_iter()
+        .map(|(name, value)| (name, Rc::new(value)))
+        .collect()
 }
 
 #[cfg(test)]

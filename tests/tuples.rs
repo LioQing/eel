@@ -6,7 +6,7 @@ use common::{SourceFile, assert_failure, assert_returned, assert_success};
 fn test_tuples_evaluate_and_display() {
     let output = SourceFile::new(
         "let make = fn(x) { x + (2 * 3) }
-         Io(print(((), (1,), make(36)., (2.5, 3,))).)",
+         io.Io(io.print(((), (1,), make(36)., (2.5, 3,))).)",
     )
     .run();
     assert_success(&output, "(unit, (1,), 42, (2.5, 3))\n", "");

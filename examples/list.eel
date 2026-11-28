@@ -21,16 +21,16 @@ let list = (1 : 2 : 3 : List(Nil()))
 let doubled_list = map(list, fn(x) { x * 2 }).
 let length_of_list = length(list).
 
-Io(
-    let (bind, return) = IoMonad
+io.Io(
+    let (bind, return) = io.IoMonad
 
-    let _ <- print(list).
+    let _ <- io.print(list).
     // List(Cons(x=1, List(Cons(x=2, List(Cons(x=3, List(Nil() unit) unit) unit) unit) unit) unit) unit) unit
 
-    let _ <- print(doubled_list).
+    let _ <- io.print(doubled_list).
     // List(Cons(x=2, List(Cons(x=4, List(Cons(x=6, List(Nil() unit) unit) unit) unit) unit) unit) unit) unit
 
-    let _ <- print(length_of_list).
+    let _ <- io.print(length_of_list).
     // 3
 
     return(0).

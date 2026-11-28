@@ -5,8 +5,8 @@ mod common;
 use common::{assert_exit, assert_failure, assert_source_diagnostic, run_file};
 
 const CONS_STDOUT: &str = concat!(
-    "cons(x=1, xs=cons(x=2, xs=cons(x=3, xs=nil() { unit }) { unit }) { unit }) { unit }\n",
-    "cons(x=2, xs=cons(x=4, xs=cons(x=6, xs=nil() { unit }) { unit }) { unit }) { unit }\n",
+    "cons(x=1, xs=cons(x=2, xs=cons(x=3, xs=nil())))\n",
+    "cons(x=2, xs=cons(x=4, xs=cons(x=6, xs=nil())))\n",
     "3\n",
 );
 
@@ -23,6 +23,19 @@ fn test_fibonacci_example_returns_55() {
 #[test]
 fn test_cons_example_prints_lists_and_length_then_returns_zero() {
     assert_example("examples/cons.eel", 0, CONS_STDOUT);
+}
+
+#[test]
+fn test_list_example_prints_lists_without_unit_bodies() {
+    assert_example(
+        "examples/list.eel",
+        0,
+        concat!(
+            "List(Cons(x=1, List(Cons(x=2, List(Cons(x=3, List(Nil())))))))\n",
+            "List(Cons(x=2, List(Cons(x=4, List(Cons(x=6, List(Nil())))))))\n",
+            "3\n",
+        ),
+    );
 }
 
 #[test]

@@ -53,11 +53,11 @@ impl Project {
 #[test]
 fn bundled_io_is_available_by_default_without_global_exports() {
     let project = Project::new();
-    project.write("main.eel", "io.Io(io.print(42).)");
+    project.write("main.eel", "io.print(42).");
     assert_success(&project.run("main.eel"), "42\n", "");
-    assert_success(&project.repl("io.Io(io.print(42).)\n"), "42\nunit\n", "");
+    assert_success(&project.repl("io.print(42).\n"), "42\nunit\n", "");
 
-    for name in ["print", "Io", "IoMonad", "Print"] {
+    for name in ["print", "Io", "bind", "Print"] {
         project.write("main.eel", name);
         assert_failure(
             &project.run("main.eel"),
@@ -73,13 +73,14 @@ fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
         "producer.eel",
         "let plan = import \"std/io\".print(42).\nunit",
     );
-    let source = "let Print = io.Print\ncase import \"producer.eel\".plan { Print(x) => x }";
+    let source = "let (Io, Print) = (io.Io, io.Print)\ncase import \"producer.eel\".plan { Io(Print(x)) => x }";
     project.write("main.eel", source);
     assert_exit(&project.run("main.eel"), 42, "", "");
 
     assert_success(
-        &project
-            .repl("let Print = io.Print\ncase import \"std/io\".print(42). { Print(x) => x }\n"),
+        &project.repl(
+            "let (Io, Print) = (io.Io, io.Print)\ncase import \"std/io\".print(42). { Io(Print(x)) => x }\n",
+        ),
         "42\n",
         "",
     );
@@ -90,25 +91,19 @@ fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
     let project = Project::new();
     project.write("std/io", include_str!("../src/std/io.eel"));
     project.write("main.eel", "io.Io(import \"./std/io\".Print(42))");
-    assert_failure(
-        &project.run("main.eel"),
-        "Expected an IO action (`IoReturn`",
-    );
+    assert_failure(&project.run("main.eel"), "did not match value Print(");
 }
 
 #[test]
 fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
     let project = Project::new();
-    project.write("main.eel", "io.Io(io.print(42).)");
+    project.write("main.eel", "io.print(42).");
     assert_failure(
         &project.run_with_args("main.eel", &["--no-prelude"]),
         "Variable `io` not found",
     );
 
-    project.write(
-        "main.eel",
-        "let io = import \"std/io\"\nio.Io(io.print(42).)",
-    );
+    project.write("main.eel", "let io = import \"std/io\"\nio.print(42).");
     assert_success(
         &project.run_with_args("main.eel", &["--no-prelude"]),
         "42\n",
@@ -120,7 +115,7 @@ fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
     );
 
     let output = project.repl_with_args(
-        "io\nlet io = import \"std/io\"\nio.Io(io.print(42).)\n",
+        "io\nlet io = import \"std/io\"\nio.print(42).\n",
         &["--no-prelude"],
     );
     assert!(output.status.success(), "{output:?}");
@@ -141,7 +136,7 @@ fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
         "",
     );
 
-    project.write("main.eel", "io.Io(io.print(99).)");
+    project.write("main.eel", "io.print(99).");
     assert_failure(
         &project.run_with_args("main.eel", &["--no-std"]),
         "Variable `io` not found",
@@ -237,7 +232,7 @@ fn modules_do_not_capture_callers_or_run_io_on_import() {
 
     project.write(
         "action.eel",
-        "let io = import \"std/io\"\nlet value = 42\nio.Io(io.print(value).)",
+        "let io = import \"std/io\"\nlet value = 42\nio.print(value).",
     );
     project.write("main.eel", "import \"action.eel\".value");
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -300,7 +295,7 @@ fn repl_keeps_imports_and_can_load_more_inside_an_io_action() {
     let output = project.repl(
         "let first = import \"./first.eel\"\n\
          let xs = import \"first.eel\".nil()\n\
-         io.Io(io.io_bind(io.io_return(first.value(xs).)., fn(x) { io.io_return(x + import \"second.eel\".value). }).)\n\
+         let x <- io.return(first.value(xs).). io.return(x + import \"second.eel\".value).\n\
          first.value(xs). + it\n",
     );
     assert_success(&output, "42\n62\n", "");

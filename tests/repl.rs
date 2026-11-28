@@ -45,6 +45,26 @@ fn test_repl_remembers_bindings_fixity_and_it_until_quit() {
 }
 
 #[test]
+fn test_repl_omits_literal_unit_bodies_when_printing() {
+    let output = run_repl(
+        "let Tag = fn(x) { unit }
+         Tag
+         Tag(42)
+         fn() { unit }
+         fn() { fn() { unit } }
+         let Box = fn(x) { x }
+         Box
+         Box(42)
+         fn() { let x = 42 unit }\n",
+    );
+    assert_success(
+        &output,
+        "fn Tag(x)\nTag(x=42)\nfn()\nfn() { fn() }\nfn Box(x) { x }\nBox(x=42) { x }\nfn() { let x = 42 unit }\n",
+        "",
+    );
+}
+
+#[test]
 fn test_repl_persists_and_matches_tuples() {
     let output = run_repl(
         "let pair = (20, (22,))
@@ -187,8 +207,7 @@ fn test_file_mode_still_requires_a_let_body() {
 fn test_repl_runs_io_only_for_expression_results() {
     let output = run_repl(
         "42
-         let bind = io.io_bind
-         let action = io.Io(io.print(7). bind fn(_) { io.eprint(8). } bind fn(_) { io.io_return(9). })
+         let action = io.print(7)..bind(fn(_) { io.eprint(8). })..bind(fn(_) { io.return(9). }).
          it
          action
          it + 1
@@ -202,7 +221,7 @@ fn test_repl_io_failure_preserves_it_and_the_original_error_location() {
     let output = run_repl(
         "42
          let bad = fn(x) { missing }
-         let action = io.Io(io.io_bind(io.print(7)., bad).)
+         let action = io.print(7)..bind(bad).
          action
          it\n",
     );

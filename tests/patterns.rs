@@ -87,8 +87,8 @@ fn test_alias_and_alternatives_work_in_parameters_let_and_fields() {
 #[test]
 fn test_alias_and_alternatives_work_in_let_bind() {
     assert_returned(
-        "let bind = fn(action, next) next(action).
-         let whole @ ((0, x) | (1, x)) <- (1, 21)
+        "let Identity = fn(value) { let bind = fn(next) next(value). unit }
+         let whole @ ((0, x) | (1, x)) <- Identity((1, 21))
          case whole { (_, y) => { x + y } }",
         42,
     );

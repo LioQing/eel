@@ -810,7 +810,7 @@ mod fixity {
                     } = closure.definition();
                     write!(
                         f,
-                        "fn{}{}({}) {{ {} }}",
+                        "fn{}{}({})",
                         match rec_name {
                             Some(n) => format!(" {n}"),
                             None => String::new(),
@@ -824,15 +824,18 @@ mod fixity {
                             .map(|p| p.value.to_string())
                             .collect::<Vec<_>>()
                             .join(", "),
-                        body.value,
-                    )
+                    )?;
+                    if !matches!(body.value, Expr::Lit(Value::Unit)) {
+                        write!(f, " {{ {} }}", body.value)?
+                    }
+                    Ok(())
                 }
                 Value::Struct(Struct {
                     name, body, args, ..
                 }) => {
                     write!(
                         f,
-                        "{}({}) {{ {} }}",
+                        "{}({})",
                         name.unwrap_or(""),
                         args.iter()
                             .map(|arg| match arg.name {
@@ -841,8 +844,11 @@ mod fixity {
                             })
                             .collect::<Vec<_>>()
                             .join(", "),
-                        body.value,
-                    )
+                    )?;
+                    if !matches!(body.value, Expr::Lit(Value::Unit)) {
+                        write!(f, " {{ {} }}", body.value)?
+                    }
+                    Ok(())
                 }
             }
         }
@@ -895,15 +901,19 @@ mod fixity {
                 Expr::Fn(FnExpr { params, body }) => {
                     write!(
                         f,
-                        "fn({}) {{{}}}",
+                        "fn({})",
                         params
                             .value
                             .iter()
                             .map(|p| p.value.to_string())
                             .collect::<Vec<_>>()
                             .join(", "),
-                        body.value,
-                    )
+                    )?;
+                    if matches!(body.value, Expr::Lit(Value::Unit)) {
+                        Ok(())
+                    } else {
+                        write!(f, " {{{}}}", body.value)
+                    }
                 }
                 Expr::Case(Case { scrutinee, arms }) => {
                     write!(
@@ -931,7 +941,7 @@ mod fixity {
                     for binding in bindings {
                         write!(
                             f,
-                            " {} = fn({}) {{ {} }}",
+                            " {} = fn({})",
                             binding.binder.value,
                             binding
                                 .params
@@ -940,8 +950,10 @@ mod fixity {
                                 .map(|p| p.value.to_string())
                                 .collect::<Vec<_>>()
                                 .join(", "),
-                            binding.body.value,
                         )?;
+                        if !matches!(body.value, Expr::Lit(Value::Unit)) {
+                            write!(f, " {{ {} }}", body.value)?
+                        }
                     }
                     write!(f, " }} {}", body.value)
                 }

@@ -1,15 +1,17 @@
-// The runner interprets only plans wrapped in a top-level Io value.
-let Io = fn(plan) plan
+let {
+    Return = fn(value) unit
+    Print = fn(value) unit
+    Eprint = fn(value) unit
+    Bind = fn(Io(first), next) unit
 
-let IoReturn = fn(value) unit
-let Print = fn(value) unit
-let Eprint = fn(value) unit
-let IoBind = fn(plan, next) unit
+    Io = fn(plan @ (Return(_) | Print(_) | Eprint(_) | Bind(_, _))) {
+        let bind = fn(next) Io(Bind(Io(plan), next))
+        plan
+    }
+}
 
-let io_return = fn(value) IoReturn(value)
-let print = fn(value) Print(value)
-let eprint = fn(value) Eprint(value)
-let io_bind = fn(plan, next) IoBind(plan, next)
-let IoMonad = (io_bind, io_return)
+let return = fn(value) Io(Return(value))
+let print = fn(value) Io(Print(value))
+let eprint = fn(value) Io(Eprint(value))
 
 unit

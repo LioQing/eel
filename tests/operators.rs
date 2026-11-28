@@ -274,7 +274,8 @@ fn test_fixity_on_local_binders() {
             5,
         ),
         (
-            "let bind = fn(value, next) next(value). let opr 1 sub <- - 10 sub 3 sub 2",
+            "let Identity = fn(value) { let bind = fn(next) next(value). unit }
+             let opr 1 sub <- Identity(-) 10 sub 3 sub 2",
             9,
         ),
     ] {

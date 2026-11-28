@@ -25,7 +25,7 @@ cargo run -- examples/cons.eel
 
 The file runner uses the final value as the exit code. It accepts integers
 from `0` to `255` and treats `unit` as `0`. For any other value, it reports
-an error and exits with code `1`. Use `io.Io(io.print(value).)` to print a value
+an error and exits with code `1`. Use `io.print(value).` to print a value
 and exit with code `0`.
 
 The REPL prints each expression result and saves it as `it`. A standalone
@@ -209,70 +209,63 @@ and checks types at runtime.
 
 ## Monad operations
 
-Use a tuple to pair a binary `bind` function with a unary `return` function.
-Destructure the pair to bring both operations into scope:
+A monadic value is a struct with a unary `bind` field. `action.bind(next).`
+gets that field, applies it to the continuation `next`, and evaluates the
+call. `let x <- action rest` is shorthand for `action.bind(fn(x) { rest }).`.
 
 ```text
-let increment = fn((bind, return), action) {
-    let x <- action
-    return(x + 1).
+let Identity = fn(value) {
+    let bind = fn(next) next(value).
+    unit
 }
 
-let Identity = (fn(x, next) next(x)., fn(x) x)
-increment(Identity, 41).
+let result = {
+    let x <- Identity(41)
+    Identity(x + 1)
+}
+result.value
 // 42
 ```
 
-`io.IoMonad` is the tuple `(io.io_bind, io.io_return)`. There is no global `bind` or
-`return`: the `(bind, return)` pattern above introduces both locally.
-With the same `increment`, `io.Io(increment(io.IoMonad, io.io_return(41).).)` runs
-the I/O plan as the final expression.
+As with `let x = ...`, parenthesize an infix expression on the right of `<-`.
+The left side can be any pattern, including `(x, y)` or `_`. If `bind`
+doesn't call the continuation, the pattern is not matched.
 
 ## I/O actions
 
-`io.print(x).` builds a plan to print `x`. To run the plan, return it from a
-file or REPL expression wrapped in `io.Io(...)`:
+`io.print(x).` builds an `Io` action to print `x`. Return the action as the
+result of a file or REPL expression to run it. No extra wrapper is needed:
 
 ```text
-io.Io(io.print(6).)
+io.print(6).
 // Prints 6 and returns unit.
 ```
 
-`io.io_return(x).` builds a plan that yields `x` without doing I/O. When run, plans
-from `io.print(x).` and `io.eprint(x).` write to standard output and standard
-error, respectively, and return `unit`.
+`io.return(x).` builds an action that yields `x` without doing I/O.
+`io.print(x).` and `io.eprint(x).` write to standard output and standard
+error, respectively, and yield `unit`.
 
-`io.io_bind(first, next).` builds a plan that runs `first`, then applies and
-evaluates the unary function `next` with the result. You can also bind it to a
-local name with `let bind = io.io_bind` and write `first bind next`.
+`first.bind(next).` builds an action that runs `first`, passes its result to
+the unary function `next`, then runs the `Io` action that `next` returns.
+For example, `io.return(6)..bind(io.print).` prints `6`. The first dot
+after `return(6)` evaluates that call, and the second accesses `bind`.
 
 Use `let x <- action` to name the result for the rest of the expression:
 
 ```text
-io.Io(
-    let (bind, return) = io.IoMonad
-    let x <- return(20).
-    let y <- return(x + 2).
-    let _ <- io.print(y).
-    return(x + y).
-)
+let x <- io.return(20).
+let y <- io.return(x + 2).
+let _ <- io.print(y).
+io.return(x + y).
 // Prints 22 and returns 42.
 ```
 
-`let x <- action rest` means `action bind fn(x) { rest }`, using the `bind`
-in scope. A user-defined `bind` works the same way. As with `let x = ...`,
-parenthesize an infix expression on the right of `<-`. Use `_` when you
-don't need the result.
-
-For example, `let (x, y) <- action rest` means
-`action bind fn((x, y)) { rest }`. If `bind` skips the continuation,
-no match is attempted.
-
-The runner recognizes the `std/io` wrapper `Io` and plan constructors
-`IoReturn`, `Print`, `Eprint`, and `IoBind` by constructor identity, just like
-pattern matching. Aliases work, but user-defined constructors with the same
-names do not trigger I/O. The runner reports malformed plans when it reaches
-them.
+`Io` accepts only the bundled `Return`, `Print`, `Eprint`, and `Bind` plans.
+`Bind(first, next)` requires `first` to be an `Io` action. These patterns
+are checked when the constructors are applied, even if the actions are
+never run. Aliases match, but user-defined constructors with the same
+names do not. The runner checks that `next` is unary and returns an `Io`
+action when run.
 
 The runner leaves `Io` structs inside other values or in standalone REPL
 bindings alone. When a plan runs, its result becomes the file's exit code

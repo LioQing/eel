@@ -47,10 +47,10 @@ impl<'src> IoConstructors<'src> {
         };
         Ok(Self {
             wrapper: constructor("Io")?,
-            r#return: constructor("IoReturn")?,
+            r#return: constructor("Return")?,
             print: constructor("Print")?,
             eprint: constructor("Eprint")?,
-            bind: constructor("IoBind")?,
+            bind: constructor("Bind")?,
         })
     }
 }
@@ -94,24 +94,32 @@ fn run_result<'src>(
     mut output: impl Write,
     mut diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
-    let Value::Struct(wrapper) = &result.value else {
-        return Ok(result.value);
-    };
-    if wrapper.ctor != constructors.wrapper {
+    if !matches!(&result.value, Value::Struct(wrapper) if wrapper.ctor == constructors.wrapper) {
         return Ok(result.value);
     }
-    let [plan] = wrapper.args.as_ref() else {
-        return Err(ActionError::Diagnostic(Diagnostic::new(
-            result.span,
-            "Expected one argument in `Io(plan)`",
-        )));
-    };
 
-    let mut current = Rc::clone(&plan.value);
+    let mut current = Rc::new(result.value);
     let span = result.span;
     let mut pending = Vec::new();
     loop {
-        let Value::Struct(plan) = current.as_ref() else {
+        let wrapper = match current.as_ref() {
+            Value::Struct(wrapper) if wrapper.ctor == constructors.wrapper => wrapper,
+            _ => {
+                return Err(ActionError::Diagnostic(Diagnostic::new(
+                    span,
+                    "Expected an IO action wrapped in `Io(plan)`",
+                )));
+            }
+        };
+
+        let [plan] = wrapper.args.as_ref() else {
+            return Err(ActionError::Diagnostic(Diagnostic::new(
+                span,
+                "Expected one argument in `Io(plan)`",
+            )));
+        };
+
+        let Value::Struct(plan) = plan.value.as_ref() else {
             return Err(ActionError::Diagnostic(Diagnostic::new(
                 span,
                 "Expected an IO action struct",
@@ -134,7 +142,7 @@ fn run_result<'src>(
                     _ => {
                         return Err(ActionError::Diagnostic(Diagnostic::new(
                             span,
-                            "Expected a unary function in `IoBind(plan, next)`",
+                            "Expected a unary function in `Bind(first, next)`",
                         )));
                     }
                 };
@@ -145,7 +153,7 @@ fn run_result<'src>(
             _ => {
                 return Err(ActionError::Diagnostic(Diagnostic::new(
                     span,
-                    "Expected an IO action (`IoReturn`, `Print`, `Eprint`, or `IoBind`)",
+                    "Expected an IO plan (`Return`, `Print`, `Eprint`, or `Bind`)",
                 )));
             }
         };

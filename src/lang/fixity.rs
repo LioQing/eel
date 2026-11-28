@@ -133,12 +133,19 @@ pub fn resolve<'src>(
             let patt_span = patt.span;
             let params = Spanned::new(vec![*patt], patt_span);
             let body = resolve_fn_body(&params.value, *body, specs);
-            let fn_span = params.span.start..body.span.end;
-            Expr::Op(Op {
-                lhs: Box::new(resolve(*action, specs)),
-                op: Box::new(Spanned::new(Expr::Var("bind"), arrow)),
-                rhs: Box::new(Spanned::new(Expr::Fn(FnExpr { params, body }), fn_span)),
-            })
+            let fn_span = Span::from(params.span.start..body.span.end);
+            let callee = Expr::Eval(Eval::new(
+                resolve(*action, specs),
+                Some(Spanned::new("bind", arrow)),
+            ));
+            let call = Expr::Call(Call {
+                callee: Box::new(Spanned::new(callee, arrow)),
+                args: Spanned::new(
+                    vec![Spanned::new(Expr::Fn(FnExpr { params, body }), fn_span)],
+                    fn_span,
+                ),
+            });
+            Expr::Eval(Eval::new(Spanned::new(call, span), None))
         }
         SyntaxExpr::Call(Call { callee, args }) => Expr::Call(Call {
             callee: Box::new(resolve(*callee, specs)),

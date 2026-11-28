@@ -92,6 +92,6 @@ pub fn assert_source_diagnostic(output: &Output, path: &Path) {
 
 #[track_caller]
 pub fn assert_returned(source: &str, expected: i64) {
-    let output = SourceFile::new(format!("io.Io(io.print({{\n{source}\n}}).)")).run();
+    let output = SourceFile::new(format!("io.print({{\n{source}\n}}).")).run();
     assert_success(&output, &format!("{expected}\n"), "");
 }

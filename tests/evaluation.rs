@@ -48,10 +48,10 @@ fn test_field_access_reads_parameters_and_body_bindings() {
     );
     assert_returned(
         "let f = fn() {
-             let (bind, return) = io.IoMonad
+              let (return,) = (io.return,)
              unit
          }
-         f().return(42)..value",
+          f().return(42)..plan.value",
         42,
     );
 }
@@ -129,8 +129,8 @@ fn test_field_access_stops_before_a_let_bind() {
          f(41).a",
         42,
     );
-    let source = "let bind = fn(v, next) next(v).
-                  let f = fn() { let x <- 42 let after = x after }";
+    let source = "let Identity = fn(value) { let bind = fn(next) next(value). unit }
+                  let f = fn() { let x <- Identity(42) let after = x after }";
     for field in ["x", "after"] {
         assert_failure(
             &SourceFile::new(format!("{source} f().{field}")).run(),

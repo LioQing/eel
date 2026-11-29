@@ -3,6 +3,76 @@ mod common;
 use common::{SourceFile, assert_failure, assert_returned};
 
 #[test]
+fn test_primitive_type_patterns_match_exact_types_and_bind_values() {
+    let cases = [
+        ("unit", "()"),
+        ("float", "42.0"),
+        ("int", "42"),
+        ("uint", "42u"),
+        ("char", "'🦀'"),
+        ("bool", "false"),
+    ];
+    for (ty, value) in cases {
+        let mut source = format!("case ({value}) {{\n");
+        for (other, _) in cases {
+            if other != ty {
+                source.push_str(&format!("is({other}) => 0\n"));
+            }
+        }
+        source.push_str(&format!(
+            "x @ is({ty}) => {{ case x {{ {value} => 42 _ => 0 }} }}\n_ => 0 }}"
+        ));
+        assert_returned(&source, 42);
+    }
+}
+
+#[test]
+fn test_primitive_type_patterns_do_not_match_non_primitives() {
+    for value in ["(42,)", "Box", "Box(42)"] {
+        let source = format!(
+            "let Box = fn(value) missing
+             case ({value}) {{
+                 is(unit) or is(float) or is(int) or is(uint) or is(char) or is(bool) => 0
+                 _ => 42
+             }}"
+        );
+        assert_returned(&source, 42);
+    }
+}
+
+#[test]
+fn test_primitive_type_patterns_in_let_parameters_and_signatures() {
+    assert_returned(
+        "let f = fn(x @ (is(int) or is(uint))) x
+         let g = fn(x @ is(int)) x
+         case g {
+             fn(is(uint)) => 0
+             fn(is(int)) => {
+                 let x @ is(int) = f(g(42).).
+                 x
+             }
+             _ => 0
+         }",
+        42,
+    );
+    let output = SourceFile::new("let x @ is(int) = 42u missing").run();
+    assert_failure(&output, "Pattern x @ is(int) did not match value 42u");
+}
+
+#[test]
+fn test_primitive_type_patterns_require_one_supported_type() {
+    for patt in ["is()", "is(string)", "is(chart)", "is(_)", "is(int, uint)"] {
+        let source = format!("case 42 {{ x @ {patt} => 0 _ => 42 }}");
+        assert_failure(&SourceFile::new(source).run(), "Parsing failed");
+    }
+}
+
+#[test]
+fn test_primitive_type_names_and_bare_is_are_still_identifiers() {
+    assert_returned("let int = 42 let is = fn(x) x is(int).", 42);
+}
+
+#[test]
 fn test_signature_patterns() {
     assert_returned(
         "let M = fn(x) x let alias = M

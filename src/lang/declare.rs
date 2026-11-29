@@ -270,6 +270,7 @@ mod parse {
             FnNamed(&'src str),
             FnSignature(Vec<Spanned<Self>>),
             Lit(Value<'src>),
+            Is(PrimType),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
             StructWildcard,
@@ -301,6 +302,7 @@ mod parse {
                     Self::Wildcard
                     | Self::StructWildcard
                     | Self::Lit(_)
+                    | Self::Is(_)
                     | Self::Rest
                     | Self::FnNamed(_)
                     | Self::FnSignature(_) => return,
@@ -336,6 +338,7 @@ mod parse {
                         )
                     }
                     Patt::Lit(value) => write!(f, "{value}"),
+                    Patt::Is(ty) => write!(f, "is({ty})"),
                     Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                     Patt::Struct(StructPatt { name, args }) => {
                         write!(
@@ -379,6 +382,7 @@ mod parse {
                     (Patt::FnNamed(l), Patt::FnNamed(r)) => l == r,
                     (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
+                    (Patt::Is(l), Patt::Is(r)) => l == r,
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
                     (Patt::StructWildcard, Patt::StructWildcard) => true,
@@ -811,6 +815,29 @@ mod fixity {
         pub param_names: Rc<[&'src str]>,
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PrimType {
+        Unit,
+        Float,
+        Int,
+        Uint,
+        Char,
+        Bool,
+    }
+
+    impl fmt::Display for PrimType {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(match self {
+                Self::Unit => "unit",
+                Self::Float => "float",
+                Self::Int => "int",
+                Self::Uint => "uint",
+                Self::Char => "char",
+                Self::Bool => "bool",
+            })
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq)]
     pub enum Prim {
         Unit,
@@ -819,6 +846,19 @@ mod fixity {
         Uint(u64),
         Char(char),
         Bool(bool),
+    }
+
+    impl Prim {
+        pub fn prim_type(&self) -> PrimType {
+            match self {
+                Self::Unit => PrimType::Unit,
+                Self::Float(_) => PrimType::Float,
+                Self::Int(_) => PrimType::Int,
+                Self::Uint(_) => PrimType::Uint,
+                Self::Char(_) => PrimType::Char,
+                Self::Bool(_) => PrimType::Bool,
+            }
+        }
     }
 
     impl fmt::Display for Prim {

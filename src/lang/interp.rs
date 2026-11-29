@@ -153,6 +153,7 @@ fn match_signature<'src>(
             .iter()
             .any(|p| match_signature(&p.value, declared, env, scope)),
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
+        (Patt::Is(q), Patt::Is(d)) => q == d,
         (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d),
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
             match_signature_fields(q, d, env, scope)
@@ -184,6 +185,7 @@ fn match_patt<'src>(
             match_signature_fields(query, &f.definition().params, env, &scope).then(|| Ok(vec![]))
         }
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
+        (Patt::Is(ty), Value::Prim(value)) if *ty == value.prim_type() => Some(Ok(vec![])),
         (Patt::Var(binder), _) => Some(
             validated_binding(*binder, Rc::clone(value), patt.span).map(|binding| vec![binding]),
         ),

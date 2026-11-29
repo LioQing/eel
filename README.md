@@ -57,6 +57,20 @@ character, as in `'a'` or `'🦀'`. Character escapes are `\'`, `\\`, `\n`,
 These literals also work in patterns. A pattern matches the same type and
 value, so `42u` does not match `42`.
 
+Use `is(T)` to match any value of primitive type `T`, or `x @ is(T)` to
+also bind the matched value to `x`. The supported types are `unit`, `float`,
+`int`, `uint`, `char`, and `bool`. The types match exactly: `is(int)` does
+not match `42u` or `42.0`. In patterns, `is(...)` is reserved for type
+checks, but `is` can still be used as a name.
+
+```eel
+case 42u {
+    x @ is(uint) => x
+    _ => unit
+}
+// 42u
+```
+
 ## Structs and pattern matching
 
 Eel evaluates the arguments when you apply a function, then stores their

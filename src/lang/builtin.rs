@@ -149,6 +149,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             | Patt::Wildcard
             | Patt::StructWildcard
             | Patt::Lit(_)
+            | Patt::Is(_)
             | Patt::Rest
             | Patt::FnNamed(_) => {}
         }

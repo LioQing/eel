@@ -272,6 +272,7 @@ mod parse {
             Lit(Value<'src>),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
+            StructWildcard,
             Or(Vec<Spanned<Self>>),
             Alias(AliasPatt<'src>),
         }
@@ -298,6 +299,7 @@ mod parse {
                     Self::Tuple(elements) => elements.as_slice(),
                     Self::Struct(patt) => &patt.args.value,
                     Self::Wildcard
+                    | Self::StructWildcard
                     | Self::Lit(_)
                     | Self::Rest
                     | Self::FnNamed(_)
@@ -347,6 +349,7 @@ mod parse {
                                 .join(", "),
                         )
                     }
+                    Patt::StructWildcard => write!(f, "_(..)"),
                     Patt::Or(alternatives) => {
                         for (index, patt) in alternatives.iter().enumerate() {
                             if index > 0 {
@@ -378,6 +381,7 @@ mod parse {
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
+                    (Patt::StructWildcard, Patt::StructWildcard) => true,
                     (Patt::Or(l), Patt::Or(r)) => l.spanless_eq(r),
                     (Patt::Alias(l), Patt::Alias(r)) => l.spanless_eq(r),
                     _ => false,

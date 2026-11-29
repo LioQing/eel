@@ -38,6 +38,62 @@ fn test_rest_matches_zero_or_more_fields() {
 }
 
 #[test]
+fn test_struct_wildcard_matches_any_struct_without_forcing() {
+    assert_returned(
+        "let Empty = fn() missing
+         let anonymous = (fn(value) missing)(42)
+         case (Empty(), anonymous) {
+             (_(..), x @ _(..)) => x.value
+             _ => 0
+         }",
+        42,
+    );
+}
+
+#[test]
+fn test_struct_wildcard_does_not_match_other_values() {
+    for value in ["42", "unit", "(42,)", "fn() missing"] {
+        let source = format!("case ({value}) {{ x @ _(..) => 0 _ => 42 }}");
+        assert_returned(&source, 42);
+    }
+
+    let output = SourceFile::new("let x @ _(..) = 42 missing").run();
+    assert_failure(&output, "Pattern x @ _(..) did not match value 42");
+}
+
+#[test]
+fn test_struct_wildcard_requires_exactly_a_rest_pattern() {
+    for patt in [
+        "_()",
+        "_(_)",
+        "_(arg)",
+        "_(1)",
+        "_(.., arg)",
+        "_(..,)",
+        "_(. .)",
+    ] {
+        let source = format!("case 0 {{ x @ {patt} => 0 _ => 42 }}");
+        assert_failure(&SourceFile::new(&source).run(), "Parsing failed");
+    }
+}
+
+#[test]
+fn test_struct_wildcard_in_parameter_and_signature_patterns() {
+    assert_returned(
+        "let Box = fn(value) missing
+         let named = fn(Box(_)) missing
+         let any_struct = fn(x @ _(..)) x.value
+         let any_value = fn(_) missing
+         case (named, any_struct, any_value) {
+             (_, _, fn(_(..))) => 0
+             (fn(_(..)), run @ fn(_(..)), _) => run(Box(42)).
+             _ => 0
+         }",
+        42,
+    );
+}
+
+#[test]
 fn test_alternatives_try_in_order_and_discard_failed_bindings() {
     assert_returned(
         "case (0, 42) { (x, 0) or (0, x) or (_, x) => x _ => 1 }",

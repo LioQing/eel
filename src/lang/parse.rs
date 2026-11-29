@@ -187,7 +187,7 @@ pub fn expr_and_item_parsers<
             .then(dot.clone())
             .filter(|(a, b)| a.end == b.start)
             .map_with(|_, e| Spanned::new(Patt::Rest, e.span()));
-        let field = rest.or(case_patt.clone()).boxed();
+        let field = rest.clone().or(case_patt.clone()).boxed();
         let fields = field
             .clone()
             .separated_by(just(Token::Comma))
@@ -222,7 +222,13 @@ pub fn expr_and_item_parsers<
             .clone()
             .map(|binder| Patt::Var(binder.value))
             .labelled("variable pattern");
-        let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
+        let wildcard = just(Token::Wildcard)
+            .ignore_then(
+                rest.delimited_by(just(Token::OpenParen), just(Token::CloseParen))
+                    .to(Patt::StructWildcard)
+                    .or_not(),
+            )
+            .map(|patt| patt.unwrap_or(Patt::Wildcard));
         let lit = value.map(Patt::Lit).labelled("literal pattern");
         let paren = parenthesized(field)
             .try_map(|paren, span| {

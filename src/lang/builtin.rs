@@ -145,7 +145,12 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 binder.span = span;
                 set_patt_span(patt, span);
             }
-            Patt::Var(_) | Patt::Wildcard | Patt::Lit(_) | Patt::Rest | Patt::FnNamed(_) => {}
+            Patt::Var(_)
+            | Patt::Wildcard
+            | Patt::StructWildcard
+            | Patt::Lit(_)
+            | Patt::Rest
+            | Patt::FnNamed(_) => {}
         }
     }
 

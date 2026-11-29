@@ -84,8 +84,7 @@ fn prepare_closure_call<'src>(
     })
 }
 
-/// Align the explicit prefix and suffix; the rest consumes the gap.
-fn aligned_fields<'a, 'src, T>(
+fn align_fields<'a, 'src, T>(
     patterns: &'a [Spanned<Patt<'src>>],
     values: &'a [T],
 ) -> Option<impl Iterator<Item = (&'a Spanned<Patt<'src>>, &'a T)>> {
@@ -111,7 +110,7 @@ fn match_fields<'a, 'src: 'a, T>(
     // A structural mismatch rules out this arm, even if an earlier field
     // would be invalid as an operator. Report errors only for a matched arm.
     let mut bindings = Ok(vec![]);
-    for (patt, value) in aligned_fields(patterns, values)? {
+    for (patt, value) in align_fields(patterns, values)? {
         let field = match_patt(patt, value_of(value), env)?;
         bindings = bindings.and_then(|mut bindings| {
             bindings.extend(field?);
@@ -128,18 +127,18 @@ fn definition_id<'src>(name: &str, env: &Env<'src>) -> Option<DefinitionId<'src>
     }
 }
 
-fn signature_fields_match<'src>(
+fn match_signature_fields<'src>(
     query: &[Spanned<Patt<'src>>],
     declared: &[Spanned<Patt<'src>>],
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> bool {
-    aligned_fields(query, declared).is_some_and(|mut fields| {
-        fields.all(|(q, d)| signature_matches(&q.value, &d.value, env, scope))
+    align_fields(query, declared).is_some_and(|mut fields| {
+        fields.all(|(q, d)| match_signature(&q.value, &d.value, env, scope))
     })
 }
 
-fn signature_matches<'src>(
+fn match_signature<'src>(
     query: &Patt<'src>,
     declared: &Patt<'src>,
     env: &Env<'src>,
@@ -149,18 +148,19 @@ fn signature_matches<'src>(
         |q, d| definition_id(q, env).is_some_and(|id| Some(id) == definition_id(d, scope));
     match (query, declared) {
         (Patt::Wildcard, _) => true,
-        (_, Patt::Alias(alias)) => signature_matches(query, &alias.patt.value, env, scope),
+        (_, Patt::Alias(alias)) => match_signature(query, &alias.patt.value, env, scope),
         (Patt::Or(alts), _) => alts
             .iter()
-            .any(|p| signature_matches(&p.value, declared, env, scope)),
+            .any(|p| match_signature(&p.value, declared, env, scope)),
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d),
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
-            signature_fields_match(q, d, env, scope)
+            match_signature_fields(q, d, env, scope)
         }
+        (Patt::StructWildcard, Patt::Struct(_) | Patt::StructWildcard) => true,
         (Patt::Struct(q), Patt::Struct(d)) => {
             same_definition(q.name, d.name)
-                && signature_fields_match(&q.args.value, &d.args.value, env, scope)
+                && match_signature_fields(&q.args.value, &d.args.value, env, scope)
         }
         _ => false,
     }
@@ -172,7 +172,7 @@ fn match_patt<'src>(
     env: &Env<'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
-        (Patt::Wildcard, _) => Some(Ok(vec![])),
+        (Patt::Wildcard, _) | (Patt::StructWildcard, Value::Struct(_)) => Some(Ok(vec![])),
         (Patt::FnNamed(name), Value::Closure(f))
             if definition_id(name, env)? == f.definition().id =>
         {
@@ -181,7 +181,7 @@ fn match_patt<'src>(
         (Patt::FnSignature(query), Value::Closure(f)) => {
             let mut scope = f.group.env.clone();
             insert_recursive_bindings(&mut scope, &f.group);
-            signature_fields_match(query, &f.definition().params, env, &scope).then(|| Ok(vec![]))
+            match_signature_fields(query, &f.definition().params, env, &scope).then(|| Ok(vec![]))
         }
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
         (Patt::Var(binder), _) => Some(

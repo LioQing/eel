@@ -238,10 +238,60 @@ pub fn expr_and_item_parsers<
             .labelled("primitive type")
             .delimited_by(just(Token::OpenParen), just(Token::CloseParen)),
         );
+        let member = ident
+            .map_with(|name, e| Spanned::new(name, e.span()))
+            .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
+            .map(|(name, patt)| {
+                (
+                    name,
+                    patt.unwrap_or_else(|| Spanned::new(Patt::Var(name.value.into()), name.span)),
+                )
+            })
+            .boxed();
+        let members = member
+            .clone()
+            .then_ignore(just(Token::Comma))
+            .repeated()
+            .collect::<Vec<_>>()
+            .then(member.map(Some).or(rest.clone().to(None)).or_not())
+            .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+            .try_map(|(mut entries, last), _| {
+                let rest = matches!(last, Some(None));
+                entries.extend(last.flatten());
+
+                let mut seen = std::collections::HashSet::new();
+                let mut fields = Vec::new();
+
+                for (name, patt) in entries {
+                    if !seen.insert(name.value) {
+                        return Err(Rich::custom(name.span, "Duplicate struct member"));
+                    }
+                    fields.push((name.value, patt));
+                }
+
+                Ok(MemberPatts { fields, rest })
+            })
+            .boxed();
         let r#struct = ident
             .filter(|name| *name != "is")
-            .then(fields)
-            .map(|(name, args)| Patt::Struct(StructPatt { name, args }))
+            .then(
+                fields
+                    .then(members.clone().or_not())
+                    .or(members.clone().map_with(|members, e| {
+                        let span: Span = e.span();
+                        (
+                            Spanned::new(vec![Spanned::new(Patt::Rest, span)], span),
+                            Some(members),
+                        )
+                    })),
+            )
+            .map(|(name, (args, members))| {
+                Patt::Struct(StructPatt {
+                    name,
+                    args,
+                    members,
+                })
+            })
             .labelled("struct pattern");
         let var = binder
             .clone()
@@ -250,7 +300,9 @@ pub fn expr_and_item_parsers<
         let wildcard = just(Token::Wildcard)
             .ignore_then(
                 rest.delimited_by(just(Token::OpenParen), just(Token::CloseParen))
-                    .to(Patt::StructWildcard)
+                    .ignore_then(members.clone().or_not())
+                    .or(members.map(Some))
+                    .map(Patt::StructWildcard)
                     .or_not(),
             )
             .map(|patt| patt.unwrap_or(Patt::Wildcard));
@@ -686,6 +738,7 @@ mod tests {
 
     fn struct_patt<'src>(name: &'src str, args: Vec<Spanned<Patt<'src>>>) -> Patt<'src> {
         Patt::Struct(StructPatt {
+            members: None,
             name,
             args: spanned(args),
         })

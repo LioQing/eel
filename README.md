@@ -100,12 +100,17 @@ but the list code never evaluates them. The full
 [list example](examples/cons.eel) also defines `map`, which takes a function
 as an argument and uses `f(x).` to compute each new element.
 
-### Wildcards, rest, signatures, alternatives, and aliases
+### Wildcards, rest, members, signatures, alternatives, and aliases
 
 - `_` matches any value without binding a name. `_name` is a normal binding.
 - `..` skips zero or more fields in a tuple, struct, or function signature
   pattern. It can appear once per list, at either end or in the middle:
   `(first, .., last)` requires at least two elements.
+- `A { x, y = p }` binds `x` and matches `p` against `y`, using the same
+  fields as `.x` and `.y`. Without `..`, the list must cover every visible
+  field. End it with `..` to ignore other fields. You can also match arguments
+  and members together (`A(first, ..) { x, .. }`), or omit the constructor
+  name (`_ { x, .. }` or `_(..) { x, .. }`).
 - `_(..)` matches any struct without naming its constructor or evaluating its
   body. Only `..` is allowed inside the parentheses: use `x @ _(..)` to bind
   the whole struct, or name the constructor to destructure its arguments.

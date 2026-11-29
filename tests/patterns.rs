@@ -3,6 +3,41 @@ mod common;
 use common::{SourceFile, assert_failure, assert_returned};
 
 #[test]
+fn member_patterns_use_visible_fields_and_compose_with_arguments() {
+    assert_returned(
+        "let captured = 50
+         let A = fn(x) { let x = 40 let pair = (2, 3) missing }
+         let read = fn(A(1) { pair = (y, _), x, }) { x + y }
+         case A(1) {
+             _ { captured, .. } => 0
+             A { x } => 0
+             A(2) { .. } => 0
+             _(..) { x = 40, .. } => read(A(1)).
+         }",
+        42,
+    );
+    assert_returned("let A = fn() missing let A {} = A() 42", 42);
+}
+
+#[test]
+fn member_rest_is_final_and_fields_are_unique() {
+    for fields in ["x, x = _", ".., x", "x ..", ".., .."] {
+        let source = format!("case 0 {{ _ {{ {fields} }} => 0 }}");
+        assert_failure(&SourceFile::new(source).run(), "Parsing failed");
+    }
+}
+
+#[test]
+fn colons_remain_valid_in_member_names() {
+    assert_returned(
+        "let A = fn() { let : = 40 let x:y = 2 missing }
+         let A { :, x:y = z } = A()
+         : + z",
+        42,
+    );
+}
+
+#[test]
 fn test_primitive_type_patterns_match_exact_types_and_bind_values() {
     let cases = [
         ("unit", "()"),

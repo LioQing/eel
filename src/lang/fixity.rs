@@ -1154,6 +1154,7 @@ mod tests {
             },
             {
                 let wrap = spanned(Patt::Struct(StructPatt {
+                    members: None,
                     name: "wrap",
                     args: spanned(vec![spanned(Patt::Var("sub".into()))]),
                 }));

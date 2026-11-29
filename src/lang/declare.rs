@@ -802,10 +802,25 @@ mod fixity {
     }
 
     #[derive(Debug, Clone, PartialEq)]
-    pub enum Value<'src> {
+    pub enum Prim {
         Unit,
         Float(f64),
         Int(i64),
+    }
+
+    impl fmt::Display for Prim {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Prim::Unit => write!(f, "unit"),
+                Prim::Float(value) => write!(f, "{value}"),
+                Prim::Int(value) => write!(f, "{value}"),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum Value<'src> {
+        Prim(Prim),
         Tuple(Rc<[Rc<Self>]>),
         Closure(Closure<'src>),
         Struct(Struct<'src>),
@@ -814,9 +829,7 @@ mod fixity {
     impl<'src> fmt::Display for Value<'src> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                Value::Unit => write!(f, "unit"),
-                Value::Float(value) => write!(f, "{value}"),
-                Value::Int(value) => write!(f, "{value}"),
+                Value::Prim(prim) => write!(f, "{prim}"),
                 Value::Tuple(elements) => fmt_tuple(f, elements.iter()),
                 Value::Closure(closure) => {
                     let ClosureDef {
@@ -842,7 +855,7 @@ mod fixity {
                             .collect::<Vec<_>>()
                             .join(", "),
                     )?;
-                    if !matches!(body.value, Expr::Lit(Value::Unit)) {
+                    if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                         write!(f, " {{ {} }}", body.value)?
                     }
                     Ok(())
@@ -862,7 +875,7 @@ mod fixity {
                             .collect::<Vec<_>>()
                             .join(", "),
                     )?;
-                    if !matches!(body.value, Expr::Lit(Value::Unit)) {
+                    if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                         write!(f, " {{ {} }}", body.value)?
                     }
                     Ok(())
@@ -938,7 +951,7 @@ mod fixity {
                             .collect::<Vec<_>>()
                             .join(", "),
                     )?;
-                    if matches!(body.value, Expr::Lit(Value::Unit)) {
+                    if matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                         Ok(())
                     } else {
                         write!(f, " {{{}}}", body.value)
@@ -977,7 +990,7 @@ mod fixity {
                                 .collect::<Vec<_>>()
                                 .join(", "),
                         )?;
-                        if !matches!(body.value, Expr::Lit(Value::Unit)) {
+                        if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                             write!(f, " {{ {} }}", body.value)?
                         }
                     }

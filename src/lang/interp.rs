@@ -203,7 +203,7 @@ fn match_patt<'src>(
         (Patt::Tuple(patterns), Value::Tuple(elements)) => {
             match_fields(patterns, elements, |v| v, env)
         }
-        (Patt::Tuple(patterns), Value::Unit) => match_fields(patterns, &[], |v| v, env),
+        (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
         (Patt::Struct(patt), Value::Struct(value)) => {
             let Value::Closure(closure) = env.get(patt.name)?.as_ref() else {
                 return None;
@@ -603,7 +603,7 @@ mod tests {
     }
 
     fn int<'src>(value: i64) -> Spanned<Expr<'src>> {
-        spanned(Expr::Lit(Value::Int(value)))
+        spanned(Expr::Lit(Value::Prim(Prim::Int(value))))
     }
 
     fn var(name: &str) -> Spanned<Expr<'_>> {
@@ -687,7 +687,7 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            let mut expr = function(params, spanned(Expr::Lit(Value::Unit)));
+            let mut expr = function(params, spanned(Expr::Lit(Value::Prim(Prim::Unit))));
             let Expr::Fn(f) = &mut expr.value else {
                 unreachable!()
             };
@@ -717,37 +717,43 @@ mod tests {
 
     #[test]
     fn test_lit() {
-        let env = env_from([("x", Value::Int(42)), ("y", Value::Float(3.14))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
+        ]);
 
         // 42
-        let expr = spanned(Expr::Lit(Value::Int(43)));
+        let expr = int(43);
 
-        assert_eval(expr, env, Value::Int(43));
+        assert_eval(expr, env, Value::Prim(Prim::Int(43)));
     }
 
     #[test]
     fn test_var() {
-        let env = env_from([("x", Value::Int(42)), ("y", Value::Float(3.14))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
+        ]);
 
         // x
         let expr = spanned(Expr::Var("x"));
 
-        assert_eval(expr, env, Value::Int(42));
+        assert_eval(expr, env, Value::Prim(Prim::Int(42)));
     }
 
     #[test]
     fn test_bind_preserves_previous_binding_when_expression_fails() {
-        let mut env = env_from([("x", Value::Int(42))]);
+        let mut env = env_from([("x", Value::Prim(Prim::Int(42)))]);
 
         assert!(bind(&spanned(Patt::Var("x".into())), &var("missing"), &mut env).is_err());
-        assert_eval(var("x"), env, Value::Int(42));
+        assert_eval(var("x"), env, Value::Prim(Prim::Int(42)));
     }
 
     #[test]
     fn test_call_then_eval() {
         let env = env_from([
-            ("x", Value::Int(42)),
-            ("y", Value::Float(3.14)),
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
             (
                 "id",
                 Value::Closure(Closure {
@@ -769,7 +775,7 @@ mod tests {
         // id(x).
         let expr = evaluate(call(var("id"), vec![var("x")]));
 
-        assert_eval(expr, env, Value::Int(42));
+        assert_eval(expr, env, Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -789,8 +795,8 @@ mod tests {
             member: 0,
         });
         let env = env_from([
-            ("x", Value::Int(42)),
-            ("y", Value::Float(3.14)),
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
             ("id", id.clone()),
         ]);
 
@@ -806,9 +812,9 @@ mod tests {
                 body: Rc::clone(&body),
                 args: Rc::from([StructArg {
                     name: Some("y"),
-                    value: Rc::new(Value::Int(42))
+                    value: Rc::new(Value::Prim(Prim::Int(42)))
                 }]),
-                applied_env: env_from([("id", id), ("y", Value::Int(42))]),
+                applied_env: env_from([("id", id), ("y", Value::Prim(Prim::Int(42)))]),
                 param_names: Rc::from(["y"]),
             }),
         );
@@ -827,11 +833,12 @@ mod tests {
 
     #[test]
     fn test_eval_struct() {
-        let x_arg = Rc::new(Value::Int(43));
-        let applied_env = env_from([("y", Value::Float(3.14))]).insert("x", Rc::clone(&x_arg));
+        let x_arg = Rc::new(Value::Prim(Prim::Int(43)));
+        let applied_env =
+            env_from([("y", Value::Prim(Prim::Float(3.14)))]).insert("x", Rc::clone(&x_arg));
         let env = env_from([
-            ("x", Value::Int(42)),
-            ("y", Value::Float(3.14)),
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
             (
                 "x_struct",
                 Value::Struct(Struct {
@@ -851,12 +858,15 @@ mod tests {
         // x_struct.
         let expr = evaluate(var("x_struct"));
 
-        assert_eval(expr, env, Value::Int(43));
+        assert_eval(expr, env, Value::Prim(Prim::Int(43)));
     }
 
     #[test]
     fn test_fn() {
-        let env = env_from([("x", Value::Int(42)), ("y", Value::Float(3.14))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
+        ]);
 
         // fn(y) { y }
         let expr = function(vec!["y"], var("y"));
@@ -882,7 +892,10 @@ mod tests {
 
     #[test]
     fn test_closures_share_snapshot_until_shadowing() {
-        let env = env_from([("x", Value::Int(1)), ("y", Value::Int(2))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(1))),
+            ("y", Value::Prim(Prim::Int(2))),
+        ]);
         let function = function(vec![], var("x"));
         let Value::Closure(first) = eval(&function, env.clone()).unwrap() else {
             panic!("expected a closure");
@@ -904,8 +917,11 @@ mod tests {
         };
         let shadowed = &shadowed.group.env;
         assert!(!shadowed.ptr_eq(first));
-        assert_eq!(first.get("x").unwrap().as_ref(), &Value::Int(1));
-        assert_eq!(shadowed.get("x").unwrap().as_ref(), &Value::Int(42));
+        assert_eq!(first.get("x").unwrap().as_ref(), &Value::Prim(Prim::Int(1)));
+        assert_eq!(
+            shadowed.get("x").unwrap().as_ref(),
+            &Value::Prim(Prim::Int(42))
+        );
         assert!(Rc::ptr_eq(
             first.get("y").unwrap(),
             shadowed.get("y").unwrap()
@@ -937,7 +953,10 @@ mod tests {
 
     #[test]
     fn test_case() {
-        let env = env_from([("x", Value::Int(42)), ("y", Value::Float(3.14))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
+        ]);
 
         // case x {
         //     42 => y
@@ -946,12 +965,12 @@ mod tests {
         let expr = case(
             var("x"),
             vec![
-                (spanned(Patt::Lit(Value::Int(42))), var("y")),
+                (spanned(Patt::Lit(Value::Prim(Prim::Int(42)))), var("y")),
                 (spanned(Patt::Wildcard), var("x")),
             ],
         );
 
-        assert_eval(expr, env, Value::Float(3.14));
+        assert_eval(expr, env, Value::Prim(Prim::Float(3.14)));
     }
 
     #[test]
@@ -962,11 +981,11 @@ mod tests {
             [
                 Binding {
                     name: "x",
-                    value: Rc::new(Value::Int(42)),
+                    value: Rc::new(Value::Prim(Prim::Int(42))),
                 },
                 Binding {
                     name: "y",
-                    value: Rc::new(Value::Int(3)),
+                    value: Rc::new(Value::Prim(Prim::Int(3))),
                 },
             ],
         );
@@ -974,23 +993,29 @@ mod tests {
         // x + y
         let expr = op(var("x"), "+", var("y"));
 
-        assert_eval(expr, env, Value::Int(42 + 3));
+        assert_eval(expr, env, Value::Prim(Prim::Int(42 + 3)));
     }
 
     #[test]
     fn test_op_ident() {
-        let mut env = env_from([("x", Value::Int(42)), ("y", Value::Int(3))]);
+        let mut env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Int(3))),
+        ]);
         env.insert_mut("add", builtin::env().get("+").unwrap().clone());
 
         // x add y
         let expr = op(var("x"), "add", var("y"));
 
-        assert_eval(expr, env, Value::Int(42 + 3));
+        assert_eval(expr, env, Value::Prim(Prim::Int(42 + 3)));
     }
 
     #[test]
     fn test_let_fn() {
-        let env = env_from([("x", Value::Int(42)), ("y", Value::Float(3.14))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
+        ]);
 
         // let id = fn(y) { y } id
         let expr = binding("id", function(vec!["y"], var("y")), var("id"));
@@ -1016,12 +1041,15 @@ mod tests {
 
     #[test]
     fn test_let() {
-        let env = env_from([("x", Value::Int(42)), ("y", Value::Float(3.14))]);
+        let env = env_from([
+            ("x", Value::Prim(Prim::Int(42))),
+            ("y", Value::Prim(Prim::Float(3.14))),
+        ]);
 
         // let z = x z
         let expr = binding("z", var("x"), var("z"));
 
-        assert_eval(expr, env, Value::Int(42));
+        assert_eval(expr, env, Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1032,11 +1060,11 @@ mod tests {
             [
                 Binding {
                     name: "x",
-                    value: Rc::new(Value::Int(42)),
+                    value: Rc::new(Value::Prim(Prim::Int(42))),
                 },
                 Binding {
                     name: "y",
-                    value: Rc::new(Value::Int(3)),
+                    value: Rc::new(Value::Prim(Prim::Int(3))),
                 },
             ],
         );
@@ -1044,7 +1072,7 @@ mod tests {
         // +(x, y).
         let expr = evaluate(call(var("+"), vec![var("x"), var("y")]));
 
-        assert_eval(expr, env, Value::Int(45));
+        assert_eval(expr, env, Value::Prim(Prim::Int(45)));
     }
 
     #[test]
@@ -1059,7 +1087,7 @@ mod tests {
                 evaluate(call(var("f"), vec![])),
             ),
         );
-        assert_eval(expr, Env::new(), Value::Int(42));
+        assert_eval(expr, Env::new(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1073,7 +1101,7 @@ mod tests {
                 binding("padding", int(99), evaluate(call(var("f"), vec![]))),
             ),
         );
-        assert_eval(expr, Env::new(), Value::Int(42));
+        assert_eval(expr, Env::new(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1096,7 +1124,7 @@ mod tests {
                 ),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Int(42));
+        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1114,7 +1142,7 @@ mod tests {
                 evaluate(var("value")),
             ),
         );
-        assert_eval(expr, Env::new(), Value::Int(42));
+        assert_eval(expr, Env::new(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1133,7 +1161,7 @@ mod tests {
                 binding("padding", int(99), evaluate(var("value"))),
             ),
         );
-        assert_eval(expr, Env::new(), Value::Int(42));
+        assert_eval(expr, Env::new(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1141,7 +1169,7 @@ mod tests {
         let closure = Value::Closure(Closure {
             name: Some("f"),
             group: Rc::new(ClosureGroup {
-                env: env_from([("x", Value::Int(42))]),
+                env: env_from([("x", Value::Prim(Prim::Int(42)))]),
                 members: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
@@ -1154,8 +1182,8 @@ mod tests {
         let expr = evaluate(call(var("f"), vec![]));
         assert_eval(
             expr,
-            env_from([("f", closure), ("x", Value::Int(99))]),
-            Value::Int(42),
+            env_from([("f", closure), ("x", Value::Prim(Prim::Int(99)))]),
+            Value::Prim(Prim::Int(42)),
         );
     }
 
@@ -1164,7 +1192,7 @@ mod tests {
         let closure = Value::Closure(Closure {
             name: Some("make"),
             group: Rc::new(ClosureGroup {
-                env: env_from([("x", Value::Int(99))]),
+                env: env_from([("x", Value::Prim(Prim::Int(99)))]),
                 members: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
@@ -1179,7 +1207,11 @@ mod tests {
             evaluate(call(var("make"), vec![int(42)])),
             evaluate(call(var("f"), vec![])),
         );
-        assert_eval(expr, env_from([("make", closure)]), Value::Int(42));
+        assert_eval(
+            expr,
+            env_from([("make", closure)]),
+            Value::Prim(Prim::Int(42)),
+        );
     }
 
     #[test]
@@ -1196,12 +1228,12 @@ mod tests {
             ),
             op(int(1), "op", int(1)),
         );
-        assert_eval(expr, builtin::env(), Value::Int(42));
+        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
     fn test_returned_closure_retains_pattern_bindings() {
-        let value = struct_value("wrap", vec![("x", Value::Int(42))]);
+        let value = struct_value("wrap", vec![("x", Value::Prim(Prim::Int(42)))]);
         let expr = binding(
             "f",
             case(
@@ -1213,7 +1245,7 @@ mod tests {
             ),
             evaluate(call(var("f"), vec![])),
         );
-        assert_eval(expr, pattern_env(), Value::Int(42));
+        assert_eval(expr, pattern_env(), Value::Prim(Prim::Int(42)));
     }
 
     fn factorial<'src>() -> Spanned<Expr<'src>> {
@@ -1222,7 +1254,7 @@ mod tests {
             case(
                 var("n"),
                 vec![
-                    (spanned(Patt::Lit(Value::Int(0))), int(1)),
+                    (spanned(Patt::Lit(Value::Prim(Prim::Int(0)))), int(1)),
                     (
                         spanned(Patt::Wildcard),
                         op(
@@ -1243,7 +1275,7 @@ mod tests {
             case(
                 var("n"),
                 vec![
-                    (spanned(Patt::Lit(Value::Int(0))), var("base")),
+                    (spanned(Patt::Lit(Value::Prim(Prim::Int(0)))), var("base")),
                     (
                         spanned(Patt::Wildcard),
                         op(
@@ -1265,7 +1297,7 @@ mod tests {
                 evaluate(call(var("sum"), vec![int(5)])),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Int(42));
+        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1283,7 +1315,7 @@ mod tests {
                 ),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Int(120));
+        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(120)));
     }
 
     #[test]
@@ -1293,7 +1325,7 @@ mod tests {
             binding("fact", factorial(), call(var("fact"), vec![int(5)])),
             evaluate(var("value")),
         );
-        assert_eval(expr, builtin::env(), Value::Int(120));
+        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(120)));
     }
 
     #[test]
@@ -1310,7 +1342,7 @@ mod tests {
                 body: Rc::new(var("base")),
             },
         ];
-        let mut env = env_from([("base", Value::Int(42))]);
+        let mut env = env_from([("base", Value::Prim(Prim::Int(42)))]);
         bind_rec_group(&members, &mut env).unwrap();
         let Value::Closure(first) = env.get("first").unwrap().as_ref() else {
             panic!("expected a group member");
@@ -1329,7 +1361,7 @@ mod tests {
         assert_eval(
             evaluate(var("deferred")),
             env_from([("deferred", deferred)]),
-            Value::Int(42),
+            Value::Prim(Prim::Int(42)),
         );
         assert!(group.upgrade().is_none());
     }
@@ -1341,7 +1373,7 @@ mod tests {
             function(vec!["f"], var("f")),
             evaluate(call(var("f"), vec![int(42)])),
         );
-        assert_eval(expr, Env::new(), Value::Int(42));
+        assert_eval(expr, Env::new(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1355,7 +1387,7 @@ mod tests {
                 evaluate(call(var("add"), vec![var("x"), int(0)])),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Int(42));
+        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1375,7 +1407,10 @@ mod tests {
         });
         let expr = evaluate(call(var("f"), vec![]));
         assert_eq!(
-            eval(&expr, env_from([("f", closure), ("x", Value::Int(42))])),
+            eval(
+                &expr,
+                env_from([("f", closure), ("x", Value::Prim(Prim::Int(42)))])
+            ),
             Err(Diagnostic::new((12..13).into(), "Variable `x` not found"))
         );
     }
@@ -1385,12 +1420,15 @@ mod tests {
         for (name, args, patterns) in [
             (
                 "pair",
-                vec![("x", Value::Int(42)), ("y", Value::Int(7))],
+                vec![
+                    ("x", Value::Prim(Prim::Int(42))),
+                    ("y", Value::Prim(Prim::Int(7))),
+                ],
                 vec![vec![spanned(Patt::Var("a".into()))]],
             ),
             (
                 "box",
-                vec![("x", Value::Int(42))],
+                vec![("x", Value::Prim(Prim::Int(42)))],
                 vec![
                     vec![],
                     vec![
@@ -1414,7 +1452,7 @@ mod tests {
                     spanned(Expr::Lit(value.clone())),
                     vec![(pattern, int(1)), (spanned(Patt::Wildcard), int(0))],
                 );
-                assert_eval(expr, pattern_env(), Value::Int(0));
+                assert_eval(expr, pattern_env(), Value::Prim(Prim::Int(0)));
             }
         }
     }
@@ -1432,13 +1470,19 @@ mod tests {
         assert_eval(
             case(spanned(Expr::Lit(value)), vec![(pattern, int(1))]),
             pattern_env(),
-            Value::Int(1),
+            Value::Prim(Prim::Int(1)),
         );
     }
 
     #[test]
     fn test_struct_pattern_matches_exact_arity_and_binds_args() {
-        let value = struct_value("pair", vec![("x", Value::Int(42)), ("y", Value::Int(7))]);
+        let value = struct_value(
+            "pair",
+            vec![
+                ("x", Value::Prim(Prim::Int(42))),
+                ("y", Value::Prim(Prim::Int(7))),
+            ],
+        );
         let pattern = struct_pattern(
             "pair",
             vec![
@@ -1455,11 +1499,11 @@ mod tests {
             vec![
                 Binding {
                     name: "a",
-                    value: Rc::new(Value::Int(42)),
+                    value: Rc::new(Value::Prim(Prim::Int(42))),
                 },
                 Binding {
                     name: "b",
-                    value: Rc::new(Value::Int(7)),
+                    value: Rc::new(Value::Prim(Prim::Int(7))),
                 },
             ]
         );
@@ -1475,7 +1519,7 @@ mod tests {
                 vec![(pattern, op(var("a"), "-", var("b")))],
             ),
             pattern_env(),
-            Value::Int(35),
+            Value::Prim(Prim::Int(35)),
         );
     }
 
@@ -1484,8 +1528,11 @@ mod tests {
         let value = struct_value(
             "pair",
             vec![
-                ("x", Value::Int(7)),
-                ("y", struct_value("box", vec![("x", Value::Int(42))])),
+                ("x", Value::Prim(Prim::Int(7))),
+                (
+                    "y",
+                    struct_value("box", vec![("x", Value::Prim(Prim::Int(42)))]),
+                ),
             ],
         );
         let pattern = struct_pattern(
@@ -1502,11 +1549,11 @@ mod tests {
             Some(vec![
                 Binding {
                     name: "a",
-                    value: Rc::new(Value::Int(7)),
+                    value: Rc::new(Value::Prim(Prim::Int(7))),
                 },
                 Binding {
                     name: "b",
-                    value: Rc::new(Value::Int(42)),
+                    value: Rc::new(Value::Prim(Prim::Int(42))),
                 }
             ])
         );
@@ -1516,7 +1563,7 @@ mod tests {
                 vec![(pattern, op(var("a"), "+", var("b")))],
             ),
             pattern_env(),
-            Value::Int(49),
+            Value::Prim(Prim::Int(49)),
         );
     }
 
@@ -1525,8 +1572,11 @@ mod tests {
         let value = struct_value(
             "outer",
             vec![
-                ("tag", Value::Int(7)),
-                ("item", struct_value("inner", vec![("x", Value::Int(42))])),
+                ("tag", Value::Prim(Prim::Int(7))),
+                (
+                    "item",
+                    struct_value("inner", vec![("x", Value::Prim(Prim::Int(42)))]),
+                ),
             ],
         );
         for arg_patterns in [
@@ -1555,15 +1605,15 @@ mod tests {
             );
             assert_eval(
                 expr,
-                pattern_env().insert("tag", Rc::new(Value::Int(99))),
-                Value::Int(99),
+                pattern_env().insert("tag", Rc::new(Value::Prim(Prim::Int(99)))),
+                Value::Prim(Prim::Int(99)),
             );
         }
     }
 
     #[test]
     fn test_struct_pattern_falls_through_to_matching_arm() {
-        let value = struct_value("box", vec![("x", Value::Int(42))]);
+        let value = struct_value("box", vec![("x", Value::Prim(Prim::Int(42)))]);
         let expr = case(
             spanned(Expr::Lit(value)),
             vec![
@@ -1579,7 +1629,7 @@ mod tests {
                     int(1),
                 ),
                 (
-                    struct_pattern("box", vec![spanned(Patt::Lit(Value::Int(41)))]),
+                    struct_pattern("box", vec![spanned(Patt::Lit(Value::Prim(Prim::Int(41))))]),
                     int(2),
                 ),
                 (
@@ -1589,6 +1639,6 @@ mod tests {
                 (spanned(Patt::Wildcard), int(3)),
             ],
         );
-        assert_eval(expr, pattern_env(), Value::Int(42));
+        assert_eval(expr, pattern_env(), Value::Prim(Prim::Int(42)));
     }
 }

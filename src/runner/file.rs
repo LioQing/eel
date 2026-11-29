@@ -8,7 +8,7 @@ use chumsky::prelude::*;
 use crate::{
     RunOptions,
     lang::{
-        declare::{Spanned, Value},
+        declare::{Prim, Spanned, Value},
         diagnostic::Diagnostic,
         fixity, parse,
     },
@@ -123,8 +123,8 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
     };
 
     let message = match value {
-        Value::Unit => return Ok(0),
-        Value::Int(code) => match u8::try_from(code) {
+        Value::Prim(Prim::Unit) => return Ok(0),
+        Value::Prim(Prim::Int(code)) => match u8::try_from(code) {
             Ok(code) => return Ok(code),
             Err(_) => format!("Expected exit code to be in 0..=255, but got {code}"),
         },

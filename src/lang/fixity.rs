@@ -228,7 +228,7 @@ mod tests {
     }
 
     fn int<'src>(value: i64) -> Spanned<Expr<'src>> {
-        spanned(Expr::Lit(Value::Int(value)))
+        spanned(Expr::Lit(Value::Prim(Prim::Int(value))))
     }
 
     fn var(name: &str) -> Spanned<Expr<'_>> {
@@ -308,7 +308,7 @@ mod tests {
     }
 
     fn syntax_int<'src>(value: i64) -> Spanned<SyntaxExpr<'src>> {
-        spanned(SyntaxExpr::Atom(Expr::Lit(Value::Int(value))))
+        spanned(SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Int(value)))))
     }
 
     fn syntax_var(name: &str) -> Spanned<SyntaxExpr<'_>> {
@@ -566,8 +566,9 @@ mod tests {
             assert_resolve(syntax_int_ops(first, &rest), expected);
         }
 
-        let syntax_float = |value| spanned(SyntaxExpr::Atom(Expr::Lit(Value::Float(value))));
-        let float = |value| spanned(Expr::Lit(Value::Float(value)));
+        let syntax_float =
+            |value| spanned(SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Float(value)))));
+        let float = |value| spanned(Expr::Lit(Value::Prim(Prim::Float(value))));
         assert_resolve(
             syntax_ops(
                 syntax_float(1.0),
@@ -975,7 +976,7 @@ mod tests {
                 call(var("pair"), vec![expected_nested.clone(), left_sub_chain()]),
             ),
         );
-        let zero = spanned(Patt::Lit(Value::Int(0)));
+        let zero = spanned(Patt::Lit(Value::Prim(Prim::Int(0))));
         let wildcard = spanned(Patt::Wildcard);
         assert_resolve(
             syntax_binding(

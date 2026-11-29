@@ -159,47 +159,49 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
 }
 
 pub fn env<'src>() -> Env<'src> {
+    use Prim::{Float, Int, Unit};
+
     // Arithmetic operator
     let add = builtin!("+" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => a.checked_add(*b)
-                .map(Value::Int)
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_add(*b)
+                .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} + {b}"))),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a + b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot add {a} and {b}"))),
         }
     });
     let sub = builtin!("-" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => a.checked_sub(*b)
-                .map(Value::Int)
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_sub(*b)
+                .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} - {b}"))),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a - b)),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a - b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot subtract {b} from {a}"))),
         }
     });
     let mul = builtin!("*" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => a.checked_mul(*b)
-                .map(Value::Int)
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_mul(*b)
+                .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} * {b}"))),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a * b)),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a * b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot multiply {a} and {b}"))),
         }
     });
     let div = builtin!("/" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) if *b != 0 => a.checked_div(*b)
-                .map(Value::Int)
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) if *b != 0 => a.checked_div(*b)
+                .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} / {b}"))),
-            (Value::Float(a), Value::Float(b)) if *b != 0.0 => Ok(Value::Float(a / b)),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a / b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot divide {a} by {b}"))),
         }
     });
     let rem = builtin!("%" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) if *b != 0 => a.checked_rem(*b)
-                .map(Value::Int)
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) if *b != 0 => a.checked_rem(*b)
+                .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} % {b}"))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot modulo {a} by {b}"))),
         }
@@ -208,45 +210,45 @@ pub fn env<'src>() -> Env<'src> {
     // Comparison operator
     let eq = builtin!("==" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a == b { 1 } else { 0 })),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a == b { 1 } else { 0 })),
-            (Value::Unit, Value::Unit) => Ok(Value::Int(1)),
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a == b { 1 } else { 0 }))),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a == b { 1 } else { 0 }))),
+            (Value::Prim(Unit), Value::Prim(Unit)) => Ok(Value::Prim(Int(1))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for equality"))),
         }
     });
     let ne = builtin!("!=" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a != b { 1 } else { 0 })),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a != b { 1 } else { 0 })),
-            (Value::Unit, Value::Unit) => Ok(Value::Int(0)),
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a != b { 1 } else { 0 }))),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a != b { 1 } else { 0 }))),
+            (Value::Prim(Unit), Value::Prim(Unit)) => Ok(Value::Prim(Int(0))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for inequality"))),
         }
     });
     let gt = builtin!(">" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a > b { 1 } else { 0 })),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a > b { 1 } else { 0 })),
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a > b { 1 } else { 0 }))),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a > b { 1 } else { 0 }))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than"))),
         }
     });
     let lt = builtin!("<" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a < b { 1 } else { 0 })),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a < b { 1 } else { 0 })),
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a < b { 1 } else { 0 }))),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a < b { 1 } else { 0 }))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than"))),
         }
     });
     let ge = builtin!(">=" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a >= b { 1 } else { 0 })),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a >= b { 1 } else { 0 })),
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a >= b { 1 } else { 0 }))),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a >= b { 1 } else { 0 }))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than or equal"))),
         }
     });
     let le = builtin!("<=" expr env [a, b] => {
         match (a, b) {
-            (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a <= b { 1 } else { 0 })),
-            (Value::Float(a), Value::Float(b)) => Ok(Value::Int(if a <= b { 1 } else { 0 })),
+            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a <= b { 1 } else { 0 }))),
+            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a <= b { 1 } else { 0 }))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than or equal"))),
         }
     });
@@ -450,15 +452,15 @@ mod tests {
     #[test]
     fn test_eel_builtin_errors_use_infix_and_prefix_call_sites() {
         let infix = spanned(op(
-            spanned(Expr::Lit(Value::Int(1))),
+            spanned(Expr::Lit(Value::Prim(Prim::Int(1)))),
             var("b", 2..3),
-            spanned(Expr::Lit(Value::Int(2))),
+            spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
         ));
         let prefix = evaluate(call(
             var("b", 0..1),
             vec![
-                spanned(Expr::Lit(Value::Int(1))),
-                spanned(Expr::Lit(Value::Int(2))),
+                spanned(Expr::Lit(Value::Prim(Prim::Int(1)))),
+                spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
             ],
         ));
         for (src, expr, span) in [("1 b 2", infix, 2..3), ("b(1, 2).", prefix, 0..1)] {
@@ -485,15 +487,15 @@ mod tests {
     #[test]
     fn test_eel_builtin_errors_use_utf8_call_site_boundaries() {
         let infix = spanned(op(
-            spanned(Expr::Lit(Value::Int(1))),
+            spanned(Expr::Lit(Value::Prim(Prim::Int(1)))),
             var("ðŸ¦€", 2..6),
-            spanned(Expr::Lit(Value::Int(2))),
+            spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
         ));
         let prefix = evaluate(call(
             var("ðŸ¦€", 0..4),
             vec![
-                spanned(Expr::Lit(Value::Int(1))),
-                spanned(Expr::Lit(Value::Int(2))),
+                spanned(Expr::Lit(Value::Prim(Prim::Int(1)))),
+                spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
             ],
         ));
         for (src, expr, span) in [("1 ðŸ¦€ 2", infix, 2..6), ("ðŸ¦€(1, 2).", prefix, 0..4)]
@@ -540,8 +542,8 @@ mod tests {
                         vec![
                             arm(pair, sum),
                             arm(
-                                patt(Patt::Lit(Value::Int(0))),
-                                Spanned::new(Expr::Lit(Value::Int(1)), span),
+                                patt(Patt::Lit(Value::Prim(Prim::Int(0)))),
+                                Spanned::new(Expr::Lit(Value::Prim(Prim::Int(1))), span),
                             ),
                             arm(patt(Patt::Wildcard), var("y")),
                         ],
@@ -572,8 +574,8 @@ mod tests {
         assert_eq!(original.span, (0..0).into());
         for expr in [
             Expr::Err,
-            Expr::Lit(Value::Unit),
-            Expr::Builtin(|_, _| Ok(Value::Unit)),
+            Expr::Lit(Value::Prim(Prim::Unit)),
+            Expr::Builtin(|_, _| Ok(Value::Prim(Prim::Unit))),
         ] {
             let remapped = with_span(Rc::new(spanned(expr)), call_span);
             assert_eq!(remapped.span, call_span);
@@ -607,7 +609,7 @@ mod tests {
             evaluate(call(var("b", 8..9), vec![])),
             evaluate(call(
                 var("f", 13..14),
-                vec![spanned(Expr::Lit(Value::Int(0)))],
+                vec![spanned(Expr::Lit(Value::Prim(Prim::Int(0))))],
             )),
         ));
         let body = spanned(function(
@@ -637,15 +639,15 @@ mod tests {
             evaluate(call(
                 var("b", 8..9),
                 vec![
-                    spanned(Expr::Lit(Value::Int(0))),
-                    spanned(Expr::Lit(Value::Int(2))),
+                    spanned(Expr::Lit(Value::Prim(Prim::Int(0)))),
+                    spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
                 ],
             )),
             evaluate(call(
                 var("b", 17..18),
                 vec![
-                    spanned(Expr::Lit(Value::Int(1))),
-                    spanned(Expr::Lit(Value::Int(2))),
+                    spanned(Expr::Lit(Value::Prim(Prim::Int(1)))),
+                    spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
                 ],
             )),
         ));
@@ -654,8 +656,8 @@ mod tests {
             Spanned::new(
                 vec![
                     arm(
-                        Spanned::new(Patt::Lit(Value::Int(0)), 9..10),
-                        Spanned::new(Expr::Lit(Value::Int(0)), 14..15),
+                        Spanned::new(Patt::Lit(Value::Prim(Prim::Int(0))), 9..10),
+                        Spanned::new(Expr::Lit(Value::Prim(Prim::Int(0))), 14..15),
                     ),
                     arm(
                         Spanned::new(Patt::Wildcard, 16..17),
@@ -706,8 +708,13 @@ mod tests {
             (-7, "%", 3, -1),
             (7, "%", -3, 1),
         ] {
-            for (expr, _) in applications(op, Value::Int(a), Value::Int(b)) {
-                assert_eq!(eval(&expr, env()), Ok(Value::Int(expected)), "{a} {op} {b}");
+            for (expr, _) in applications(op, Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(b)))
+            {
+                assert_eq!(
+                    eval(&expr, env()),
+                    Ok(Value::Prim(Prim::Int(expected))),
+                    "{a} {op} {b}"
+                );
             }
         }
     }
@@ -734,7 +741,9 @@ mod tests {
             (i64::MIN, "/", -1),
             (i64::MIN, "%", -1),
         ] {
-            for (expr, span) in applications(op, Value::Int(a), Value::Int(b)) {
+            for (expr, span) in
+                applications(op, Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(b)))
+            {
                 assert_eq!(
                     eval(&expr, env()),
                     Err(Diagnostic::new(
@@ -751,7 +760,9 @@ mod tests {
     fn test_integer_zero_divisors() {
         for a in [i64::MIN, -1, 0, 1, i64::MAX] {
             for (op, action) in [("/", "divide"), ("%", "modulo")] {
-                for (expr, span) in applications(op, Value::Int(a), Value::Int(0)) {
+                for (expr, span) in
+                    applications(op, Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(0)))
+                {
                     let err = eval(&expr, env()).unwrap_err();
                     assert_eq!(
                         err.message,
@@ -767,19 +778,23 @@ mod tests {
     #[test]
     fn test_inequality_supported_values() {
         for (a, b, unequal) in [
-            (Value::Int(1), Value::Int(2), 1),
-            (Value::Int(2), Value::Int(1), 1),
-            (Value::Int(1), Value::Int(1), 0),
-            (Value::Int(-2), Value::Int(-2), 0),
-            (Value::Int(-2), Value::Int(2), 1),
-            (Value::Float(1.0), Value::Float(2.0), 1),
-            (Value::Float(1.0), Value::Float(1.0), 0),
-            (Value::Float(0.0), Value::Float(-0.0), 0),
-            (Value::Unit, Value::Unit, 0),
+            (Prim::Int(1), Prim::Int(2), 1),
+            (Prim::Int(2), Prim::Int(1), 1),
+            (Prim::Int(1), Prim::Int(1), 0),
+            (Prim::Int(-2), Prim::Int(-2), 0),
+            (Prim::Int(-2), Prim::Int(2), 1),
+            (Prim::Float(1.0), Prim::Float(2.0), 1),
+            (Prim::Float(1.0), Prim::Float(1.0), 0),
+            (Prim::Float(0.0), Prim::Float(-0.0), 0),
+            (Prim::Unit, Prim::Unit, 0),
         ] {
             for (op, expected) in [("!=", unequal), ("==", 1 - unequal)] {
-                for (expr, _) in applications(op, a.clone(), b.clone()) {
-                    assert_eq!(eval(&expr, env()), Ok(Value::Int(expected)), "{a} {op} {b}");
+                for (expr, _) in applications(op, Value::Prim(a.clone()), Value::Prim(b.clone())) {
+                    assert_eq!(
+                        eval(&expr, env()),
+                        Ok(Value::Prim(Prim::Int(expected))),
+                        "{a} {op} {b}"
+                    );
                 }
             }
         }
@@ -787,11 +802,15 @@ mod tests {
 
     #[test]
     fn test_overflow_in_deferred_and_nested_evaluation() {
-        let max = spanned(Expr::Lit(Value::Int(i64::MAX)));
-        let one = spanned(Expr::Lit(Value::Int(1)));
-        let overflow = applications("+", Value::Int(i64::MAX), Value::Int(1))[0]
-            .0
-            .clone();
+        let max = spanned(Expr::Lit(Value::Prim(Prim::Int(i64::MAX))));
+        let one = spanned(Expr::Lit(Value::Prim(Prim::Int(1))));
+        let overflow = applications(
+            "+",
+            Value::Prim(Prim::Int(i64::MAX)),
+            Value::Prim(Prim::Int(1)),
+        )[0]
+        .0
+        .clone();
         let deferred = spanned(binding(
             "sum",
             call(var("+", 5..6), vec![max.clone(), one.clone()]),
@@ -819,7 +838,7 @@ mod tests {
                         op(
                             spanned(Expr::Var("x")),
                             var("*", 20..21),
-                            spanned(Expr::Lit(Value::Int(2))),
+                            spanned(Expr::Lit(Value::Prim(Prim::Int(2)))),
                         ),
                         18..23,
                     ),
@@ -829,7 +848,7 @@ mod tests {
             evaluate(call(spanned(Expr::Var("f")), vec![max])),
         ));
         let nested = spanned(op(
-            spanned(Expr::Lit(Value::Int(0))),
+            spanned(Expr::Lit(Value::Prim(Prim::Int(0)))),
             var("+", 2..3),
             overflow,
         ));
@@ -856,22 +875,28 @@ mod tests {
             (1e308, "*", 1e308, f64::INFINITY),
             (-1e308, "*", 1e308, f64::NEG_INFINITY),
         ] {
-            for (expr, _) in applications(op, Value::Float(a), Value::Float(b)) {
+            for (expr, _) in
+                applications(op, Value::Prim(Prim::Float(a)), Value::Prim(Prim::Float(b)))
+            {
                 assert_eq!(
                     eval(&expr, env()),
-                    Ok(Value::Float(expected)),
+                    Ok(Value::Prim(Prim::Float(expected))),
                     "{a} {op} {b}"
                 );
             }
         }
 
         assert!(matches!(
-            eval(&applications("-", Value::Float(f64::INFINITY), Value::Float(f64::INFINITY))[0].0, env()),
-            Ok(Value::Float(value)) if value.is_nan()
+            eval(&applications("-", Value::Prim(Prim::Float(f64::INFINITY)), Value::Prim(Prim::Float(f64::INFINITY)))[0].0, env()),
+            Ok(Value::Prim(Prim::Float(value))) if value.is_nan()
         ));
 
         for (a, b) in [(1.0, 0.0), (1.0, -0.0), (0.0, 0.0)] {
-            for (expr, span) in applications("/", Value::Float(a), Value::Float(b)) {
+            for (expr, span) in applications(
+                "/",
+                Value::Prim(Prim::Float(a)),
+                Value::Prim(Prim::Float(b)),
+            ) {
                 let err = eval(&expr, env()).unwrap_err();
                 assert!(
                     err.message.starts_with("Cannot divide"),
@@ -892,10 +917,10 @@ mod tests {
             ("%", "modulo"),
         ] {
             for (a, b) in [
-                (Value::Int(1), Value::Float(2.0)),
-                (Value::Float(1.0), Value::Int(2)),
-                (Value::Unit, Value::Int(1)),
-                (Value::Int(1), Value::Unit),
+                (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Float(2.0))),
+                (Value::Prim(Prim::Float(1.0)), Value::Prim(Prim::Int(2))),
+                (Value::Prim(Prim::Unit), Value::Prim(Prim::Int(1))),
+                (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Unit)),
             ] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
                     let err = eval(&expr, env()).unwrap_err();
@@ -910,7 +935,12 @@ mod tests {
 
         assert_eq!(
             eval(
-                &applications("%", Value::Float(1.0), Value::Float(2.0))[0].0,
+                &applications(
+                    "%",
+                    Value::Prim(Prim::Float(1.0)),
+                    Value::Prim(Prim::Float(2.0))
+                )[0]
+                .0,
                 env()
             )
             .unwrap_err()
@@ -937,11 +967,11 @@ mod tests {
         let args: StructArgs<'_> = Rc::from([
             StructArg {
                 name: Some("a"),
-                value: Rc::new(Value::Int(1)),
+                value: Rc::new(Value::Prim(Prim::Int(1))),
             },
             StructArg {
                 name: Some("b"),
-                value: Rc::new(Value::Int(2)),
+                value: Rc::new(Value::Prim(Prim::Int(2))),
             },
         ]);
         let applied_env = args
@@ -951,22 +981,22 @@ mod tests {
         let deferred = Value::Struct(Struct {
             ctor: DefinitionId::Builtin("+"),
             name: Some("+"),
-            body: Rc::new(spanned(Expr::Lit(Value::Int(3)))),
+            body: Rc::new(spanned(Expr::Lit(Value::Prim(Prim::Int(3))))),
             args,
             applied_env,
             param_names: Rc::from(["a", "b"]),
         });
         for (a, b) in [
-            (Value::Int(1), Value::Float(1.0)),
-            (Value::Float(1.0), Value::Int(1)),
-            (Value::Unit, Value::Int(1)),
-            (Value::Int(1), Value::Unit),
-            (Value::Unit, Value::Float(1.0)),
-            (Value::Float(1.0), Value::Unit),
+            (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Float(1.0))),
+            (Value::Prim(Prim::Float(1.0)), Value::Prim(Prim::Int(1))),
+            (Value::Prim(Prim::Unit), Value::Prim(Prim::Int(1))),
+            (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Unit)),
+            (Value::Prim(Prim::Unit), Value::Prim(Prim::Float(1.0))),
+            (Value::Prim(Prim::Float(1.0)), Value::Prim(Prim::Unit)),
             (closure.clone(), closure.clone()),
             (deferred.clone(), deferred.clone()),
-            (closure, Value::Int(1)),
-            (Value::Int(1), deferred),
+            (closure, Value::Prim(Prim::Int(1))),
+            (Value::Prim(Prim::Int(1)), deferred),
         ] {
             for (op, comparison) in [("!=", "inequality"), ("==", "equality")] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
@@ -987,11 +1017,11 @@ mod tests {
 
     #[test]
     fn test_inequality_application_remains_explicit() {
-        for value in [Value::Int(2), Value::Float(1.0)] {
+        for value in [Value::Prim(Prim::Int(2)), Value::Prim(Prim::Float(1.0))] {
             let expr = call(
                 spanned(Expr::Var("!=")),
                 vec![
-                    spanned(Expr::Lit(Value::Int(1))),
+                    spanned(Expr::Lit(Value::Prim(Prim::Int(1)))),
                     spanned(Expr::Lit(value.clone())),
                 ],
             );
@@ -999,7 +1029,7 @@ mod tests {
             assert!(
                 matches!(result, Ok(Value::Struct(Struct { name: Some("!="), ref args, .. }))
                     if args.iter().map(|arg| (arg.name, arg.value.as_ref()))
-                        .eq([(Some("a"), &Value::Int(1)), (Some("b"), &value)])),
+                        .eq([(Some("a"), &Value::Prim(Prim::Int(1))), (Some("b"), &value)])),
                 "{expr:?}: {result:?}"
             );
         }
@@ -1009,12 +1039,13 @@ mod tests {
     fn test_inequality_does_not_depend_on_shadowed_equality() {
         let equality = spanned(function(
             spanned(vec!["a", "b"]),
-            spanned(Expr::Lit(Value::Int(0))),
+            spanned(Expr::Lit(Value::Prim(Prim::Int(0)))),
         ));
-        let inequality = applications("!=", Value::Int(1), Value::Int(1))[0]
-            .0
-            .clone();
+        let inequality = applications("!=", Value::Prim(Prim::Int(1)), Value::Prim(Prim::Int(1)))
+            [0]
+        .0
+        .clone();
         let expr = spanned(binding("==", equality, inequality));
-        assert_eq!(eval(&expr, env()), Ok(Value::Int(0)));
+        assert_eq!(eval(&expr, env()), Ok(Value::Prim(Prim::Int(0))));
     }
 }

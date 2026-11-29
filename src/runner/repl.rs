@@ -217,6 +217,7 @@ impl<'src> Session<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::declare::Prim;
 
     fn new_session(arena: &Arena<String>) -> Session<'_> {
         Session::new(arena, RunOptions::default(), io::sink()).unwrap()
@@ -300,7 +301,7 @@ mod tests {
 
     fn assert_result(session: &mut Session<'_>, input: &str, expected: i64) {
         let result = submit(session, input).unwrap();
-        assert_eq!(result.as_deref(), Some(&Value::Int(expected)));
+        assert_eq!(result.as_deref(), Some(&Value::Prim(Prim::Int(expected))));
     }
 
     #[test]

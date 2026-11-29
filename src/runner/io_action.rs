@@ -130,11 +130,11 @@ fn run_result<'src>(
             (id, [arg]) if id == constructors.r#return => Rc::clone(&arg.value),
             (id, [arg]) if id == constructors.print => {
                 writeln!(output, "{}", arg.value).map_err(ActionError::Output)?;
-                Rc::new(Value::Unit)
+                Rc::new(Value::Prim(Prim::Unit))
             }
             (id, [arg]) if id == constructors.eprint => {
                 writeln!(diagnostics, "{}", arg.value).map_err(ActionError::Output)?;
-                Rc::new(Value::Unit)
+                Rc::new(Value::Prim(Prim::Unit))
             }
             (id, [first, next]) if id == constructors.bind => {
                 let next = match next.value.as_ref() {

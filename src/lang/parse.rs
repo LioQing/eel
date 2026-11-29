@@ -60,10 +60,11 @@ pub fn expr_and_item_parsers<
     let ident = select! { Token::Ident(x) => x }.labelled("identifier");
 
     let value = select! {
-        Token::Float(v) => Value::Float(v),
-        Token::Int(v) => Value::Int(v),
-        Token::Unit => Value::Unit,
+        Token::Float(v) => Prim::Float(v),
+        Token::Int(v) => Prim::Int(v),
+        Token::Unit => Prim::Unit,
     }
+    .map(Value::Prim)
     .labelled("value");
 
     let lit = value
@@ -108,9 +109,10 @@ pub fn expr_and_item_parsers<
 
     let paren = parenthesized(op.clone().or(inline.clone()).or(let_bind.clone()))
         .map_with(|paren, e| match paren {
-            Parenthesized::Empty => {
-                Spanned::new(SyntaxExpr::Atom(Expr::Lit(Value::Unit)), e.span())
-            }
+            Parenthesized::Empty => Spanned::new(
+                SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
+                e.span(),
+            ),
             Parenthesized::Group(expr) => Spanned::new(SyntaxExpr::Group(Box::new(expr)), e.span()),
             Parenthesized::Tuple(elements) => Spanned::new(SyntaxExpr::Tuple(elements), e.span()),
         })
@@ -222,7 +224,7 @@ pub fn expr_and_item_parsers<
         let paren = parenthesized(field)
             .try_map(|paren, span| {
                 Ok(match paren {
-                    Parenthesized::Empty => Spanned::new(Patt::Lit(Value::Unit), span),
+                    Parenthesized::Empty => Spanned::new(Patt::Lit(Value::Prim(Prim::Unit)), span),
                     Parenthesized::Group(patt) if matches!(patt.value, Patt::Rest) => {
                         Spanned::new(Patt::Tuple(vec![patt]), span)
                     }
@@ -552,7 +554,7 @@ mod tests {
     }
 
     fn int(value: i64) -> Spanned<SyntaxExpr<'static>> {
-        atom(Expr::Lit(Value::Int(value)))
+        atom(Expr::Lit(Value::Prim(Prim::Int(value))))
     }
 
     fn call<'src>(
@@ -683,37 +685,40 @@ mod tests {
 
     #[test]
     fn test_lit_positive_int() {
-        assert_parse!("42", atom(Expr::Lit(Value::Int(42))));
+        assert_parse!("42", int(42));
     }
 
     #[test]
     fn test_lit_negative_int() {
-        assert_parse!("-42", atom(Expr::Lit(Value::Int(-42))));
+        assert_parse!("-42", int(-42));
     }
 
     #[test]
     fn test_lit_negative_float() {
-        assert_parse!("-2.718", atom(Expr::Lit(Value::Float(-2.718))));
+        assert_parse!("-2.718", atom(Expr::Lit(Value::Prim(Prim::Float(-2.718)))));
     }
 
     #[test]
     fn test_lit_positive_float() {
-        assert_parse!("3.14", atom(Expr::Lit(Value::Float(3.14))));
+        assert_parse!("3.14", atom(Expr::Lit(Value::Prim(Prim::Float(3.14)))));
     }
 
     #[test]
     fn test_lit_float_scientific_notation_e() {
-        assert_parse!("3e8", atom(Expr::Lit(Value::Float(3e8))));
+        assert_parse!("3e8", atom(Expr::Lit(Value::Prim(Prim::Float(3e8)))));
     }
 
     #[test]
     fn test_lit_float_scientific_notation_e_with_decimal() {
-        assert_parse!("1.0e10", atom(Expr::Lit(Value::Float(1.0e10))));
+        assert_parse!("1.0e10", atom(Expr::Lit(Value::Prim(Prim::Float(1.0e10)))));
     }
 
     #[test]
     fn test_lit_float_scientific_notation_negative_exponent() {
-        assert_parse!("-1.0E-5", atom(Expr::Lit(Value::Float(-1.0e-5))));
+        assert_parse!(
+            "-1.0E-5",
+            atom(Expr::Lit(Value::Prim(Prim::Float(-1.0e-5))))
+        );
     }
 
     #[test]
@@ -787,7 +792,11 @@ mod tests {
             "foo(1, 2.0, bar)",
             call(
                 var("foo"),
-                vec![int(1), atom(Expr::Lit(Value::Float(2.0))), var("bar"),],
+                vec![
+                    int(1),
+                    atom(Expr::Lit(Value::Prim(Prim::Float(2.0)))),
+                    var("bar"),
+                ],
             ),
         );
     }
@@ -800,7 +809,7 @@ mod tests {
     #[test]
     fn test_tuple_parentheses_and_call_arguments() {
         let singleton = spanned(SyntaxExpr::Tuple(vec![var("x")]));
-        assert_parse!("()", atom(Expr::Lit(Value::Unit)));
+        assert_parse!("()", atom(Expr::Lit(Value::Prim(Prim::Unit))));
         assert_parse!("(x)", group(var("x")));
         assert_parse!("(x,)", singleton.clone());
         assert_parse!(
@@ -882,7 +891,10 @@ mod tests {
     fn test_case_single_arm_lit_pattern() {
         assert_parse!(
             "case x { 42 => y }",
-            case(var("x"), vec![(Patt::Lit(Value::Int(42)), var("y"))]),
+            case(
+                var("x"),
+                vec![(Patt::Lit(Value::Prim(Prim::Int(42))), var("y"))]
+            ),
         );
     }
 
@@ -916,7 +928,7 @@ mod tests {
                 var("x"),
                 vec![(
                     Patt::Tuple(vec![
-                        spanned(Patt::Lit(Value::Unit)),
+                        spanned(Patt::Lit(Value::Prim(Prim::Unit))),
                         spanned(Patt::Tuple(vec![spanned(Patt::Var("y".into()))])),
                     ]),
                     var("y"),
@@ -933,8 +945,8 @@ mod tests {
                 patt: Box::new(spanned(patt)),
             })
         };
-        let zero = Patt::Lit(Value::Int(0));
-        let one = Patt::Lit(Value::Int(1));
+        let zero = Patt::Lit(Value::Prim(Prim::Int(0)));
+        let one = Patt::Lit(Value::Prim(Prim::Int(1)));
         assert_parse!(
             "case x { tag@0|tag@1 => tag _ => 2 }",
             case(
@@ -977,7 +989,7 @@ mod tests {
                 var("x"),
                 vec![
                     (Patt::Var("w".into()), int(42)),
-                    (Patt::Lit(Value::Int(42)), var("x")),
+                    (Patt::Lit(Value::Prim(Prim::Int(42))), var("x")),
                     (
                         struct_patt("y", vec![spanned(Patt::Var("z".into()))]),
                         call(var("f"), vec![var("z")]),
@@ -993,7 +1005,7 @@ mod tests {
             "case (x + y) { 42 => z }",
             case(
                 group(ops(var("x"), vec![("+", var("y"))])),
-                vec![(Patt::Lit(Value::Int(42)), var("z"))]
+                vec![(Patt::Lit(Value::Prim(Prim::Int(42))), var("z"))]
             ),
         );
     }
@@ -1037,11 +1049,7 @@ mod tests {
 
     #[test]
     fn test_postfix_expressions_bind_more_tightly_than_operators() {
-        let (two, three, four) = (
-            atom(Expr::Lit(Value::Int(2))),
-            atom(Expr::Lit(Value::Int(3))),
-            atom(Expr::Lit(Value::Int(4))),
-        );
+        let (two, three, four) = (int(2), int(3), int(4));
         let call_id = |arg| evaluate(call(var("id"), vec![arg]));
         assert_parse!(
             "2 * id(3). + id(4).",
@@ -1300,13 +1308,7 @@ mod tests {
         let item = parse_repl_item("let x = 2 + 3 * 4").unwrap();
         let expected = ReplItem::Let(LetItem {
             patt: spanned(Patt::Var("x".into())),
-            init: ops(
-                atom(Expr::Lit(Value::Int(2))),
-                vec![
-                    ("+", atom(Expr::Lit(Value::Int(3)))),
-                    ("*", atom(Expr::Lit(Value::Int(4)))),
-                ],
-            ),
+            init: ops(int(2), vec![("+", int(3)), ("*", int(4))]),
         });
         assert!(item.spanless_eq(&expected), "{item:?}");
     }
@@ -1354,7 +1356,7 @@ mod tests {
     #[test]
     fn test_repl_item_accepts_ordinary_expressions_and_lets_with_bodies() {
         for (src, expected) in [
-            ("42", atom(Expr::Lit(Value::Int(42)))),
+            ("42", int(42)),
             ("let x = 42\nx", binding(None, "x", int(42), var("x"))),
         ] {
             let item = parse_repl_item(src).unwrap();

@@ -131,6 +131,10 @@ fn test_file_result_sets_exit_code_without_printing() {
         ("1", 1),
         ("40 + 2", 42),
         ("255", 255),
+        ("0u", 0),
+        ("42u", 42),
+        ("255u", 255),
+        ("io.return(42u).", 42),
         ("unit", 0),
     ] {
         assert_exit(&SourceFile::new(source).run(), code, "", "");
@@ -142,11 +146,17 @@ fn test_invalid_exit_codes_have_source_diagnostics() {
     for (source, message) in [
         ("-1", "Expected exit code to be in 0..=255, but got -1"),
         ("256", "Expected exit code to be in 0..=255, but got 256"),
+        ("256u", "Expected exit code to be in 0..=255, but got 256"),
         (
             "9223372036854775807",
             "Expected exit code to be in 0..=255, but got 9223372036854775807",
         ),
+        (
+            "18446744073709551615u",
+            "Expected exit code to be in 0..=255, but got 18446744073709551615",
+        ),
         ("42.0", "Expected an integer exit code or `unit`"),
+        ("1 < 2", "Expected an integer exit code or `unit`"),
         ("fn() { 0 }", "Expected an integer exit code or `unit`"),
     ] {
         let file = SourceFile::new(source);

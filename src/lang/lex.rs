@@ -26,11 +26,51 @@ pub fn lexer<'src>()
             .map(Token::Float)
     };
 
+    let ident_char = any().filter(|c: &char| {
+        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@' | '"')
+    });
+
     let int = just('-')
         .or_not()
         .then(text::int(10))
         .to_slice()
-        .map(|s: &str| s.parse::<i64>().map(Token::Int));
+        .then(
+            just('u')
+                .then_ignore(choice((
+                    just("//").rewind().ignored(),
+                    ident_char.not().ignored(),
+                )))
+                .or_not(),
+        )
+        .map(|(digits, suffix): (&str, _)| {
+            if suffix.is_some() {
+                digits
+                    .parse::<u64>()
+                    .map(Token::Uint)
+                    .map_err(|err| format!("Invalid unsigned integer literal: {err}"))
+            } else {
+                digits
+                    .parse::<i64>()
+                    .map(Token::Int)
+                    .map_err(|err| format!("Invalid integer literal: {err}"))
+            }
+        });
+
+    let escape = just('\\').ignore_then(choice((
+        just('\'').to('\''),
+        just('\\').to('\\'),
+        just('n').to('\n'),
+        just('r').to('\r'),
+        just('t').to('\t'),
+        just('0').to('\0'),
+    )));
+
+    let character = any()
+        .filter(|c: &char| !matches!(c, '\'' | '\\' | '\n' | '\r'))
+        .or(escape)
+        .delimited_by(just('\''), just('\''))
+        .map(Token::Char)
+        .labelled("character literal");
 
     let ctrl = choice((
         just('(').to(Token::OpenParen),
@@ -39,7 +79,6 @@ pub fn lexer<'src>()
         just('}').to(Token::CloseBrace),
         just(',').to(Token::Comma),
         just('.').to(Token::Dot),
-        just('|').to(Token::Pipe),
         just('@').to(Token::At),
     ));
 
@@ -60,14 +99,14 @@ pub fn lexer<'src>()
         .map(Token::Path)
         .labelled("import path");
 
-    let ident = any()
-        .filter(|c: &char| {
-            !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '|' | '@' | '"')
-        })
-        .repeated()
-        .at_least(1)
+    let ident = ident_char
+        .filter(|c| *c != '\'')
+        .then(ident_char.repeated())
         .to_slice()
         .map(|s| match s {
+            "true" => Token::Bool(true),
+            "false" => Token::Bool(false),
+            "or" => Token::Or,
             "import" => Token::Import,
             "=>" => Token::PattArm,
             "<-" => Token::BindArrow,
@@ -79,6 +118,7 @@ pub fn lexer<'src>()
     let tok = choice((
         float.map(Ok),
         int,
+        character.map(Ok),
         ctrl.map(Ok),
         keyword.map(Ok),
         path.map(Ok),
@@ -100,9 +140,9 @@ pub fn lexer<'src>()
         .try_map(|toks, _| {
             toks.into_iter()
                 .map(|Spanned { value, span }| {
-                    value.map(|tok| Spanned::new(tok, span)).map_err(|err| {
-                        Rich::custom(span, format!("Invalid integer literal: {err}"))
-                    })
+                    value
+                        .map(|tok| Spanned::new(tok, span))
+                        .map_err(|err| Rich::custom(span, err))
                 })
                 .collect()
         })
@@ -186,6 +226,100 @@ mod tests {
     }
 
     #[test]
+    fn test_uint_literals() {
+        assert_lex!(
+            "0u 18446744073709551615u// comment\n42u 1unit",
+            Token::Uint(0),
+            Token::Uint(u64::MAX),
+            Token::Uint(42),
+            Token::Int(1),
+            Token::Unit,
+        );
+    }
+
+    #[test]
+    fn test_invalid_uint_literals() {
+        for literal in ["-1u", "-0u", "18446744073709551616u"] {
+            let src = format!("f({literal}).");
+            let (toks, errs) = lexer().parse(&src).into_output_errors();
+            assert!(toks.is_none(), "{src}");
+            assert_eq!(errs.len(), 1, "{src}: {errs:?}");
+            assert_eq!(errs[0].span().into_range(), 2..2 + literal.len(), "{src}");
+            assert!(
+                errs[0]
+                    .to_string()
+                    .contains("Invalid unsigned integer literal"),
+                "{src}: {errs:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn test_char_literals() {
+        assert_lex!(
+            r#"'a' '🦀' ' ' '\'' '\\' '\n' '\r' '\t' '\0' foo'"#,
+            Token::Char('a'),
+            Token::Char('🦀'),
+            Token::Char(' '),
+            Token::Char('\''),
+            Token::Char('\\'),
+            Token::Char('\n'),
+            Token::Char('\r'),
+            Token::Char('\t'),
+            Token::Char('\0'),
+            Token::Ident("foo'"),
+        );
+    }
+
+    #[test]
+    fn test_invalid_char_literals() {
+        for literal in ["''", "'ab'", "'a", r"'\q'", "'\n'"] {
+            assert!(lexer().parse(literal).has_errors(), "{literal:?}");
+        }
+    }
+
+    #[test]
+    fn test_bool_literals() {
+        assert_lex!(
+            "true false trueish false_value true+",
+            Token::Bool(true),
+            Token::Bool(false),
+            Token::Ident("trueish"),
+            Token::Ident("false_value"),
+            Token::Ident("true+"),
+        );
+    }
+
+    #[test]
+    fn test_logical_operator_tokens() {
+        assert_lex!(
+            "true || false && true or false != true",
+            Token::Bool(true),
+            Token::Ident("||"),
+            Token::Bool(false),
+            Token::Ident("&&"),
+            Token::Bool(true),
+            Token::Or,
+            Token::Bool(false),
+            Token::Ident("!="),
+            Token::Bool(true),
+        );
+    }
+
+    #[test]
+    fn test_alternative_keyword_must_be_a_whole_token() {
+        assert_lex!(
+            "or order or_else or+ and |",
+            Token::Or,
+            Token::Ident("order"),
+            Token::Ident("or_else"),
+            Token::Ident("or+"),
+            Token::Ident("and"),
+            Token::Ident("|"),
+        );
+    }
+
+    #[test]
     fn test_int_out_of_range() {
         for literal in [
             "9223372036854775808",
@@ -256,14 +390,14 @@ mod tests {
     #[test]
     fn test_pattern_tokens_without_spaces() {
         assert_lex!(
-            "whole@Some(_)|Other(_name)",
+            "whole@Some(_)or Other(_name)",
             Token::Ident("whole"),
             Token::At,
             Token::Ident("Some"),
             Token::OpenParen,
             Token::Wildcard,
             Token::CloseParen,
-            Token::Pipe,
+            Token::Or,
             Token::Ident("Other"),
             Token::OpenParen,
             Token::Ident("_name"),

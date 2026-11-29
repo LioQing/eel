@@ -23,10 +23,10 @@ To run a file, pass its path after `--`:
 cargo run -- examples/cons.eel
 ```
 
-The file runner uses the final value as the exit code. It accepts integers
-from `0` to `255` and treats `unit` as `0`. For any other value, it reports
-an error and exits with code `1`. Use `io.print(value).` to print a value
-and exit with code `0`.
+The file runner uses the final value as the exit code. It accepts signed and
+unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
+value, it reports an error and exits with code `1`. Use `io.print(value).`
+to print a value and exit with code `0`.
 
 The REPL prints each expression result and saves it as `it`. A standalone
 `let` or `let { ... }` adds immutable bindings without changing `it`. To
@@ -46,6 +46,16 @@ cargo run -- --no-prelude
 
 This does not disable ordinary file imports or the runner's I/O plan
 protocol.
+
+## Primitive literals
+
+Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to
+`18446744073709551615u`. Characters use single quotes around one Unicode
+character, as in `'a'` or `'🦀'`. Character escapes are `\'`, `\\`, `\n`,
+`\r`, `\t`, and `\0`. The boolean literals are `true` and `false`.
+
+These literals also work in patterns. A pattern matches the same type and
+value, so `42u` does not match `42`.
 
 ## Structs and pattern matching
 
@@ -87,23 +97,23 @@ as an argument and uses `f(x).` to compute each new element.
   declared as `fn(x) x` does not match it.
 - `fn M` matches the function that `M` refers to, including aliases of that
   definition. Use `m @ fn M` to bind the matched function to `m`.
-- `p | q` tries the alternatives from left to right. Every alternative must
+- `p or q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.
 - `name @ p` binds the entire matched value to `name`, in addition to any
-  names bound by `p`. `@` binds more tightly than `|`, so write
-  `name @ (p | q)` to capture whichever alternative matched.
+  names bound by `p`. `@` binds more tightly than `or`, so write
+  `name @ (p or q)` to capture whichever alternative matched.
 
 ```eel
 case (1, 42) {
-    whole @ ((0, n) | (1, n)) => (whole, n)
+    whole @ ((0, n) or (1, n)) => (whole, n)
     _ => unit
 }
 // ((1, 42), 42)
 ```
 
 These patterns also work in `let`, function parameters, and `let ... <- ...`.
-The characters `|` and `@` are reserved for patterns.
+The keyword `or` and the character `@` are reserved for patterns.
 
 ### Field access
 
@@ -293,20 +303,29 @@ Higher precedence numbers bind more tightly. Function application, the
 trailing dot, and field access bind more tightly than infix operators.
 Use parentheses to override the grouping.
 
-Built-in operators are left-associative:
+Built-in operators and custom operators without a declaration are left-associative:
 
 | Precedence | Operators |
 | --- | --- |
-| 4 | `*`, `/`, `%` |
-| 3 | `+`, `-` |
-| 2 | `<`, `<=`, `>`, `>=` |
-| 1 | `==`, `!=` |
+| 80 | `*`, `/`, `%` |
+| 70 | `+`, `-` |
+| 60 | `<<`, `>>` |
+| 50 | `&` |
+| 40 | `^` |
+| 30 | `\|` |
+| 20 | `<`, `<=`, `>`, `>=` |
+| 10 | `==`, `!=` |
+| 0 | Custom operators without `opl` or `opr` |
+| -10 | `&&` |
+| -20 | `\|\|` |
 
-Other operators default to precedence `0` and left associativity. When two
-operators have the same precedence, the second operator's associativity
-decides the grouping. Precedence and associativity follow the binding's
-scope, including in recursive function bodies. A new binding without `opl`
-or `opr` gets the default fixity.
+Custom operators can use the numbers between these levels. For example,
+precedence `75` binds more tightly than `+` but less tightly than `*`.
+
+When two operators have the same precedence, the second operator's
+associativity decides the grouping. Precedence and associativity follow the
+binding's scope, including in recursive function bodies. A new binding
+without `opl` or `opr` gets the default fixity.
 
 You can put the same spec before a function parameter, a variable in a case
 pattern, or a name bound by `<-`. For example, both expressions return `9`:
@@ -324,11 +343,40 @@ An annotated name must receive a function with exactly two parameters.
 
 ### Integer arithmetic
 
-Eel uses signed 64-bit integers and does not implicitly mix integers and
-floats. Out-of-range integer literals, overflow in `+`, `-`, `*`, `/`, or
-`%`, and integer division or remainder by zero are Eel errors in both
-debug and release builds. The overflow rule includes both
+Eel supports signed and unsigned 64-bit integers. It does not implicitly
+mix signed integers, unsigned integers, or floats. Out-of-range literals,
+overflow in `+`, `-`, `*`, `/`, or `%`, unsigned subtraction below zero,
+and integer division or remainder by zero are Eel errors in both debug
+and release builds. The overflow rule includes both
 `-9223372036854775808 / -1` and `-9223372036854775808 % -1`.
+
+### Bitwise operators
+
+`&`, `|`, and `^` compute AND, OR, and XOR on two integers of the same
+type or two booleans. They evaluate both operands and return a value of
+the same type. For example, `6 & 3` gives `2`, and `true ^ true` gives
+`false`.
+
+`<<` and `>>` shift a signed or unsigned integer. The count can be signed
+or unsigned and must be in `0..=63`, or Eel reports an error. The result
+keeps the left operand's type. Left shifts discard bits that fall off the
+top. Right shifts fill with the sign bit for signed integers and with
+zeros for unsigned integers. For example, `-8 >> 2u` gives `-2`.
+
+`complement(x).` flips all 64 bits of a signed or unsigned integer and
+keeps its type. For example, `complement(0).` gives `-1`, and
+`complement(0u).` gives `18446744073709551615u`. On booleans, it behaves
+like `not`.
+
+### Comparisons and booleans
+
+Comparisons return `true` or `false`, not `1` or `0`. `==` and `!=` compare
+two values of the same primitive type. `<`, `<=`, `>`, and `>=` compare
+two values of the same numeric type, or two characters by Unicode code point.
+
+Use `a && b`, `a || b`, and `not(a).` with booleans. `&&` binds more tightly
+than `||`. Both binary operators evaluate both operands, even if the left
+operand already determines the result.
 
 ## Recursive function groups
 

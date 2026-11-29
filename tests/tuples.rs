@@ -48,7 +48,7 @@ fn test_tuple_pattern_does_not_match_same_arity_struct() {
 #[test]
 fn test_tuple_element_fixity_and_nested_pattern_shadowing() {
     assert_returned(
-        "let opl 5 sub = -
+        "let opl 85 sub = -
          case (10 sub 3 * 2, (sub,)) {
              (14, (sub,)) => { 10 sub 3 * 2 }
              _ => 0

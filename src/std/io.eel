@@ -2,10 +2,10 @@ let {
     Return = fn(value) unit
     Print = fn(value) unit
     Eprint = fn(value) unit
-    Bind = fn(Io(first), next) unit
+    Bind = fn(Io(first), next @ fn(_)) unit
 
-    Io = fn(plan @ (Return(_) | Print(_) | Eprint(_) | Bind(_, _))) {
-        let bind = fn(next) Io(Bind(Io(plan), next))
+    Io = fn(plan @ (Return(..) or Print(..) or Eprint(..) or Bind(..))) {
+        let bind = fn(next @ fn(_)) Io(Bind(Io(plan), next))
         plan
     }
 }

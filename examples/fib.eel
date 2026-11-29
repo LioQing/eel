@@ -1,5 +1,5 @@
 let fib = fn(n) case (n <= 1) {
-    1 => n
+    true => n
     _ => { fib(n - 1). + fib(n - 2). }
 }
 

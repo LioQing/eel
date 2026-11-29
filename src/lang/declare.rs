@@ -129,13 +129,16 @@ mod lex {
         Unit,
         Float(f64),
         Int(i64),
+        Uint(u64),
+        Char(char),
+        Bool(bool),
         OpenParen,
         CloseParen,
         OpenBrace,
         CloseBrace,
         Comma,
         Dot,
-        Pipe,
+        Or,
         At,
         Wildcard,
         Fn,
@@ -157,13 +160,16 @@ mod lex {
                 Token::Unit => write!(f, "unit"),
                 Token::Float(value) => write!(f, "{value}"),
                 Token::Int(value) => write!(f, "{value}"),
+                Token::Uint(value) => write!(f, "{}", Prim::Uint(*value)),
+                Token::Char(value) => write!(f, "{}", Prim::Char(*value)),
+                Token::Bool(value) => write!(f, "{}", Prim::Bool(*value)),
                 Token::OpenParen => write!(f, "("),
                 Token::CloseParen => write!(f, ")"),
                 Token::OpenBrace => write!(f, "{{"),
                 Token::CloseBrace => write!(f, "}}"),
                 Token::Comma => write!(f, ","),
                 Token::Dot => write!(f, "."),
-                Token::Pipe => write!(f, "|"),
+                Token::Or => write!(f, "or"),
                 Token::At => write!(f, "@"),
                 Token::Wildcard => write!(f, "_"),
                 Token::Fn => write!(f, "fn"),
@@ -344,7 +350,7 @@ mod parse {
                     Patt::Or(alternatives) => {
                         for (index, patt) in alternatives.iter().enumerate() {
                             if index > 0 {
-                                write!(f, " | ")?;
+                                write!(f, " or ")?;
                             }
                             match &patt.value {
                                 inner @ Patt::Or(_) => write!(f, "({inner})")?,
@@ -806,6 +812,9 @@ mod fixity {
         Unit,
         Float(f64),
         Int(i64),
+        Uint(u64),
+        Char(char),
+        Bool(bool),
     }
 
     impl fmt::Display for Prim {
@@ -814,6 +823,17 @@ mod fixity {
                 Prim::Unit => write!(f, "unit"),
                 Prim::Float(value) => write!(f, "{value}"),
                 Prim::Int(value) => write!(f, "{value}"),
+                Prim::Uint(value) => write!(f, "{value}u"),
+                Prim::Char(value) => match value {
+                    '\'' => write!(f, r"'\''"),
+                    '\\' => write!(f, r"'\\'"),
+                    '\n' => write!(f, r"'\n'"),
+                    '\r' => write!(f, r"'\r'"),
+                    '\t' => write!(f, r"'\t'"),
+                    '\0' => write!(f, r"'\0'"),
+                    _ => write!(f, "'{value}'"),
+                },
+                Prim::Bool(value) => write!(f, "{value}"),
             }
         }
     }

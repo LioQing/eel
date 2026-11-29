@@ -128,6 +128,10 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
             Ok(code) => return Ok(code),
             Err(_) => format!("Expected exit code to be in 0..=255, but got {code}"),
         },
+        Value::Prim(Prim::Uint(code)) => match u8::try_from(code) {
+            Ok(code) => return Ok(code),
+            Err(_) => format!("Expected exit code to be in 0..=255, but got {code}"),
+        },
         _ => "Expected an integer exit code or `unit`".into(),
     };
 

@@ -1,32 +1,73 @@
 mod common;
 
-use common::{SourceFile, assert_failure, assert_returned, assert_source_diagnostic};
+use common::{
+    SourceFile, assert_failure, assert_returned, assert_source_diagnostic, assert_success,
+};
+
+fn assert_bool(src: &str, expected: bool) {
+    assert_returned(
+        &format!("case {{ {src} }} {{ true => 1 false => 0 }}"),
+        i64::from(expected),
+    );
+}
 
 #[test]
 fn test_builtin_infix_and_prefix_application_syntax() {
     for (a, op, b, expected) in [
-        ("40", "+", "2", 42),
-        ("44", "-", "2", 42),
-        ("21", "*", "2", 42),
-        ("84", "/", "2", 42),
-        ("43", "%", "42", 1),
-        ("1", "!=", "2", 1),
-        ("1", "!=", "1", 0),
-        ("1.0", "!=", "2.0", 1),
-        ("0.0", "!=", "-0.0", 0),
-        ("unit", "!=", "unit", 0),
-        ("1", "==", "1", 1),
+        ("40", "+", "2", "42"),
+        ("44", "-", "2", "42"),
+        ("21", "*", "2", "42"),
+        ("84", "/", "2", "42"),
+        ("43", "%", "42", "1"),
+        ("40u", "+", "2u", "42u"),
+        ("44u", "-", "2u", "42u"),
+        ("21u", "*", "2u", "42u"),
+        ("85u", "/", "2u", "42u"),
+        ("43u", "%", "42u", "1u"),
+        ("18446744073709551614u", "+", "1u", "18446744073709551615u"),
     ] {
         for src in [format!("{a} {op} {b}"), format!("{op}({a}, {b}).")] {
-            assert_returned(&src, expected);
+            let output = SourceFile::new(format!("io.print({src}).")).run();
+            assert_success(&output, &format!("{expected}\n"), "");
         }
     }
 }
 
 #[test]
+fn test_comparisons_in_infix_and_call_syntax() {
+    for (a, op, b, expected) in [
+        ("1", "!=", "2", true),
+        ("1", "!=", "1", false),
+        ("1.0", "!=", "2.0", true),
+        ("0.0", "!=", "-0.0", false),
+        ("unit", "!=", "unit", false),
+        ("1", "==", "1", true),
+        ("18446744073709551615u", ">", "9223372036854775808u", true),
+        ("7u", "<", "10u", true),
+        ("'a'", "<=", "'a'", true),
+        ("'a'", "<", "'🦀'", true),
+        ("'🦀'", ">=", "'🦀'", true),
+        ("'a'", "!=", "'b'", true),
+        ("true", "==", "true", true),
+        ("true", "==", "false", false),
+        ("true", "!=", "false", true),
+    ] {
+        assert_bool(&format!("{a} {op} {b}"), expected);
+        assert_bool(&format!("{op}({a}, {b})."), expected);
+    }
+}
+
+#[test]
 fn test_comparison_type_errors_in_infix_and_prefix_calls() {
-    for op in ["!=", "=="] {
-        for src in [format!("1 {op} 1.0"), format!("{op}(1, 1.0).")] {
+    for (a, op, b) in [
+        ("1", "!=", "1.0"),
+        ("1", "==", "1.0"),
+        ("1u", "==", "1"),
+        ("true", "==", "1"),
+        ("'a'", "<", "97u"),
+        ("false", "<", "true"),
+    ] {
+        for src in [format!("{a} {op} {b}"), format!("{op}({a}, {b}).")] {
             let file = SourceFile::new(src);
             let output = file.run();
             assert_failure(&output, "Cannot compare");
@@ -46,36 +87,223 @@ fn test_builtin_precedence_and_associativity() {
         ("20 % 6 * 2", 4),
         ("20 - 3 + 2", 19),
         ("2 + 3 * 4 - 6 / 2", 11),
-        ("2 * 3 + 4 == 10", 1),
-        ("10 == 2 + 3 * 4", 0),
-        ("1 + 2 < 4 * 2", 1),
-        ("2 * 3 >= 4 + 2", 1),
-        ("1 == 2 < 3", 1),
-        ("1 < 2 == 3 < 4", 1),
-        ("4 < 3 < 2", 1),
-        ("2 == 2 == 1", 1),
     ] {
         assert_returned(src, expected);
+    }
+    for (src, expected) in [
+        ("2 * 3 + 4 == 10", true),
+        ("10 == 2 + 3 * 4", false),
+        ("1 + 2 < 4 * 2", true),
+        ("2 * 3 >= 4 + 2", true),
+        ("true == 2 < 3", true),
+        ("1 < 2 == 3 < 4", true),
+        ("2 == 2 == true", true),
+    ] {
+        assert_bool(src, expected);
     }
 }
 
 #[test]
 fn test_inequality_mixed_precedence_and_associativity() {
     for (src, expected) in [
-        ("2 * 3 + 4 != 10", 0),
-        ("10 != 2 + 3 * 4", 1),
-        ("1 + 2 != 4 * 2", 1),
-        ("1 != 2 < 3", 0),
-        ("1 < 2 != 3 < 4", 0),
-        ("4 < 3 != 2 + 1", 1),
-        ("2 != 2 != 0", 0),
-        ("2 == 2 != 0", 1),
-        ("1 != 2 == 0", 0),
-        ("1.0 + 2.0 != 3.0 * 1.0", 0),
-        ("2 * (3 + 4) != 10", 1),
-        ("!=(2 * 3 + 4, 10).", 0),
+        ("2 * 3 + 4 != 10", false),
+        ("10 != 2 + 3 * 4", true),
+        ("1 + 2 != 4 * 2", true),
+        ("true != 2 < 3", false),
+        ("1 < 2 != 3 < 4", false),
+        ("4 < 3 != 2 + 1 < 4", true),
+        ("2 != 2 != false", false),
+        ("2 == 2 != false", true),
+        ("1 != 2 == false", false),
+        ("1.0 + 2.0 != 3.0 * 1.0", false),
+        ("2 * (3 + 4) != 10", true),
+        ("!=(2 * 3 + 4, 10).", false),
+    ] {
+        assert_bool(src, expected);
+    }
+}
+
+#[test]
+fn test_unsigned_arithmetic_errors() {
+    for (src, message) in [
+        ("18446744073709551615u + 1u", "Unsigned integer overflow"),
+        ("18446744073709551615u * 2u", "Unsigned integer overflow"),
+        ("0u - 1u", "Unsigned integer underflow"),
+        ("1u / 0u", "Cannot divide 1u by 0u"),
+        ("1u % 0u", "Cannot modulo 1u by 0u"),
+        ("1u + 1", "Cannot add 1u and 1"),
+        ("1.0 + 1u", "Cannot add 1 and 1u"),
+    ] {
+        let file = SourceFile::new(src);
+        let output = file.run();
+        assert_failure(&output, message);
+        assert_source_diagnostic(&output, &file.0);
+    }
+}
+
+#[test]
+fn test_integer_bitwise_operators_in_infix_and_call_syntax() {
+    for (a, op, b, expected) in [
+        ("-1", "&", "42", "42"),
+        ("40", "|", "2", "42"),
+        ("-1", "^", "42", "-43"),
+        ("18446744073709551615u", "&", "42u", "42u"),
+        ("40u", "|", "2u", "42u"),
+        ("63u", "^", "21u", "42u"),
+        ("21", "<<", "1", "42"),
+        ("1", "<<", "63u", "-9223372036854775808"),
+        ("21u", "<<", "1u", "42u"),
+        ("2u", "<<", "63", "0u"),
+        ("-8", ">>", "2u", "-2"),
+        ("42", ">>", "0", "42"),
+        ("18446744073709551615u", ">>", "63", "1u"),
+        ("84u", ">>", "1u", "42u"),
+    ] {
+        for src in [format!("{a} {op} {b}"), format!("{op}({a}, {b}).")] {
+            let output = SourceFile::new(format!("io.print({src}).")).run();
+            assert_success(&output, &format!("{expected}\n"), "");
+        }
+    }
+}
+
+#[test]
+fn test_bitwise_complement() {
+    for (src, expected) in [
+        ("complement(0).", "-1"),
+        ("complement(-1).", "0"),
+        ("complement(-9223372036854775808).", "9223372036854775807"),
+        ("complement(0u).", "18446744073709551615u"),
+        ("complement(18446744073709551615u).", "0u"),
+        ("complement(complement(42u).).", "42u"),
+    ] {
+        let output = SourceFile::new(format!("io.print({src}).")).run();
+        assert_success(&output, &format!("{expected}\n"), "");
+    }
+    assert_bool("complement(false).", true);
+    assert_bool("complement(true).", false);
+}
+
+#[test]
+fn test_complement_rejects_unsupported_operand_types() {
+    for operand in ["1.5", "'a'", "unit"] {
+        let file = SourceFile::new(format!("complement({operand})."));
+        let output = file.run();
+        assert_failure(&output, "Expected an integer or boolean for `complement`");
+        assert_source_diagnostic(&output, &file.0);
+    }
+}
+
+#[test]
+fn test_boolean_bitwise_operators_are_eager() {
+    for (src, expected) in [
+        ("true & true", true),
+        ("false & true", false),
+        ("false | false", false),
+        ("|(false, true).", true),
+        ("true ^ false", true),
+        ("true ^ true", false),
+    ] {
+        assert_bool(src, expected);
+    }
+    for src in ["false & missing", "true | missing"] {
+        assert_failure(&SourceFile::new(src).run(), "Variable `missing` not found");
+    }
+}
+
+#[test]
+fn test_bitwise_precedence_and_associativity() {
+    for (src, expected) in [
+        ("1 << 2 + 1", 8),
+        ("1 << 3 & 2", 0),
+        ("4 ^ 3 & 1", 5),
+        ("1 | 3 ^ 1", 3),
+        ("32 >> 1 << 2", 64),
     ] {
         assert_returned(src, expected);
+    }
+    assert_bool("1 | 2 < 4", true);
+    assert_bool("false && true | true", false);
+    assert_bool("case (1 | 2) { 2 or 3 => true _ => false }", true);
+}
+
+#[test]
+fn test_bitwise_rejects_invalid_operand_types_and_shift_counts() {
+    for (src, message) in [
+        ("1 & 1u", "Expected two integers of the same type"),
+        ("true | 1", "Expected two integers of the same type"),
+        ("1.0 ^ 2.0", "Expected two integers of the same type"),
+        ("1 << true", "Expected integer operands for `<<`"),
+        ("'a' >> 1", "Expected integer operands for `>>`"),
+        ("1u << -1", "Expected shift count for `<<` to be in 0..=63"),
+        ("1 >> -1", "Expected shift count for `>>` to be in 0..=63"),
+        ("1 << 64", "Expected shift count for `<<` to be in 0..=63"),
+        ("1u >> 64u", "Expected shift count for `>>` to be in 0..=63"),
+        (
+            "<<(1, 4294967296u).",
+            "Expected shift count for `<<` to be in 0..=63",
+        ),
+    ] {
+        let file = SourceFile::new(src);
+        let output = file.run();
+        assert_failure(&output, message);
+        assert_source_diagnostic(&output, &file.0);
+    }
+}
+
+#[test]
+fn test_boolean_operators_and_not() {
+    for (src, expected) in [
+        ("true && true", true),
+        ("true && false", false),
+        ("false && true", false),
+        ("false && false", false),
+        ("true || true", true),
+        ("true || false", true),
+        ("false || true", true),
+        ("false || false", false),
+        ("not(true).", false),
+        ("not(false).", true),
+        ("let negate = not let result = negate(true) result.", false),
+        ("&&(true, false).", false),
+        ("||(false, true).", true),
+        ("true || false && false", true),
+        ("(true || false) && false", false),
+        ("2u + 3u == 5u && 'a' < 'b' || false", true),
+        ("not(false). && not(3 < 2).", true),
+        ("let && = fn(a, b) { a || b } true && false", true),
+        ("let || = fn(a, b) { a && b } false || true", false),
+        (
+            "case (true && false) { false or true => (false || true) }",
+            true,
+        ),
+    ] {
+        assert_bool(src, expected);
+    }
+}
+
+#[test]
+fn test_boolean_functions_are_eager_and_require_booleans() {
+    for (src, message) in [
+        ("false && missing", "Variable `missing` not found"),
+        ("true || missing", "Variable `missing` not found"),
+        ("false && 1", "Expected booleans for `&&`"),
+        ("true || 0u", "Expected booleans for `||`"),
+        ("not('a').", "Expected a boolean for `not`"),
+    ] {
+        let file = SourceFile::new(src);
+        let output = file.run();
+        assert_failure(&output, message);
+        assert_source_diagnostic(&output, &file.0);
+    }
+}
+
+#[test]
+fn test_old_boolean_operator_names_are_not_builtins() {
+    for (src, message) in [
+        ("true and false", "Variable `and` not found"),
+        ("true or false", "Parsing failed"),
+    ] {
+        assert_failure(&SourceFile::new(src).run(), message);
     }
 }
 
@@ -117,11 +345,19 @@ fn test_custom_precedence_in_both_operator_orders() {
     for (src, expected) in [
         ("let opl 0 add = fn(a, b) { a + b } 2 * 3 add 4", 10),
         ("let opl 0 add = fn(a, b) { a + b } 2 add 3 * 4", 14),
-        ("let opl 5 add = fn(a, b) { a + b } 2 * 3 add 4", 14),
-        ("let opl 5 add = fn(a, b) { a + b } 2 add 3 * 4", 20),
+        ("let opl 85 add = fn(a, b) { a + b } 2 * 3 add 4", 14),
+        ("let opl 85 add = fn(a, b) { a + b } 2 add 3 * 4", 20),
     ] {
         assert_returned(src, expected);
     }
+}
+
+#[test]
+fn test_custom_precedence_between_builtins() {
+    assert_returned("let opl 75 add = + 10 - 3 add 2 * 4", -1);
+    assert_returned("let opl 55 combine = | 1 & 1 combine 1 << 2", 1);
+    assert_bool("let opl -15 xor = != true || false xor true", true);
+    assert_bool("let opl -15 xor = != true xor true && false", true);
 }
 
 #[test]
@@ -175,7 +411,7 @@ fn test_fixity_scopes_are_lexical() {
         ),
         (
             "let opl 0 add = fn(a, b) { a + b }
-          let nested = { let opl 5 add = fn(a, b) { a + b } 2 add 3 * 4 }
+          let nested = { let opl 85 add = fn(a, b) { a + b } 2 add 3 * 4 }
           nested + (2 add 3 * 4)",
             34,
         ),
@@ -236,7 +472,7 @@ fn test_plain_bindings_shadow_operator_fixity() {
             5,
         ),
         ("let subtract = - let opr 4 - = subtract 10 - 3 - 2", 9),
-        ("let add = + let opl 5 + = add 2 + 3 * 4", 20),
+        ("let add = + let opl 85 + = add 2 + 3 * 4", 20),
     ] {
         assert_returned(src, expected);
     }
@@ -264,7 +500,7 @@ fn test_expressions_use_previous_binding_fixity() {
 fn test_fixity_on_local_binders() {
     for (src, expected) in [
         ("let f = fn(opr 1 sub) { 10 sub 3 sub 2 } f(-).", 9),
-        ("let { f = fn(opl 5 add) { 2 add 3 * 4 } } f(+).", 20),
+        ("let { f = fn(opl 85 add) { 2 add 3 * 4 } } f(+).", 20),
         (
             "let wrap = fn(x) unit case wrap((-,)) { wrap((opr 1 sub,)) => { 10 sub 3 sub 2 } }",
             9,

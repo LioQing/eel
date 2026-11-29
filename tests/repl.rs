@@ -45,6 +45,24 @@ fn test_repl_remembers_bindings_fixity_and_it_until_quit() {
 }
 
 #[test]
+fn test_repl_prints_and_matches_new_primitives() {
+    let output = run_repl(
+        "let values = (42u, '🦀', true, false)
+         values
+         case values { (42u, '🦀', true, false) => 1 _ => 0 }
+         case 42u { 42 => 0 42u => 1 }
+         let f = fn(42u, '\\n', false) { 'x' }
+         f(42u, '\\n', false).
+         ('\\'', '\\\\', '\\n', '\\r', '\\t', '\\0')\n",
+    );
+    assert_success(
+        &output,
+        "(42u, '🦀', true, false)\n1\n1\n'x'\n('\\'', '\\\\', '\\n', '\\r', '\\t', '\\0')\n",
+        "",
+    );
+}
+
+#[test]
 fn test_repl_omits_literal_unit_bodies_when_printing() {
     let output = run_repl(
         "let Tag = fn(x) { unit }
@@ -78,9 +96,9 @@ fn test_repl_persists_and_matches_tuples() {
 #[test]
 fn test_repl_persists_aliases_and_recovers_from_failed_patterns() {
     let output = run_repl(
-        "let whole @ ((0, x) | (1, x)) = (1, 42)
-         let whole @ ((0, x) | (1, x)) = (2, 0)
-         let (x, _) | (_, _) = (99, 0)
+        "let whole @ ((0, x) or (1, x)) = (1, 42)
+         let whole @ ((0, x) or (1, x)) = (2, 0)
+         let (x, _) or (_, _) = (99, 0)
          whole
          x\n",
     );

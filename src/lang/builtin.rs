@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cmp::Ordering, mem::discriminant, rc::Rc};
 
 use super::{declare::*, diagnostic::Diagnostic};
 
@@ -158,8 +158,38 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
     body
 }
 
+fn primitive_eq(a: &Value<'_>, b: &Value<'_>) -> Option<bool> {
+    match (a, b) {
+        (Value::Prim(a), Value::Prim(b)) if discriminant(a) == discriminant(b) => Some(a == b),
+        _ => None,
+    }
+}
+
+fn primitive_ordered_cmp(
+    a: &Value<'_>,
+    b: &Value<'_>,
+    test: impl FnOnce(Ordering) -> bool,
+) -> Option<bool> {
+    use Prim::{Char, Float, Int, Uint};
+
+    let (Value::Prim(a), Value::Prim(b)) = (a, b) else {
+        return None;
+    };
+
+    let order = match (a, b) {
+        (Int(a), Int(b)) => Some(a.cmp(b)),
+        (Uint(a), Uint(b)) => Some(a.cmp(b)),
+        (Float(a), Float(b)) => a.partial_cmp(b),
+        (Char(a), Char(b)) => Some(a.cmp(b)),
+        _ => return None,
+    };
+
+    // NaN is unordered, so all four ordering comparisons return false.
+    Some(order.is_some_and(test))
+}
+
 pub fn env<'src>() -> Env<'src> {
-    use Prim::{Float, Int, Unit};
+    use Prim::{Bool, Float, Int, Uint};
 
     // Arithmetic operator
     let add = builtin!("+" expr env [a, b] => {
@@ -167,6 +197,9 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_add(*b)
                 .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} + {b}"))),
+            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => a.checked_add(*b)
+                .map(|value| Value::Prim(Uint(value)))
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Unsigned integer overflow: {a}u + {b}u"))),
             (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a + b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot add {a} and {b}"))),
         }
@@ -176,6 +209,9 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_sub(*b)
                 .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} - {b}"))),
+            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => a.checked_sub(*b)
+                .map(|value| Value::Prim(Uint(value)))
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Unsigned integer underflow: {a}u - {b}u"))),
             (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a - b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot subtract {b} from {a}"))),
         }
@@ -185,6 +221,9 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_mul(*b)
                 .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} * {b}"))),
+            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => a.checked_mul(*b)
+                .map(|value| Value::Prim(Uint(value)))
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Unsigned integer overflow: {a}u * {b}u"))),
             (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a * b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot multiply {a} and {b}"))),
         }
@@ -194,6 +233,7 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Prim(Int(a)), Value::Prim(Int(b))) if *b != 0 => a.checked_div(*b)
                 .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} / {b}"))),
+            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a / b))),
             (Value::Prim(Float(a)), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a / b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot divide {a} by {b}"))),
         }
@@ -203,60 +243,131 @@ pub fn env<'src>() -> Env<'src> {
             (Value::Prim(Int(a)), Value::Prim(Int(b))) if *b != 0 => a.checked_rem(*b)
                 .map(|value| Value::Prim(Int(value)))
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} % {b}"))),
+            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a % b))),
             _ => Err(Diagnostic::new(expr.span, format!("Cannot modulo {a} by {b}"))),
         }
     });
 
-    // Comparison operator
-    let eq = builtin!("==" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a == b { 1 } else { 0 }))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a == b { 1 } else { 0 }))),
-            (Value::Prim(Unit), Value::Prim(Unit)) => Ok(Value::Prim(Int(1))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for equality"))),
-        }
-    });
-    let ne = builtin!("!=" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a != b { 1 } else { 0 }))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a != b { 1 } else { 0 }))),
-            (Value::Prim(Unit), Value::Prim(Unit)) => Ok(Value::Prim(Int(0))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for inequality"))),
-        }
-    });
-    let gt = builtin!(">" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a > b { 1 } else { 0 }))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a > b { 1 } else { 0 }))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than"))),
-        }
-    });
-    let lt = builtin!("<" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a < b { 1 } else { 0 }))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a < b { 1 } else { 0 }))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than"))),
-        }
-    });
-    let ge = builtin!(">=" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a >= b { 1 } else { 0 }))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a >= b { 1 } else { 0 }))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than or equal"))),
-        }
-    });
-    let le = builtin!("<=" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(if a <= b { 1 } else { 0 }))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Int(if a <= b { 1 } else { 0 }))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than or equal"))),
+    macro_rules! bitwise {
+        ($name:literal, $op:tt) => {
+            builtin!($name expr env [a, b] => {
+                match (a, b) {
+                    (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(*a $op *b))),
+                    (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(*a $op *b))),
+                    (Value::Prim(Bool(a)), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a $op *b))),
+                    _ => Err(Diagnostic::new(
+                        expr.span,
+                        format!("Expected two integers of the same type or two booleans for `{}`, but got {a} and {b}", $name),
+                    )),
+                }
+            })
+        };
+    }
+
+    let bit_and = bitwise!("&", &);
+    let bit_or = bitwise!("|", |);
+    let bit_xor = bitwise!("^", ^);
+
+    let complement = builtin!("complement" expr env [value] => {
+        match value {
+            Value::Prim(Int(value)) => Ok(Value::Prim(Int(!value))),
+            Value::Prim(Uint(value)) => Ok(Value::Prim(Uint(!value))),
+            Value::Prim(Bool(value)) => Ok(Value::Prim(Bool(!value))),
+            _ => Err(Diagnostic::new(
+                expr.span,
+                format!("Expected an integer or boolean for `complement`, but got {value}"),
+            )),
         }
     });
 
-    [add, sub, mul, div, rem, eq, ne, gt, lt, ge, le]
-        .into_iter()
-        .map(|(name, value)| (name, Rc::new(value)))
-        .collect()
+    macro_rules! shift {
+        ($name:literal, $op:tt) => {
+            builtin!($name expr env [a, b] => {
+                let type_error = || Diagnostic::new(
+                    expr.span,
+                    format!("Expected integer operands for `{}`, but got {a} and {b}", $name),
+                );
+                let count = match b {
+                    Value::Prim(Int(count)) => u32::try_from(*count).ok(),
+                    Value::Prim(Uint(count)) => u32::try_from(*count).ok(),
+                    _ => return Err(type_error()),
+                }
+                .filter(|count| *count < u64::BITS)
+                .ok_or_else(|| Diagnostic::new(
+                    expr.span,
+                    format!("Expected shift count for `{}` to be in 0..=63, but got {b}", $name),
+                ))?;
+                match a {
+                    Value::Prim(Int(a)) => Ok(Value::Prim(Int(*a $op count))),
+                    Value::Prim(Uint(a)) => Ok(Value::Prim(Uint(*a $op count))),
+                    _ => Err(type_error()),
+                }
+            })
+        };
+    }
+
+    let shl = shift!("<<", <<);
+    let shr = shift!(">>", >>);
+
+    // Comparison operator
+    let eq = builtin!("==" expr env [a, b] => {
+        primitive_eq(a, b)
+            .map(|equal| Value::Prim(Bool(equal)))
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for equality")))
+    });
+    let ne = builtin!("!=" expr env [a, b] => {
+        primitive_eq(a, b)
+            .map(|equal| Value::Prim(Bool(!equal)))
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for inequality")))
+    });
+    let gt = builtin!(">" expr env [a, b] => {
+        primitive_ordered_cmp(a, b, Ordering::is_gt)
+            .map(|result| Value::Prim(Bool(result)))
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than")))
+    });
+    let lt = builtin!("<" expr env [a, b] => {
+        primitive_ordered_cmp(a, b, Ordering::is_lt)
+            .map(|result| Value::Prim(Bool(result)))
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than")))
+    });
+    let ge = builtin!(">=" expr env [a, b] => {
+        primitive_ordered_cmp(a, b, Ordering::is_ge)
+            .map(|result| Value::Prim(Bool(result)))
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than or equal")))
+    });
+    let le = builtin!("<=" expr env [a, b] => {
+        primitive_ordered_cmp(a, b, Ordering::is_le)
+            .map(|result| Value::Prim(Bool(result)))
+            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than or equal")))
+    });
+
+    // Logical operators and negation use ordinary eager function application.
+    let and = builtin!("&&" expr env [a, b] => {
+        match (a, b) {
+            (Value::Prim(Bool(a)), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a && *b))),
+            _ => Err(Diagnostic::new(expr.span, format!("Expected booleans for `&&`, but got {a} and {b}"))),
+        }
+    });
+    let or = builtin!("||" expr env [a, b] => {
+        match (a, b) {
+            (Value::Prim(Bool(a)), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a || *b))),
+            _ => Err(Diagnostic::new(expr.span, format!("Expected booleans for `||`, but got {a} and {b}"))),
+        }
+    });
+    let not = builtin!("not" expr env [value] => {
+        match value {
+            Value::Prim(Bool(value)) => Ok(Value::Prim(Bool(!value))),
+            _ => Err(Diagnostic::new(expr.span, format!("Expected a boolean for `not`, but got {value}"))),
+        }
+    });
+
+    [
+        add, sub, mul, div, rem, bit_and, bit_or, bit_xor, complement, shl, shr, eq, ne, gt, lt,
+        ge, le, and, or, not,
+    ]
+    .into_iter()
+    .map(|(name, value)| (name, Rc::new(value)))
+    .collect()
 }
 
 #[cfg(test)]
@@ -778,23 +889,40 @@ mod tests {
     #[test]
     fn test_inequality_supported_values() {
         for (a, b, unequal) in [
-            (Prim::Int(1), Prim::Int(2), 1),
-            (Prim::Int(2), Prim::Int(1), 1),
-            (Prim::Int(1), Prim::Int(1), 0),
-            (Prim::Int(-2), Prim::Int(-2), 0),
-            (Prim::Int(-2), Prim::Int(2), 1),
-            (Prim::Float(1.0), Prim::Float(2.0), 1),
-            (Prim::Float(1.0), Prim::Float(1.0), 0),
-            (Prim::Float(0.0), Prim::Float(-0.0), 0),
-            (Prim::Unit, Prim::Unit, 0),
+            (Prim::Int(1), Prim::Int(2), true),
+            (Prim::Int(2), Prim::Int(1), true),
+            (Prim::Int(1), Prim::Int(1), false),
+            (Prim::Int(-2), Prim::Int(-2), false),
+            (Prim::Int(-2), Prim::Int(2), true),
+            (Prim::Float(1.0), Prim::Float(2.0), true),
+            (Prim::Float(1.0), Prim::Float(1.0), false),
+            (Prim::Float(0.0), Prim::Float(-0.0), false),
+            (Prim::Float(f64::NAN), Prim::Float(f64::NAN), true),
+            (Prim::Uint(u64::MAX), Prim::Uint(u64::MAX), false),
+            (Prim::Char('a'), Prim::Char('🦀'), true),
+            (Prim::Bool(false), Prim::Bool(true), true),
+            (Prim::Unit, Prim::Unit, false),
         ] {
-            for (op, expected) in [("!=", unequal), ("==", 1 - unequal)] {
+            for (op, expected) in [("!=", unequal), ("==", !unequal)] {
                 for (expr, _) in applications(op, Value::Prim(a.clone()), Value::Prim(b.clone())) {
                     assert_eq!(
                         eval(&expr, env()),
-                        Ok(Value::Prim(Prim::Int(expected))),
+                        Ok(Value::Prim(Prim::Bool(expected))),
                         "{a} {op} {b}"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_float_nan_is_unordered() {
+        for op in ["<", "<=", ">", ">="] {
+            for (a, b) in [(f64::NAN, 0.0), (0.0, f64::NAN), (f64::NAN, f64::NAN)] {
+                for (expr, _) in
+                    applications(op, Value::Prim(Prim::Float(a)), Value::Prim(Prim::Float(b)))
+                {
+                    assert_eq!(eval(&expr, env()), Ok(Value::Prim(Prim::Bool(false))));
                 }
             }
         }
@@ -1039,13 +1167,13 @@ mod tests {
     fn test_inequality_does_not_depend_on_shadowed_equality() {
         let equality = spanned(function(
             spanned(vec!["a", "b"]),
-            spanned(Expr::Lit(Value::Prim(Prim::Int(0)))),
+            spanned(Expr::Lit(Value::Prim(Prim::Bool(false)))),
         ));
         let inequality = applications("!=", Value::Prim(Prim::Int(1)), Value::Prim(Prim::Int(1)))
             [0]
         .0
         .clone();
         let expr = spanned(binding("==", equality, inequality));
-        assert_eq!(eval(&expr, env()), Ok(Value::Prim(Prim::Int(0))));
+        assert_eq!(eval(&expr, env()), Ok(Value::Prim(Prim::Bool(false))));
     }
 }

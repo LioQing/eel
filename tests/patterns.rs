@@ -15,7 +15,7 @@ fn test_signature_patterns() {
          let f = fn(xs @ List(_)) missing let any = fn(x) missing
          let List = fn(x) x
          case (f, any) {
-             (fn(List(_)), _) | (_, fn(Old(_))) => 0
+             (fn(List(_)), _) or (_, fn(Old(_))) => 0
              (fn(Old(_)), fn(_)) => 42
          }",
         42,
@@ -39,35 +39,41 @@ fn test_rest_matches_zero_or_more_fields() {
 
 #[test]
 fn test_alternatives_try_in_order_and_discard_failed_bindings() {
-    assert_returned("case (0, 42) { (x, 0) | (0, x) | (_, x) => x _ => 1 }", 42);
-    assert_returned("case (42, 7) { (x, _) | (_, x) => x }", 42);
-    assert_returned("case (1, 2) { (3, _) | (4, _) => 0 _ => 42 }", 42);
-    assert_returned("case 42 { 0 | _ => 42 }", 42);
+    assert_returned(
+        "case (0, 42) { (x, 0) or (0, x) or (_, x) => x _ => 1 }",
+        42,
+    );
+    assert_returned("case (42, 7) { (x, _) or (_, x) => x }", 42);
+    assert_returned("case (1, 2) { (3, _) or (4, _) => 0 _ => 42 }", 42);
+    assert_returned("case 42 { 0 or _ => 42 }", 42);
 }
 
 #[test]
 fn test_alternatives_compare_bindings_by_name_not_position() {
-    assert_returned("case (1, 7, 49) { (0, x, y) | (1, y, x) => { x - y } }", 42);
+    assert_returned(
+        "case (1, 7, 49) { (0, x, y) or (1, y, x) => { x - y } }",
+        42,
+    );
 }
 
 #[test]
 fn test_rejects_inconsistent_alternatives_even_if_unused() {
     for (source, messages) in [
         (
-            "case 0 { 0 => 42 (x, _) | (_, _) => 1 }",
+            "case 0 { 0 => 42 (x, _) or (_, _) => 1 }",
             &["Expected 1 names to bind to, but got 0"][..],
         ),
         (
-            "let Box = fn(x) x let f = fn(Box(x | y)) x 42",
+            "let Box = fn(x) x let f = fn(Box(x or y)) x 42",
             &["Expected matching bind names: expected x, but got y"],
         ),
         (
-            "let _ | a @ _ = 42 42",
+            "let _ or a @ _ = 42 42",
             &["Expected 0 names to bind to, but got 1"],
         ),
         (
             "case (-, +, *, 0) {
-                (opr 1 sub, opl 2 add, opl 3 mul, 0) |
+                (opr 1 sub, opl 2 add, opl 3 mul, 0) or
                 (opl 1 sub, opl 4 add, mul, 1) => 42
             }",
             &[
@@ -92,19 +98,19 @@ fn test_alias_captures_original_struct_without_forcing() {
         "let Box = fn(item) missing
          let old = Box((1, 22))
          case old {
-             whole @ Box((2 | 3, x)) => 0
-             whole @ Box((0 | 1, x)) => { case whole.item { (_, y) => { x + y - 2 } } }
+             whole @ Box((2 or 3, x)) => 0
+             whole @ Box((0 or 1, x)) => { case whole.item { (_, y) => { x + y - 2 } } }
          }",
         42,
     );
-    assert_returned("case 21 { x @ y @ (20 | 21) => { x + y } }", 42);
+    assert_returned("case 21 { x @ y @ (20 or 21) => { x + y } }", 42);
 }
 
 #[test]
 fn test_alias_and_alternatives_work_in_parameters_let_and_fields() {
     assert_returned(
-        "let f = fn(arg @ ((0, x) | (1, x))) {
-             let pair @ ((0, y) | (1, y)) = arg
+        "let f = fn(arg @ ((0, x) or (1, x))) {
+             let pair @ ((0, y) or (1, y)) = arg
              let (_ignored, _) = pair
              missing
          }
@@ -123,7 +129,7 @@ fn test_alias_and_alternatives_work_in_parameters_let_and_fields() {
 fn test_alias_and_alternatives_work_in_let_bind() {
     assert_returned(
         "let Identity = fn(value) { let bind = fn(next) next(value). unit }
-         let whole @ ((0, x) | (1, x)) <- Identity((1, 21))
+         let whole @ ((0, x) or (1, x)) <- Identity((1, 21))
          case whole { (_, y) => { x + y } }",
         42,
     );
@@ -132,16 +138,16 @@ fn test_alias_and_alternatives_work_in_let_bind() {
 #[test]
 fn test_alternatives_and_aliases_preserve_scoped_fixities() {
     assert_returned(
-        "let apply = fn((0, opr 1 sub @ _) | (1, opr 1 sub @ _)) { 43 sub 3 sub 2 }
+        "let apply = fn((0, opr 1 sub @ _) or (1, opr 1 sub @ _)) { 43 sub 3 sub 2 }
          apply((1, -)).",
         42,
     );
     assert_returned(
-        "case (42, 1) { (opl 1 op @ 0, _) | (1, opl 1 op @ _) => 0 _ => 42 }",
+        "case (42, 1) { (opl 1 op @ 0, _) or (1, opl 1 op @ _) => 0 _ => 42 }",
         42,
     );
     let output =
-        SourceFile::new("case (42, -) { (opl 1 op @ _, _) | (_, opl 1 op @ _) => 0 }").run();
+        SourceFile::new("case (42, -) { (opl 1 op @ _, _) or (_, opl 1 op @ _) => 0 }").run();
     assert_failure(&output, "Expected an operator");
 }
 

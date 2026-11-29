@@ -9,12 +9,19 @@ fn op_fixity(op: &Spanned<Expr<'_>>, specs: &[OpSpec<'_>]) -> Fixity {
         }
 
         let precedence = match *name {
-            "==" | "!=" => 1,
-            "<" | "<=" | ">" | ">=" => 2,
-            "+" | "-" => 3,
-            "*" | "/" | "%" => 4,
+            "||" => -20,
+            "&&" => -10,
+            "==" | "!=" => 10,
+            "<" | "<=" | ">" | ">=" => 20,
+            "|" => 30,
+            "^" => 40,
+            "&" => 50,
+            "<<" | ">>" => 60,
+            "+" | "-" => 70,
+            "*" | "/" | "%" => 80,
             _ => 0,
         };
+
         Fixity {
             assoc: OpAssoc::Left,
             precedence,
@@ -233,6 +240,27 @@ mod tests {
 
     fn var(name: &str) -> Spanned<Expr<'_>> {
         spanned(Expr::Var(name))
+    }
+
+    #[test]
+    fn test_builtin_precedence_levels() {
+        for (level, names) in [
+            (80, &["*", "/", "%"][..]),
+            (70, &["+", "-"]),
+            (60, &["<<", ">>"]),
+            (50, &["&"]),
+            (40, &["^"]),
+            (30, &["|"]),
+            (20, &["<", "<=", ">", ">="]),
+            (10, &["==", "!="]),
+            (0, &["custom"]),
+            (-10, &["&&"]),
+            (-20, &["||"]),
+        ] {
+            for name in names {
+                assert_eq!(op_fixity(&var(name), &[]).precedence, level, "{name}");
+            }
+        }
     }
 
     fn op<'src>(
@@ -677,12 +705,12 @@ mod tests {
                 op(int(2), "add", op(int(3), "*", int(4))),
             ),
             (
-                5,
+                85,
                 vec![("*", 3), ("add", 4)],
                 op(int(2), "*", op(int(3), "add", int(4))),
             ),
             (
-                5,
+                85,
                 vec![("add", 3), ("*", 4)],
                 op(op(int(2), "add", int(3)), "*", int(4)),
             ),
@@ -919,7 +947,7 @@ mod tests {
             ),
         );
         let low = declared(OpAssoc::Left, 0);
-        let high = declared(OpAssoc::Left, 5);
+        let high = declared(OpAssoc::Left, 85);
         let chain = syntax_int_ops(2, &[("add", 3), ("*", 4)]);
         assert_resolve(
             syntax_binding(
@@ -1224,7 +1252,7 @@ mod tests {
     #[test]
     fn test_builtin_operator_fixity_can_be_shadowed() {
         let right = declared(OpAssoc::Right, 4);
-        let left = declared(OpAssoc::Left, 5);
+        let left = declared(OpAssoc::Left, 85);
         assert_resolve(
             syntax_binding(
                 None,

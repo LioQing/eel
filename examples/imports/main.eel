@@ -1,3 +1,5 @@
-let list = import "./list.eel"
-let xs = list.cons(1, list.cons(2, list.nil()))
-io.print(list.length(xs).).
+let cons = mod collections.cons
+
+let xs = cons.cons(1, cons.cons(2, cons.nil()))
+
+io.print(cons.length(xs).).

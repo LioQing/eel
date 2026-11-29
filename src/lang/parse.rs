@@ -78,9 +78,17 @@ pub fn expr_and_item_parsers<
         .map(|x| SyntaxExpr::Atom(Expr::Var(x)))
         .labelled("variable");
 
-    let import = just(Token::Import)
-        .ignore_then(select! { Token::Path(path) => path }.labelled("import path"))
-        .map(|path| SyntaxExpr::Atom(Expr::Import(path)));
+    let module = just(Token::Mod)
+        .ignore_then(ident.labelled("module name").try_map(|name, span| {
+            if name.contains(['/', '\\', ':', '*', '?', '<', '>', '|'])
+                || name.chars().any(char::is_control)
+            {
+                Err(Rich::custom(span, format!("Invalid module name `{name}`")))
+            } else {
+                Ok(name)
+            }
+        }))
+        .map(|name| SyntaxExpr::Atom(Expr::Mod(name)));
 
     let binder = just(Token::Opl)
         .to(OpAssoc::Left)
@@ -130,7 +138,7 @@ pub fn expr_and_item_parsers<
         )))
         .labelled("parenthesized expression");
 
-    let unbraced_atom = choice((lit, var, import))
+    let unbraced_atom = choice((lit, var, module))
         .map_with(|expr, e| Spanned::new(expr, e.span()))
         .or(paren);
     let atom = unbraced_atom.clone().or(block.clone());

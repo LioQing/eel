@@ -39,6 +39,11 @@ fn test_list_example_prints_lists_without_unit_bodies() {
 }
 
 #[test]
+fn test_imports_example_loads_a_directory_module() {
+    assert_example("examples/imports/main.eel", 0, "2\n");
+}
+
+#[test]
 fn test_invalid_example_fails_with_source_diagnostic() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/invalid-example.eel");
     let output = run_file(&path);

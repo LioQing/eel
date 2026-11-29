@@ -35,8 +35,8 @@ on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
 
 Files run directly and the REPL start with `io` bound to the bundled
-`std/io` module. Pass `--no-prelude` to skip this automatic binding while
-still allowing `let io = import "std/io"`. Pass `--no-std` to disable both
+`std.io` module. Pass `--no-prelude` to skip this automatic binding while
+still allowing `let io = mod std.io`. Pass `--no-std` to disable both
 the prelude and explicit bundled imports:
 
 ```bash
@@ -156,32 +156,46 @@ struct or function returns that value without forcing it, so accesses and
 calls can be chained. The field name must immediately follow the dot, so
 `f(x). + 1` still adds `1` to the result of `f(x).`.
 
-### File imports
+### Modules
 
-`import "./list.eel"` loads a file when the import expression runs and
-returns a struct, as if the file were the body of `fn() { ... }()`.
-Write the file as an ordinary expression, ending with `unit` if it only
-defines bindings.
+`mod list` loads `list.eel` or `list/mod.eel` when the expression runs and
+returns a struct, as if the file were the body of `fn() { ... }()`. A
+directory needs a `mod.eel` to be a module. If both forms exist for the same
+name, the import is ambiguous. Write each module as an ordinary expression,
+ending with `unit` if it only defines bindings.
+
+For example, `collections/mod.eel` can expose `collections/list.eel` like this:
 
 ```eel
-let list = import "./list.eel"
+let list = mod list
+unit
+```
+
+Then a neighboring file can load the directory and access its `list` field:
+
+```eel
+let collections = mod collections
+let list = collections.list
 let xs = list.cons(1, list.cons(2, list.nil()))
 list.length(xs).
 // 2
 ```
 
+Use `let list = mod collections.list` to do the same lookup without binding
+`collections`. Dotted lookup only follows fields that each module exposes.
+It does not look for files that haven't been re-exported.
+
 The top-level bindings are fields. Accessing a field evaluates declarations
 without running the final expression. Use `list.` to evaluate the full body.
 An imported module sees built-ins, not the caller's bindings, prelude, or
-operator declarations. To use I/O in one, write `let io = import "std/io"`.
+operator declarations. To use I/O in one, write `let io = mod std.io`.
 
-Import paths starting with `std/` refer to modules embedded in the interpreter.
-To load a local file under a folder named `std`, use `./std/...` instead.
-Other relative paths are resolved from the file containing the import, or from
-the working directory for REPL input. The path must be double-quoted;
-backslashes are literal. Each resolved file is loaded once per run or REPL
-session, so constructors from different imports of the same file match.
-An explicit `import "std/io"` and the prelude binding use the same module.
+Module names are unquoted and omit the `.eel` extension. The first name is
+resolved relative to the file containing `mod`, or to the working directory
+in the REPL. `std` is reserved for the bundled standard library. Each
+resolved file is loaded once per run or REPL session, so constructors from
+different imports of the same file match. `mod std.io` and the prelude
+binding use the same module.
 Imports can refer back to one another as values, but a field or result that
 depends on itself is an error.
 

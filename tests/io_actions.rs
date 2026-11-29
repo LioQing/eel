@@ -241,10 +241,13 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
             "io.Io(io.Return())",
             "Expected 1 arguments for function `Return`",
         ),
-        ("io.print(42)..bind(0).", "Expected a unary function"),
+        (
+            "io.print(42)..bind(0).",
+            "Pattern next @ fn(_) did not match value 0",
+        ),
         (
             "io.print(42)..bind(fn() { unit }).",
-            "Expected a unary function",
+            "Pattern next @ fn(_) did not match value fn()",
         ),
         (
             "io.return(42)..bind(fn(x) { x }).",

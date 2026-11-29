@@ -42,9 +42,10 @@ impl<'src> IoConstructors<'src> {
             Value::Closure(closure) => Ok(closure.definition().id),
             _ => Err(Diagnostic::new(
                 span,
-                format!("Expected a constructor for `std/io.{name}`"),
+                format!("Expected a constructor for `std.io.{name}`"),
             )),
         };
+
         Ok(Self {
             wrapper: constructor("Io")?,
             r#return: constructor("Return")?,

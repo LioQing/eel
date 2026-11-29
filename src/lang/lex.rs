@@ -91,14 +91,6 @@ pub fn lexer<'src>()
         text::unicode::keyword("unit").to(Token::Unit),
     ));
 
-    let path = any()
-        .filter(|c: &char| !matches!(c, '"' | '\n' | '\r'))
-        .repeated()
-        .to_slice()
-        .delimited_by(just('"'), just('"'))
-        .map(Token::Path)
-        .labelled("import path");
-
     let ident = ident_char
         .filter(|c| *c != '\'')
         .then(ident_char.repeated())
@@ -109,7 +101,7 @@ pub fn lexer<'src>()
             "if" => Token::If,
             "else" => Token::Else,
             "or" => Token::Or,
-            "import" => Token::Import,
+            "mod" => Token::Mod,
             "=>" => Token::PattArm,
             "<-" => Token::BindArrow,
             "=" => Token::Assign,
@@ -123,7 +115,6 @@ pub fn lexer<'src>()
         character.map(Ok),
         ctrl.map(Ok),
         keyword.map(Ok),
-        path.map(Ok),
         ident.map(Ok),
     ));
 
@@ -391,14 +382,15 @@ mod tests {
     }
 
     #[test]
-    fn test_import_paths() {
+    fn test_module_keyword() {
         assert_lex!(
-            r#"import "./a // b.eel" import ".\other.eel" import+"#,
-            Token::Import,
-            Token::Path("./a // b.eel"),
-            Token::Import,
-            Token::Path(r".\other.eel"),
-            Token::Ident("import+"),
+            "mod my_dir.my_mod mod+ import",
+            Token::Mod,
+            Token::Ident("my_dir"),
+            Token::Dot,
+            Token::Ident("my_mod"),
+            Token::Ident("mod+"),
+            Token::Ident("import"),
         );
     }
 

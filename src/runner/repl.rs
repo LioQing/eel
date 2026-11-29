@@ -18,7 +18,7 @@ use crate::{
 use super::{
     imports::Imports,
     io_action::{self, ActionError},
-    source::SourceMap,
+    source::{SourceMap, SourceOrigin},
 };
 
 const HELP: &str = "\
@@ -155,7 +155,7 @@ impl<'src> Session<'src> {
     ) -> Result<Option<Rc<Value<'src>>>, SubmitError> {
         let name = format!("<repl:{}>", self.next_input);
         self.next_input += 1;
-        let source = self.sources.add(name, None, input);
+        let source = self.sources.add(name, SourceOrigin::Repl, input);
         let toks = source.lex().map_err(SubmitError::Diagnostics)?;
         if toks.is_empty() {
             return Ok(None);

@@ -3,7 +3,7 @@ use std::{
     fmt,
     io::{self, Write},
     ops::Range,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 use ariadne::{Cache, Color, Label, Report, ReportKind, Source as ReportSource};
@@ -20,9 +20,15 @@ fn offset_span(span: Span, offset: usize) -> Span {
     (span.start + offset..span.end + offset).into()
 }
 
+pub enum SourceOrigin {
+    File(PathBuf),
+    Bundled(&'static str),
+    Repl,
+}
+
 pub struct Source<'src> {
     name: String,
-    path: Option<PathBuf>,
+    origin: SourceOrigin,
     text: &'src str,
     start: usize,
     report_source: OnceCell<ReportSource<&'src str>>,
@@ -85,14 +91,14 @@ impl<'src> SourceMap<'src> {
         }
     }
 
-    pub fn add(&mut self, name: String, path: Option<PathBuf>, text: String) -> &Source<'src> {
+    pub fn add(&mut self, name: String, origin: SourceOrigin, text: String) -> &Source<'src> {
         // Leave the previous source's zero-width EOF span in its own range.
         let start = self.entries.last().map_or(0, |source| source.eof().end + 1);
         // ASTs borrow identifiers directly from input text.
         let text = self.arena.alloc(text).as_str();
         self.entries.push(Source {
             name,
-            path,
+            origin,
             text,
             start,
             report_source: OnceCell::new(),
@@ -106,8 +112,8 @@ impl<'src> SourceMap<'src> {
             - 1
     }
 
-    pub fn path(&self, span: Span) -> Option<&Path> {
-        self.entries[self.source_index(span)].path.as_deref()
+    pub fn origin(&self, span: Span) -> &SourceOrigin {
+        &self.entries[self.source_index(span)].origin
     }
 
     fn location(&self, span: Span) -> (SourceId<'_>, Range<usize>) {
@@ -186,10 +192,10 @@ mod tests {
     fn runtime_diagnostic_uses_the_original_source_and_byte_offsets() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        sources.add("first".into(), None, "0".into());
+        sources.add("first".into(), SourceOrigin::Repl, "0".into());
         let source = sources.add(
             "definition".into(),
-            None,
+            SourceOrigin::Repl,
             "fn() { // 🦀\n    missing\n}".into(),
         );
         let toks = source.lex().unwrap();
@@ -199,7 +205,7 @@ mod tests {
             .unwrap();
         let closure = eval(&fixity::resolve(syntax, &[]), builtin::env()).unwrap();
 
-        let source = sources.add("call".into(), None, "f().".into());
+        let source = sources.add("call".into(), SourceOrigin::Repl, "f().".into());
         let toks = source.lex().unwrap();
         let (expr, _) = parse::expr_and_item_parsers();
         let syntax = expr
@@ -219,9 +225,9 @@ mod tests {
     fn diagnostic_renders_a_distinct_primary_label_and_multiple_related_labels() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        let main = sources.add("main".into(), None, "import \"bad\"".into());
+        let main = sources.add("main".into(), SourceOrigin::Repl, "mod bad".into());
         let import_span = (main.start..main.eof().end).into();
-        let bad = sources.add("bad".into(), None, "let x =".into());
+        let bad = sources.add("bad".into(), SourceOrigin::Repl, "let x =".into());
         let context_span = (bad.start..bad.eof().end).into();
         let mut diagnostic = Diagnostic::new(bad.eof(), "Could not parse module")
             .with_related(context_span, "While parsing this binding")
@@ -249,8 +255,12 @@ mod tests {
     fn lexer_returns_diagnostics_for_the_correct_source() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        sources.add("first".into(), None, "0".into());
-        let source = sources.add("second".into(), None, "  9223372036854775808".into());
+        sources.add("first".into(), SourceOrigin::Repl, "0".into());
+        let source = sources.add(
+            "second".into(),
+            SourceOrigin::Repl,
+            "  9223372036854775808".into(),
+        );
         let errors = source.lex().unwrap_err();
         let mut output = Vec::new();
         sources.write_diagnostics(errors, &mut output).unwrap();
@@ -262,14 +272,14 @@ mod tests {
     fn parser_diagnostic_at_eof_stays_with_its_source() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        sources.add("first".into(), None, "0".into());
-        let source = sources.add("incomplete".into(), None, "let x =".into());
+        sources.add("first".into(), SourceOrigin::Repl, "0".into());
+        let source = sources.add("incomplete".into(), SourceOrigin::Repl, "let x =".into());
         let toks = source.lex().unwrap();
         let (expr, _) = parse::expr_and_item_parsers();
         let errors = expr
             .parse(toks.as_slice().map(source.eof(), Spanned::as_parts))
             .into_errors();
-        sources.add("next".into(), None, "42".into());
+        sources.add("next".into(), SourceOrigin::Repl, "42".into());
 
         let mut output = Vec::new();
         sources

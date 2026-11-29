@@ -422,7 +422,7 @@ pub fn eval<'src>(
             .get(*x)
             .map(|v| v.as_ref().clone())
             .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
-        Expr::Import(path) => Value::Struct((modules.load_module)(path, expr.span)?),
+        Expr::Mod(name) => Value::Struct((modules.load_module)(name, expr.span)?),
         Expr::Tuple(elements) => Value::Tuple(
             elements
                 .iter()

@@ -17,7 +17,7 @@ use crate::{
 use super::{
     imports::Imports,
     io_action::{self, ActionError},
-    source::SourceMap,
+    source::{SourceMap, SourceOrigin},
 };
 
 #[derive(Debug)]
@@ -67,7 +67,11 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
     let arena = typed_arena::Arena::new();
     let mut sources = SourceMap::new(&arena);
     let path = std::fs::canonicalize(filename).unwrap_or_else(|_| filename.to_path_buf());
-    let source = sources.add(filename.to_string_lossy().into_owned(), Some(path), src);
+    let source = sources.add(
+        filename.to_string_lossy().into_owned(),
+        SourceOrigin::File(path),
+        src,
+    );
     let toks = match source.lex() {
         Ok(toks) => toks,
         Err(errors) => {

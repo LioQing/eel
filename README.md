@@ -150,11 +150,11 @@ make(21).double
 // 42
 ```
 
-Captured names and bindings inside nested blocks or `case` arms aren't
-fields. A missing name is a runtime error. A field that holds a struct or
-function returns that value without forcing it, so accesses and calls can
-be chained. The field name must immediately follow the dot, so `f(x). + 1`
-still adds `1` to the result of `f(x).`.
+Captured names and bindings inside nested blocks, `if` branches, or `case`
+arms aren't fields. A missing name is a runtime error. A field that holds a
+struct or function returns that value without forcing it, so accesses and
+calls can be chained. The field name must immediately follow the dot, so
+`f(x). + 1` still adds `1` to the result of `f(x).`.
 
 ### File imports
 
@@ -394,6 +394,14 @@ two values of the same numeric type, or two characters by Unicode code point.
 Use `a && b`, `a || b`, and `not(a).` with booleans. `&&` binds more tightly
 than `||`. Both binary operators evaluate both operands, even if the left
 operand already determines the result.
+
+Use `if` to evaluate only one branch. The condition must evaluate to a
+boolean, and both branches must be enclosed in braces.
+
+```eel
+if 2 < 3 { 42 } else { 0 }
+// 42
+```
 
 ## Recursive function groups
 

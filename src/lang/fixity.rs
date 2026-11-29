@@ -172,6 +172,15 @@ pub fn resolve<'src>(
             let body = resolve_fn_body(&params.value, *body, specs);
             Expr::Fn(FnExpr { params, body })
         }
+        SyntaxExpr::If(If {
+            condition,
+            then_branch,
+            else_branch,
+        }) => Expr::If(If {
+            condition: Box::new(resolve(*condition, specs)),
+            then_branch: Box::new(resolve(*then_branch, specs)),
+            else_branch: Box::new(resolve(*else_branch, specs)),
+        }),
         SyntaxExpr::Case(Case { scrutinee, arms }) => Expr::Case(Case {
             scrutinee: Box::new(resolve(*scrutinee, specs)),
             arms: arms.map(|arms| {
@@ -412,6 +421,36 @@ mod tests {
 
     fn assert_resolve<'src>(syntax: Spanned<SyntaxExpr<'src>>, expected: Spanned<Expr<'src>>) {
         assert_eq!(resolve(syntax, &[]), expected);
+    }
+
+    #[test]
+    fn test_resolve_keeps_if_as_its_own_expression() {
+        use chumsky::prelude::*;
+
+        let src = "if n < 3 { 1 + 2 } else { 0 }";
+        let tokens = crate::lang::lex::lexer().parse(src).unwrap();
+        let (parser, _) = crate::lang::parse::expr_and_item_parsers();
+        let syntax = parser
+            .parse(
+                tokens
+                    .as_slice()
+                    .map((src.len()..src.len()).into(), Spanned::as_parts),
+            )
+            .unwrap();
+        let expr = resolve(syntax, &[]);
+        assert_eq!(expr.span.into_range(), 0..src.len());
+        assert_eq!(expr.value.to_string(), "if (n < 3) { (1 + 2) } else { 0 }");
+        let Expr::If(If {
+            condition,
+            then_branch,
+            else_branch,
+        }) = expr.value
+        else {
+            panic!("Expected if expression");
+        };
+        assert_eq!(&src[condition.span.into_range()], "n < 3");
+        assert_eq!(&src[then_branch.span.into_range()], "1 + 2");
+        assert_eq!(&src[else_branch.span.into_range()], "0");
     }
 
     #[test]

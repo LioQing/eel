@@ -106,6 +106,8 @@ pub fn lexer<'src>()
         .map(|s| match s {
             "true" => Token::Bool(true),
             "false" => Token::Bool(false),
+            "if" => Token::If,
+            "else" => Token::Else,
             "or" => Token::Or,
             "import" => Token::Import,
             "=>" => Token::PattArm,
@@ -276,6 +278,19 @@ mod tests {
         for literal in ["''", "'ab'", "'a", r"'\q'", "'\n'"] {
             assert!(lexer().parse(literal).has_errors(), "{literal:?}");
         }
+    }
+
+    #[test]
+    fn test_if_keywords() {
+        assert_lex!(
+            "if else iffy elsewhere if+ else?",
+            Token::If,
+            Token::Else,
+            Token::Ident("iffy"),
+            Token::Ident("elsewhere"),
+            Token::Ident("if+"),
+            Token::Ident("else?"),
+        );
     }
 
     #[test]

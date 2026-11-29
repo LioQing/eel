@@ -94,6 +94,15 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 set_param_spans(params, span);
                 set_expr_span(Rc::make_mut(body), span);
             }
+            Expr::If(If {
+                condition,
+                then_branch,
+                else_branch,
+            }) => {
+                set_expr_span(condition, span);
+                set_expr_span(then_branch, span);
+                set_expr_span(else_branch, span);
+            }
             Expr::Case(Case { scrutinee, arms }) => {
                 set_expr_span(scrutinee, span);
                 arms.span = span;
@@ -651,7 +660,14 @@ mod tests {
                     span,
                 ),
             }));
-            let sum = Spanned::new(op(var("y"), var("+"), var("head")), span);
+            let sum = Spanned::new(
+                Expr::If(If {
+                    condition: Box::new(var("flag")),
+                    then_branch: Box::new(Spanned::new(op(var("y"), var("+"), var("head")), span)),
+                    else_branch: Box::new(var("head")),
+                }),
+                span,
+            );
             let case = Spanned::new(
                 case(
                     var("x"),

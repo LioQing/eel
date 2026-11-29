@@ -145,6 +145,8 @@ mod lex {
         Import,
         Path(&'src str),
         Let,
+        If,
+        Else,
         Case,
         Opl,
         Opr,
@@ -176,6 +178,8 @@ mod lex {
                 Token::Import => write!(f, "import"),
                 Token::Path(path) => write!(f, "\"{path}\""),
                 Token::Let => write!(f, "let"),
+                Token::If => write!(f, "if"),
+                Token::Else => write!(f, "else"),
                 Token::Case => write!(f, "case"),
                 Token::Opl => write!(f, "opl"),
                 Token::Opr => write!(f, "opr"),
@@ -199,6 +203,7 @@ mod parse {
 
     pub use case::*;
     pub use r#fn::*;
+    pub use r#if::*;
     pub use r#let::*;
     pub use main::*;
     pub use ops::*;
@@ -466,6 +471,36 @@ mod parse {
         }
     }
 
+    /// [`SyntaxExpr::If`]
+    mod r#if {
+        use super::*;
+
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct If<E> {
+            pub condition: Box<Spanned<E>>,
+            pub then_branch: Box<Spanned<E>>,
+            pub else_branch: Box<Spanned<E>>,
+        }
+
+        impl<E: fmt::Display> fmt::Display for If<E> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(
+                    f,
+                    "if {} {{ {} }} else {{ {} }}",
+                    self.condition.value, self.then_branch.value, self.else_branch.value
+                )
+            }
+        }
+
+        impl<E: SpanlessPartialEq> SpanlessPartialEq for If<E> {
+            fn spanless_eq(&self, other: &Self) -> bool {
+                self.condition.spanless_eq(&other.condition)
+                    && self.then_branch.spanless_eq(&other.then_branch)
+                    && self.else_branch.spanless_eq(&other.else_branch)
+            }
+        }
+    }
+
     /// [`SyntaxExpr::Case`]
     mod case {
         use super::*;
@@ -669,6 +704,7 @@ mod parse {
             Call(Call<Self>),
             Eval(Eval<'src, Self>),
             Fn(FnExpr<'src, Box<Spanned<Self>>>),
+            If(If<Self>),
             Case(Case<'src, Self>),
             Ops(Ops<'src>),
             LetBind(LetBind<'src>),
@@ -707,6 +743,7 @@ mod parse {
                             body.value,
                         )
                     }
+                    SyntaxExpr::If(expr) => write!(f, "{expr}"),
                     SyntaxExpr::Case(Case { scrutinee, arms }) => {
                         write!(
                             f,
@@ -755,6 +792,7 @@ mod parse {
                     (SyntaxExpr::Call(l), SyntaxExpr::Call(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Eval(l), SyntaxExpr::Eval(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Fn(l), SyntaxExpr::Fn(r)) => l.spanless_eq(r),
+                    (SyntaxExpr::If(l), SyntaxExpr::If(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Case(l), SyntaxExpr::Case(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Ops(l), SyntaxExpr::Ops(r)) => l.spanless_eq(r),
                     (SyntaxExpr::LetBind(l), SyntaxExpr::LetBind(r)) => l.spanless_eq(r),
@@ -965,6 +1003,7 @@ mod fixity {
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
         Fn(FnExpr<'src, Rc<Spanned<Self>>>),
+        If(If<Self>),
         Case(Case<'src, Self>),
         Let(Let<'src, Self>),
         LetRec(LetRec<'src, Self, Rc<Spanned<Self>>>),
@@ -1021,6 +1060,7 @@ mod fixity {
                         write!(f, " {{{}}}", body.value)
                     }
                 }
+                Expr::If(expr) => write!(f, "{expr}"),
                 Expr::Case(Case { scrutinee, arms }) => {
                     write!(
                         f,
@@ -1077,6 +1117,7 @@ mod fixity {
                 (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
                 (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
                 (Expr::Fn(l), Expr::Fn(r)) => l.spanless_eq(r),
+                (Expr::If(l), Expr::If(r)) => l.spanless_eq(r),
                 (Expr::Case(l), Expr::Case(r)) => l.spanless_eq(r),
                 (Expr::Let(l), Expr::Let(r)) => l.spanless_eq(r),
                 (Expr::LetRec(l), Expr::LetRec(r)) => l.spanless_eq(r),

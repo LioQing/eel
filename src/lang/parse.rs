@@ -98,10 +98,9 @@ pub fn expr_and_item_parsers<
     let mut inline = Recursive::declare();
     let mut op = Recursive::declare();
 
-    let block = expr
+    let braced_expr = expr
         .clone()
         .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
-        .map_with(|expr, e| Spanned::new(SyntaxExpr::Block(Box::new(expr)), e.span()))
         .recover_with(via_parser(nested_delimiters(
             Token::OpenBrace,
             Token::CloseBrace,
@@ -110,7 +109,11 @@ pub fn expr_and_item_parsers<
         )))
         .labelled("block expression");
 
-    let paren = parenthesized(op.clone().or(inline.clone()).or(let_bind.clone()))
+    let block = braced_expr
+        .clone()
+        .map_with(|expr, e| Spanned::new(SyntaxExpr::Block(Box::new(expr)), e.span()));
+
+    let paren = parenthesized(op.clone().or(let_bind.clone()))
         .map_with(|paren, e| match paren {
             Parenthesized::Empty => Spanned::new(
                 SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
@@ -127,9 +130,10 @@ pub fn expr_and_item_parsers<
         )))
         .labelled("parenthesized expression");
 
-    let atom = choice((lit, var, import))
+    let unbraced_atom = choice((lit, var, import))
         .map_with(|expr, e| Spanned::new(expr, e.span()))
-        .or(choice((block, paren)));
+        .or(paren);
+    let atom = unbraced_atom.clone().or(block.clone());
 
     let dot = just(Token::Dot).map_with(|_, e| e.span());
     let dot_suffix = dot
@@ -372,7 +376,7 @@ pub fn expr_and_item_parsers<
                 .map_with(|params, e| Spanned::new(params, e.span())),
         )
         .then(inline.clone())
-        .map(|(params, body)| {
+        .map(|(params, body): (_, Spanned<SyntaxExpr<'src>>)| {
             // Only the function's own braces introduce its field scope.
             let body = match body.value {
                 SyntaxExpr::Block(inner) => *inner,
@@ -424,26 +428,55 @@ pub fn expr_and_item_parsers<
         })
         .labelled("case expression");
 
-    inline.define(choice((postfix, r#fn, case)));
+    let r#if = just(Token::If)
+        .ignore_then(expr.clone())
+        .then(braced_expr.clone())
+        .then(just(Token::Else).ignore_then(braced_expr))
+        .map_with(|((condition, then_branch), else_branch), e| {
+            Spanned::new(
+                SyntaxExpr::If(If {
+                    condition: Box::new(condition),
+                    then_branch: Box::new(then_branch),
+                    else_branch: Box::new(else_branch),
+                }),
+                e.span(),
+            )
+        })
+        .labelled("if expression");
 
+    inline.define(choice((postfix, r#fn, case, r#if)));
+
+    let before_else = nested_delimiters(
+        Token::OpenBrace,
+        Token::CloseBrace,
+        [(Token::OpenParen, Token::CloseParen)],
+        |_| (),
+    )
+    .then_ignore(just(Token::Else));
+
+    let op_atom = unbraced_atom.or(before_else.not().ignore_then(block));
     op.define(
         inline
             .clone()
             .then(
-                atom.then(inline.clone())
+                op_atom
+                    .then(inline.clone())
                     .map(|(op, rhs)| OpStep { op, rhs })
                     .repeated()
-                    .at_least(1)
-                    .collect(),
+                    .collect::<Vec<_>>(),
             )
             .map_with(|(first, rest), e| {
-                Spanned::new(
-                    SyntaxExpr::Ops(Ops {
-                        first: Box::new(first),
-                        rest,
-                    }),
-                    e.span(),
-                )
+                if rest.is_empty() {
+                    first
+                } else {
+                    Spanned::new(
+                        SyntaxExpr::Ops(Ops {
+                            first: Box::new(first),
+                            rest,
+                        }),
+                        e.span(),
+                    )
+                }
             }),
     );
 
@@ -528,7 +561,7 @@ pub fn expr_and_item_parsers<
         })
         .labelled("recursive let expression");
 
-    expr.define(choice((op, inline, r#let, let_bind, let_rec)).labelled("expression"));
+    expr.define(choice((op, r#let, let_bind, let_rec)).labelled("expression"));
 
     let let_item = let_head
         .then(expr.clone())
@@ -710,6 +743,40 @@ mod tests {
                 "AST does not match expected:\nExpected: {expected:?}\nGot: {ast:?}\nTokens: {toks:?}"
             );
         };
+    }
+
+    #[test]
+    fn test_if_expression() {
+        assert_parse!(
+            "if n < 3 { n + 1 } else { let n = 0 n }",
+            spanned(SyntaxExpr::If(If {
+                condition: Box::new(ops(var("n"), vec![("<", int(3))])),
+                then_branch: Box::new(ops(var("n"), vec![("+", int(1))])),
+                else_branch: Box::new(binding(None, "n", int(0), var("n"))),
+            })),
+        );
+    }
+
+    #[test]
+    fn test_if_requires_both_braced_branches() {
+        for src in [
+            "if true { 1 }",
+            "if true { 1 } else",
+            "if true 1 else { 2 }",
+            "if true { 1 } else 2",
+        ] {
+            let tokens = lex::lexer().parse(src).unwrap();
+            let (expr, _) = expr_and_item_parsers();
+            assert!(
+                expr.parse(
+                    tokens
+                        .as_slice()
+                        .map((src.len()..src.len()).into(), Spanned::as_parts),
+                )
+                .has_errors(),
+                "{src}",
+            );
+        }
     }
 
     #[test]

@@ -518,6 +518,22 @@ pub fn eval<'src>(
             }),
             member: 0,
         }),
+        Expr::If(If {
+            condition,
+            then_branch,
+            else_branch,
+        }) => {
+            let v = eval(condition, env.clone(), modules)?;
+            let Value::Prim(Prim::Bool(b)) = v else {
+                return Err(Diagnostic::new(
+                    condition.span,
+                    format!("Expected a boolean condition, but got {v}"),
+                ));
+            };
+
+            let branch = if b { then_branch } else { else_branch };
+            eval(branch, env, modules)?
+        }
         Expr::Case(Case { scrutinee, arms }) => {
             let v = Rc::new(eval(scrutinee, env.clone(), modules)?);
 

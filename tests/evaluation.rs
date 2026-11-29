@@ -3,6 +3,44 @@ mod common;
 use common::{SourceFile, assert_failure, assert_returned};
 
 #[test]
+fn test_if_evaluates_only_the_selected_branch() {
+    assert_returned("if true { 40 + 2 } else { missing }", 42);
+    assert_returned("if false { missing } else { 6 * 7 }", 42);
+    assert_returned(
+        "let x = 2
+         let y = if x + 1 < 4 {
+             let x = 39
+             if x == 39 { x + 1 } else { missing }
+         } else { missing }
+         x + y",
+        42,
+    );
+}
+
+#[test]
+fn test_if_accepts_block_operators_in_its_condition() {
+    assert_returned("if 2 { fn(a, b) { a < b } } 3 { 42 } else { 0 }", 42);
+}
+
+#[test]
+fn test_deeply_nested_if_expressions() {
+    let source = format!(
+        "{}42{}",
+        "if true { ".repeat(20),
+        " } else { 0 }".repeat(20)
+    );
+    assert_returned(&source, 42);
+}
+
+#[test]
+fn test_if_rejects_a_non_boolean_condition() {
+    assert_failure(
+        &SourceFile::new("if 1 + 2 { missing_true } else { missing_false }").run(),
+        "Expected a boolean condition, but got 3",
+    );
+}
+
+#[test]
 fn test_call_creates_a_struct_without_evaluating_its_body() {
     assert_returned("let f = fn() { missing } case f() { f() => 42 }", 42);
 }
@@ -99,6 +137,10 @@ fn test_field_access_excludes_captures_and_nested_bindings() {
         ("let f = fn() { { let n = 42 n } } f().n", "n"),
         ("let f = fn() ({ let n = 42 n }) f().n", "n"),
         ("let f = fn() { let x = { let n = 42 n } x } f().n", "n"),
+        (
+            "let f = fn() { if true { let n = 42 n } else { 0 } } f().n",
+            "n",
+        ),
         ("let f = fn(y) { case y { 1 => 0 z => z } } f(2).z", "z"),
         (
             "let f = fn() { case 1 { z => { let n = z n } } } f().n",

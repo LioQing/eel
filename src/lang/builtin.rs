@@ -135,7 +135,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
     fn set_patt_span(patt: &mut Spanned<Patt<'_>>, span: Span) {
         patt.span = span;
         match &mut patt.value {
-            Patt::Tuple(elements) | Patt::Or(elements) => {
+            Patt::Tuple(elements) | Patt::Or(elements) | Patt::FnSignature(elements) => {
                 for element in elements {
                     set_patt_span(element, span);
                 }
@@ -150,7 +150,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 binder.span = span;
                 set_patt_span(patt, span);
             }
-            Patt::Var(_) | Patt::Wildcard | Patt::Lit(_) => {}
+            Patt::Var(_) | Patt::Wildcard | Patt::Lit(_) | Patt::Rest | Patt::FnNamed(_) => {}
         }
     }
 

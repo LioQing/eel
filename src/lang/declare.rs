@@ -260,6 +260,9 @@ mod parse {
         pub enum Patt<'src> {
             Var(Binder<'src>),
             Wildcard,
+            Rest,
+            FnNamed(&'src str),
+            FnSignature(Vec<Spanned<Self>>),
             Lit(Value<'src>),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
@@ -288,7 +291,11 @@ mod parse {
                     }
                     Self::Tuple(elements) => elements.as_slice(),
                     Self::Struct(patt) => &patt.args.value,
-                    Self::Wildcard | Self::Lit(_) => return,
+                    Self::Wildcard
+                    | Self::Lit(_)
+                    | Self::Rest
+                    | Self::FnNamed(_)
+                    | Self::FnSignature(_) => return,
                 };
                 for child in children {
                     child.value.visit_binders(visit);
@@ -307,6 +314,19 @@ mod parse {
                 match self {
                     Patt::Var(ident) => write!(f, "{ident}"),
                     Patt::Wildcard => write!(f, "_"),
+                    Patt::Rest => write!(f, ".."),
+                    Patt::FnNamed(name) => write!(f, "fn {name}"),
+                    Patt::FnSignature(params) => {
+                        write!(
+                            f,
+                            "fn({})",
+                            params
+                                .iter()
+                                .map(|p| p.value.to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    }
                     Patt::Lit(value) => write!(f, "{value}"),
                     Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                     Patt::Struct(StructPatt { name, args }) => {
@@ -346,6 +366,9 @@ mod parse {
                 match (self, other) {
                     (Patt::Var(l), Patt::Var(r)) => l == r,
                     (Patt::Wildcard, Patt::Wildcard) => true,
+                    (Patt::Rest, Patt::Rest) => true,
+                    (Patt::FnNamed(l), Patt::FnNamed(r)) => l == r,
+                    (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),

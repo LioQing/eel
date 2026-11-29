@@ -133,7 +133,7 @@ pub fn expr_and_item_parsers<
         // Must have no space between dot and field name to avoid ambiguity with operators.
         .filter(|(dot, field): &(Span, Spanned<&str>)| dot.end == field.span.start)
         .map(|(_, field)| Postfix::Eval(Some(field)))
-        .or(dot.to(Postfix::Eval(None)));
+        .or(dot.clone().to(Postfix::Eval(None)));
 
     let postfix = atom
         .clone()
@@ -160,16 +160,56 @@ pub fn expr_and_item_parsers<
         .labelled("postfix expression");
 
     let patt = recursive(|case_patt| {
+        fn check_rest<'src>(
+            fields: &[Spanned<Patt<'src>>],
+        ) -> Result<(), Rich<'src, Token<'src>, Span>> {
+            if let Some(duplicate) = fields
+                .iter()
+                .filter(|p| matches!(p.value, Patt::Rest))
+                .nth(1)
+            {
+                return Err(Rich::custom(
+                    duplicate.span,
+                    "`..` can only appear once per pattern list",
+                ));
+            }
+            Ok(())
+        }
+
+        let rest = dot
+            .clone()
+            .then(dot.clone())
+            .filter(|(a, b)| a.end == b.start)
+            .map_with(|_, e| Spanned::new(Patt::Rest, e.span()));
+        let field = rest.or(case_patt.clone()).boxed();
+        let fields = field
+            .clone()
+            .separated_by(just(Token::Comma))
+            .allow_trailing()
+            .collect::<Vec<_>>()
+            .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
+            .try_map(|p, span| {
+                check_rest(&p)?;
+                Ok(Spanned::new(p, span))
+            })
+            .boxed();
+        let signature = just(Token::Fn).ignore_then(ident.map(Patt::FnNamed).or(
+            fields.clone().try_map(|params, _| {
+                if let Some(p) = params
+                    .value
+                    .iter()
+                    .find(|p| !sorted_binders(&p.value).is_empty())
+                {
+                    return Err(Rich::custom(
+                        p.span,
+                        "Cannot bind to parameter inside a function signature pattern",
+                    ));
+                }
+                Ok(Patt::FnSignature(params.value))
+            }),
+        ));
         let r#struct = ident
-            .then(
-                case_patt
-                    .clone()
-                    .separated_by(just(Token::Comma))
-                    .allow_trailing()
-                    .collect::<Vec<_>>()
-                    .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
-                    .map_with(|patt, e| Spanned::new(patt, e.span())),
-            )
+            .then(fields)
             .map(|(name, args)| Patt::Struct(StructPatt { name, args }))
             .labelled("struct pattern");
         let var = binder
@@ -178,15 +218,23 @@ pub fn expr_and_item_parsers<
             .labelled("variable pattern");
         let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
         let lit = value.map(Patt::Lit).labelled("literal pattern");
-        let paren = parenthesized(case_patt)
-            .map_with(|paren, e| match paren {
-                Parenthesized::Empty => Spanned::new(Patt::Lit(Value::Unit), e.span()),
-                Parenthesized::Group(patt) => patt,
-                Parenthesized::Tuple(elements) => Spanned::new(Patt::Tuple(elements), e.span()),
+        let paren = parenthesized(field)
+            .try_map(|paren, span| {
+                Ok(match paren {
+                    Parenthesized::Empty => Spanned::new(Patt::Lit(Value::Unit), span),
+                    Parenthesized::Group(patt) if matches!(patt.value, Patt::Rest) => {
+                        Spanned::new(Patt::Tuple(vec![patt]), span)
+                    }
+                    Parenthesized::Group(patt) => patt,
+                    Parenthesized::Tuple(elements) => {
+                        check_rest(&elements)?;
+                        Spanned::new(Patt::Tuple(elements), span)
+                    }
+                })
             })
             .labelled("parenthesized pattern");
 
-        let atom = choice((r#struct, var, wildcard, lit))
+        let atom = choice((signature, r#struct, var, wildcard, lit))
             .map_with(|patt, e| Spanned::new(patt, e.span()))
             .or(paren);
 

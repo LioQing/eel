@@ -3,6 +3,41 @@ mod common;
 use common::{SourceFile, assert_failure, assert_returned};
 
 #[test]
+fn test_signature_patterns() {
+    assert_returned(
+        "let M = fn(x) x let alias = M
+         let M = fn(x) missing
+         case alias { fn M => 0 fn(_, _) => 0 m @ fn alias => m(42). }",
+        42,
+    );
+    assert_returned(
+        "let List = fn(x) x let Old = List
+         let f = fn(xs @ List(_)) missing let any = fn(x) missing
+         let List = fn(x) x
+         case (f, any) {
+             (fn(List(_)), _) | (_, fn(Old(_))) => 0
+             (fn(Old(_)), fn(_)) => 42
+         }",
+        42,
+    );
+}
+
+#[test]
+fn test_rest_matches_zero_or_more_fields() {
+    assert_returned(
+        "let S = fn(a, b, c) missing
+         let (S(1, .., x), .., y) = (S(1, 2, 20), 22)
+         case S { fn(_, _, _, _, ..) => 0 fn(.., _) => { x + y } }",
+        42,
+    );
+    assert_returned("case () { (..) => 42 }", 42);
+    for patt in ["..", "(.., ..)", "S(x @ ..)", "fn(.., _, ..)", "(. .,)"] {
+        let source = format!("case 0 {{ _ => 42 {patt} => 0 }}");
+        assert_failure(&SourceFile::new(&source).run(), "Parsing failed");
+    }
+}
+
+#[test]
 fn test_alternatives_try_in_order_and_discard_failed_bindings() {
     assert_returned("case (0, 42) { (x, 0) | (0, x) | (_, x) => x _ => 1 }", 42);
     assert_returned("case (42, 7) { (x, _) | (_, x) => x }", 42);

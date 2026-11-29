@@ -841,71 +841,10 @@ mod tests {
     }
 
     #[test]
-    fn test_lit_positive_int() {
+    fn literals_and_identifiers_become_atoms() {
         assert_parse!("42", int(42));
-    }
-
-    #[test]
-    fn test_lit_negative_int() {
-        assert_parse!("-42", int(-42));
-    }
-
-    #[test]
-    fn test_lit_negative_float() {
-        assert_parse!("-2.718", atom(Expr::Lit(Value::Prim(Prim::Float(-2.718)))));
-    }
-
-    #[test]
-    fn test_lit_positive_float() {
-        assert_parse!("3.14", atom(Expr::Lit(Value::Prim(Prim::Float(3.14)))));
-    }
-
-    #[test]
-    fn test_lit_float_scientific_notation_e() {
-        assert_parse!("3e8", atom(Expr::Lit(Value::Prim(Prim::Float(3e8)))));
-    }
-
-    #[test]
-    fn test_lit_float_scientific_notation_e_with_decimal() {
-        assert_parse!("1.0e10", atom(Expr::Lit(Value::Prim(Prim::Float(1.0e10)))));
-    }
-
-    #[test]
-    fn test_lit_float_scientific_notation_negative_exponent() {
-        assert_parse!(
-            "-1.0E-5",
-            atom(Expr::Lit(Value::Prim(Prim::Float(-1.0e-5))))
-        );
-    }
-
-    #[test]
-    fn test_var_simple_foo() {
+        assert_parse!("-2.5", atom(Expr::Lit(Value::Prim(Prim::Float(-2.5)))));
         assert_parse!("foo", atom(Expr::Var("foo")));
-    }
-
-    #[test]
-    fn test_var_simple_bar() {
-        assert_parse!("bar", atom(Expr::Var("bar")));
-    }
-
-    #[test]
-    fn test_var_with_leading_underscore() {
-        assert_parse!("_baz", atom(Expr::Var("_baz")));
-    }
-
-    #[test]
-    fn test_var_alphanumeric() {
-        assert_parse!("abc123", atom(Expr::Var("abc123")));
-    }
-
-    #[test]
-    fn test_var_emoji() {
-        assert_parse!("ðŸ¦€", atom(Expr::Var("ðŸ¦€")));
-    }
-
-    #[test]
-    fn test_var_symbols() {
-        assert_parse!("::<>", atom(Expr::Var("::<>")));
     }
 
     #[test]

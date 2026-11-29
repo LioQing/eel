@@ -89,9 +89,3 @@ pub fn assert_source_diagnostic(output: &Output, path: &Path) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(&*path.to_string_lossy()), "{stderr}");
 }
-
-#[track_caller]
-pub fn assert_returned(source: &str, expected: i64) {
-    let output = SourceFile::new(format!("io.print({{\n{source}\n}}).")).run();
-    assert_success(&output, &format!("{expected}\n"), "");
-}

@@ -5,3 +5,6 @@ pub mod fixity;
 pub mod interp;
 pub mod lex;
 pub mod parse;
+
+#[cfg(test)]
+mod tests;

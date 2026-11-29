@@ -1,6 +1,4 @@
-mod common;
-
-use common::{SourceFile, assert_failure, assert_returned};
+use super::*;
 
 #[test]
 fn test_if_evaluates_only_the_selected_branch() {
@@ -34,8 +32,8 @@ fn test_deeply_nested_if_expressions() {
 
 #[test]
 fn test_if_rejects_a_non_boolean_condition() {
-    assert_failure(
-        &SourceFile::new("if 1 + 2 { missing_true } else { missing_false }").run(),
+    assert_error(
+        "if 1 + 2 { missing_true } else { missing_false }",
         "Expected a boolean condition, but got 3",
     );
 }
@@ -86,10 +84,10 @@ fn test_field_access_reads_parameters_and_body_bindings() {
     );
     assert_returned(
         "let f = fn() {
-              let (return,) = (io.return,)
+              let (identity,) = (fn(x) x,)
              unit
          }
-          f().return(42)..plan.value",
+          f().identity(42).",
         42,
     );
 }
@@ -147,10 +145,7 @@ fn test_field_access_excludes_captures_and_nested_bindings() {
             "n",
         ),
     ] {
-        assert_failure(
-            &SourceFile::new(source).run(),
-            &format!("Struct has no field `{field}`"),
-        );
+        assert_error(source, &format!("Struct has no field `{field}`"));
     }
     assert_returned("let f = fn() { { let n = 42 n } } f().", 42);
     assert_returned(
@@ -174,8 +169,8 @@ fn test_field_access_stops_before_a_let_bind() {
     let source = "let Identity = fn(value) { let bind = fn(next) next(value). unit }
                   let f = fn() { let x <- Identity(42) let after = x after }";
     for field in ["x", "after"] {
-        assert_failure(
-            &SourceFile::new(format!("{source} f().{field}")).run(),
+        assert_error(
+            &format!("{source} f().{field}"),
             &format!("Struct has no field `{field}`"),
         );
     }
@@ -186,12 +181,12 @@ fn test_field_access_stops_before_a_let_bind() {
 fn test_field_access_reports_initializer_errors_but_skips_the_result() {
     let source = "let f = fn(x) { let a = (x + 1) missing_result }";
     assert_returned(&format!("{source} f(41).a"), 42);
-    assert_failure(
-        &SourceFile::new(format!("{source} f(41).")).run(),
+    assert_error(
+        &format!("{source} f(41)."),
         "Variable `missing_result` not found",
     );
-    assert_failure(
-        &SourceFile::new("let f = fn(x) { let a = missing_initializer x } f(42).x").run(),
+    assert_error(
+        "let f = fn(x) { let a = missing_initializer x } f(42).x",
         "Variable `missing_initializer` not found",
     );
 }
@@ -203,7 +198,7 @@ fn test_structs_cannot_be_called() {
         "let f = fn(x) { x } let value = f(42) value()",
         "let f = fn() { missing_body } let value = f() value(missing_arg)",
     ] {
-        assert_failure(&SourceFile::new(source).run(), "Use `.` to evaluate it");
+        assert_error(source, "Use `.` to evaluate it");
     }
 }
 
@@ -215,6 +210,49 @@ fn test_dot_requires_a_struct() {
         "let f = fn() 42 f.x",
         "(42).x",
     ] {
-        assert_failure(&SourceFile::new(source).run(), "Expected a struct");
+        assert_error(source, "Expected a struct");
     }
+}
+
+#[test]
+fn test_repeated_parameter_names_preserve_positional_args() {
+    assert_returned(
+        "let pair = fn(x, x) { x }
+         let value = pair(20, 22)
+         case value { pair(first, 22) => { first + value. } }",
+        42,
+    );
+}
+
+#[test]
+fn test_function_alias_does_not_shadow_captured_binding() {
+    assert_returned(
+        "let helper = 42
+         let f = fn() { helper }
+         let helper = f
+         helper().",
+        42,
+    );
+}
+
+#[test]
+fn test_naming_returned_closure_does_not_introduce_recursive_binding() {
+    assert_returned(
+        "let f = 42
+         let make = fn() { fn() { f } }
+         let f = make().
+         f().",
+        42,
+    );
+}
+
+#[test]
+fn test_recursive_calls_keep_definition_struct_name_through_alias() {
+    assert_returned(
+        "let f = fn(n) { f(42) }
+         let alias = f
+         let value = alias(0)
+         case value { alias(0) => { case value. { f(n) => n } } }",
+        42,
+    );
 }

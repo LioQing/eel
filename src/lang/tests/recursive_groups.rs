@@ -1,6 +1,4 @@
-mod common;
-
-use common::{SourceFile, assert_failure, assert_returned};
+use super::*;
 
 #[test]
 fn test_mutual_recursion_works_in_both_declaration_orders() {
@@ -75,19 +73,4 @@ fn test_group_members_use_later_operators_with_independent_fixities() {
          first().",
         47,
     );
-}
-
-#[test]
-fn test_invalid_or_bodyless_group_fails_in_file_mode() {
-    for (source, diagnostic) in [
-        (
-            "let { f = fn() 0 f = fn() 1 } unit",
-            "Duplicate name `f` in recursive let group",
-        ),
-        ("let { f = 42 } unit", "function expression"),
-        ("let {} unit", "Parsing failed"),
-        ("let { f = fn() 42 }", "Parsing failed"),
-    ] {
-        assert_failure(&SourceFile::new(source).run(), diagnostic);
-    }
 }

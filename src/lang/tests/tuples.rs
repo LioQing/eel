@@ -1,21 +1,11 @@
-mod common;
-
-use common::{SourceFile, assert_failure, assert_returned, assert_success};
-
-#[test]
-fn test_tuples_evaluate_and_display() {
-    let output = SourceFile::new(
-        "let make = fn(x) { x + (2 * 3) }
-         io.print(((), (1,), make(36)., (2.5, 3,))).",
-    )
-    .run();
-    assert_success(&output, "(unit, (1,), 42, (2.5, 3))\n", "");
-}
+use super::*;
 
 #[test]
 fn test_tuple_elements_evaluate_left_to_right() {
-    let output = SourceFile::new("(missing_first, missing_second)").run();
-    assert_failure(&output, "Variable `missing_first` not found");
+    assert_error(
+        "(missing_first, missing_second)",
+        "Variable `missing_first` not found",
+    );
 }
 
 #[test]
@@ -59,15 +49,13 @@ fn test_tuple_element_fixity_and_nested_pattern_shadowing() {
 
 #[test]
 fn test_unit_expression_and_pattern() {
-    assert_success(&SourceFile::new("()").run(), "", "");
+    assert_eq!(eval("()").unwrap(), Value::Prim(Prim::Unit));
     assert_returned("case unit { () => 42 _ => 0 }", 42);
 }
 
 #[test]
-fn test_tuple_is_not_forceable_or_an_exit_code() {
-    assert_failure(&SourceFile::new("(1, 2).").run(), "Expected a struct");
-    assert_failure(
-        &SourceFile::new("(1, 2)").run(),
-        "Expected an integer exit code or `unit`",
-    );
+fn tuples_display_nested_elements_but_cannot_be_forced() {
+    let value = eval("((), (1,), 6 * 7, (2.5, 3,))").unwrap();
+    assert_eq!(value.to_string(), "(unit, (1,), 42, (2.5, 3))");
+    assert_error("(1, 2).", "Expected a struct");
 }

@@ -27,13 +27,14 @@ fn op_fixity(op: &Spanned<Expr<'_>>, specs: &[OpSpec<'_>]) -> Fixity {
 fn reduce_op<'src>(operands: &mut Vec<Spanned<Expr<'src>>>, op: Spanned<Expr<'src>>) {
     let rhs = operands.pop().unwrap();
     let lhs = operands.pop().unwrap();
-    let span = lhs.span.start..rhs.span.end;
+    let span = Span::from(lhs.span.start..rhs.span.end);
+    let call = Expr::Call(Call {
+        origin: CallOrigin::Infix,
+        callee: Box::new(op),
+        args: Spanned::new(vec![lhs, rhs], span),
+    });
     operands.push(Spanned::new(
-        Expr::Op(Op {
-            lhs: Box::new(lhs),
-            op: Box::new(op),
-            rhs: Box::new(rhs),
-        }),
+        Expr::Eval(Eval::new(Spanned::new(call, span), None)),
         span,
     ));
 }
@@ -139,6 +140,7 @@ pub fn resolve<'src>(
                 Some(Spanned::new("bind", arrow)),
             ));
             let call = Expr::Call(Call {
+                origin: CallOrigin::Ordinary,
                 callee: Box::new(Spanned::new(callee, arrow)),
                 args: Spanned::new(
                     vec![Spanned::new(Expr::Fn(FnExpr { params, body }), fn_span)],
@@ -147,7 +149,12 @@ pub fn resolve<'src>(
             });
             Expr::Eval(Eval::new(Spanned::new(call, span), None))
         }
-        SyntaxExpr::Call(Call { callee, args }) => Expr::Call(Call {
+        SyntaxExpr::Call(Call {
+            callee,
+            args,
+            origin,
+        }) => Expr::Call(Call {
+            origin,
             callee: Box::new(resolve(*callee, specs)),
             args: args.map(|args| args.into_iter().map(|arg| resolve(arg, specs)).collect()),
         }),
@@ -233,11 +240,12 @@ mod tests {
         name: &'src str,
         right: Spanned<Expr<'src>>,
     ) -> Spanned<Expr<'src>> {
-        spanned(Expr::Op(Op {
-            lhs: Box::new(left),
-            op: Box::new(var(name)),
-            rhs: Box::new(right),
-        }))
+        let call = spanned(Expr::Call(Call {
+            origin: CallOrigin::Infix,
+            callee: Box::new(var(name)),
+            args: spanned(vec![left, right]),
+        }));
+        spanned(Expr::Eval(Eval::new(call, None)))
     }
 
     fn declared(assoc: OpAssoc, precedence: i64) -> Option<Fixity> {
@@ -276,6 +284,7 @@ mod tests {
         args: Vec<Spanned<Expr<'src>>>,
     ) -> Spanned<Expr<'src>> {
         spanned(Expr::Call(Call {
+            origin: CallOrigin::Ordinary,
             callee: Box::new(func),
             args: spanned(args),
         }))
@@ -350,6 +359,7 @@ mod tests {
         args: Vec<Spanned<SyntaxExpr<'src>>>,
     ) -> Spanned<SyntaxExpr<'src>> {
         spanned(SyntaxExpr::Call(Call {
+            origin: CallOrigin::Ordinary,
             callee: Box::new(func),
             args: spanned(args),
         }))
@@ -396,7 +406,7 @@ mod tests {
             panic!("Expected case expression");
         };
         assert_eq!(scrutinee.span.into_range(), 5..9);
-        let Expr::Call(Call { callee, args }) = scrutinee.value else {
+        let Expr::Call(Call { callee, args, .. }) = scrutinee.value else {
             panic!("Expected call expression");
         };
         assert_eq!(callee.span.into_range(), 5..6);

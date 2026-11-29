@@ -77,7 +77,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_expr_span(element, span);
                 }
             }
-            Expr::Call(Call { callee, args }) => {
+            Expr::Call(Call { callee, args, .. }) => {
                 set_expr_span(callee, span);
                 args.span = span;
                 for arg in &mut args.value {
@@ -101,11 +101,6 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_patt_span(patt, span);
                     set_expr_span(body, span);
                 }
-            }
-            Expr::Op(Op { lhs, op, rhs }) => {
-                set_expr_span(lhs, span);
-                set_expr_span(op, span);
-                set_expr_span(rhs, span);
             }
             Expr::Let(Let { patt, init, body }) => {
                 set_patt_span(patt, span);
@@ -285,6 +280,7 @@ mod tests {
         args: Vec<Spanned<Expr<'src>>>,
     ) -> Spanned<Expr<'src>> {
         spanned(Expr::Call(Call {
+            origin: CallOrigin::Ordinary,
             callee: Box::new(func),
             args: spanned(args),
         }))
@@ -303,11 +299,13 @@ mod tests {
         op: Spanned<Expr<'src>>,
         rhs: Spanned<Expr<'src>>,
     ) -> Expr<'src> {
-        Expr::Op(Op {
-            lhs: Box::new(lhs),
-            op: Box::new(op),
-            rhs: Box::new(rhs),
-        })
+        let span = Span::from(lhs.span.start..rhs.span.end);
+        let call = Expr::Call(Call {
+            origin: CallOrigin::Infix,
+            callee: Box::new(op),
+            args: Spanned::new(vec![lhs, rhs], span),
+        });
+        Expr::Eval(Eval::new(Spanned::new(call, span), None))
     }
 
     fn binding<'src>(
@@ -555,6 +553,7 @@ mod tests {
             let function = Spanned::new(function(Spanned::new(vec!["x", "y"], span), case), span);
             let apply = Spanned::new(
                 Expr::Call(Call {
+                    origin: CallOrigin::Ordinary,
                     callee: Box::new(var("combine")),
                     args: Spanned::new(vec![var("a"), var("b")], span),
                 }),
@@ -588,6 +587,7 @@ mod tests {
                 Spanned::new(vec!["x"], 2..5),
                 Spanned::new(
                     Expr::Call(Call {
+                        origin: CallOrigin::Ordinary,
                         callee: Box::new(var("missing", 8..15)),
                         args: Spanned::new(vec![var("x", 16..17)], 15..18),
                     }),
@@ -614,6 +614,7 @@ mod tests {
             Spanned::new(vec!["x"], 2..5),
             Spanned::new(
                 Expr::Call(Call {
+                    origin: CallOrigin::Ordinary,
                     callee: Box::new(var("missing_internal", 8..24)),
                     args: Spanned::new(vec![var("x", 25..26)], 24..27),
                 }),

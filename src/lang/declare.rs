@@ -388,13 +388,22 @@ mod parse {
 
         #[derive(Debug, Clone, PartialEq)]
         pub struct Call<E> {
+            pub origin: CallOrigin,
             pub callee: Box<Spanned<E>>,
             pub args: Spanned<Vec<Spanned<E>>>,
         }
 
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum CallOrigin {
+            Ordinary,
+            Infix,
+        }
+
         impl<E: SpanlessPartialEq> SpanlessPartialEq for Call<E> {
             fn spanless_eq(&self, other: &Self) -> bool {
-                self.callee.spanless_eq(&other.callee) && self.args.spanless_eq(&other.args)
+                self.origin == other.origin
+                    && self.callee.spanless_eq(&other.callee)
+                    && self.args.spanless_eq(&other.args)
             }
         }
 
@@ -660,7 +669,7 @@ mod parse {
                     SyntaxExpr::Block(expr) => write!(f, "{{ {} }}", expr.value),
                     SyntaxExpr::Group(expr) => write!(f, "({})", expr.value),
                     SyntaxExpr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
-                    SyntaxExpr::Call(Call { callee, args }) => write!(
+                    SyntaxExpr::Call(Call { callee, args, .. }) => write!(
                         f,
                         "{}({})",
                         callee.value,
@@ -793,21 +802,6 @@ mod fixity {
     }
 
     #[derive(Debug, Clone, PartialEq)]
-    pub struct Op<'src> {
-        pub lhs: Box<Spanned<Expr<'src>>>,
-        pub op: Box<Spanned<Expr<'src>>>,
-        pub rhs: Box<Spanned<Expr<'src>>>,
-    }
-
-    impl SpanlessPartialEq for Op<'_> {
-        fn spanless_eq(&self, other: &Self) -> bool {
-            self.lhs.spanless_eq(&other.lhs)
-                && self.op.spanless_eq(&other.op)
-                && self.rhs.spanless_eq(&other.rhs)
-        }
-    }
-
-    #[derive(Debug, Clone, PartialEq)]
     pub enum Value<'src> {
         Unit,
         Float(f64),
@@ -895,7 +889,6 @@ mod fixity {
         Eval(Eval<'src, Self>),
         Fn(FnExpr<'src, Rc<Spanned<Self>>>),
         Case(Case<'src, Self>),
-        Op(Op<'src>),
         Let(Let<'src, Self>),
         LetRec(LetRec<'src, Self, Rc<Spanned<Self>>>),
         Scope(Box<Spanned<Self>>),
@@ -910,7 +903,7 @@ mod fixity {
                 Expr::Var(ident) => write!(f, "{ident}"),
                 Expr::Import(path) => write!(f, "import \"{path}\""),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
-                Expr::Call(Call { callee, args }) => write!(
+                Expr::Call(Call { callee, args, .. }) => write!(
                     f,
                     "{}({})",
                     callee.value,
@@ -920,7 +913,20 @@ mod fixity {
                         .collect::<Vec<_>>()
                         .join(", "),
                 ),
-                Expr::Eval(expr) => write!(f, "{expr}"),
+                Expr::Eval(expr) => {
+                    if expr.field.is_none()
+                        && let Expr::Call(Call {
+                            origin: CallOrigin::Infix,
+                            callee,
+                            args,
+                        }) = &expr.operand.value
+                        && let [lhs, rhs] = args.value.as_slice()
+                    {
+                        write!(f, "({} {} {})", lhs.value, callee.value, rhs.value)
+                    } else {
+                        write!(f, "{expr}")
+                    }
+                }
                 Expr::Fn(FnExpr { params, body }) => {
                     write!(
                         f,
@@ -952,9 +958,6 @@ mod fixity {
                             .collect::<Vec<_>>()
                             .join(", "),
                     )
-                }
-                Expr::Op(Op { lhs, op, rhs }) => {
-                    write!(f, "({} {} {})", lhs.value, op.value, rhs.value)
                 }
                 Expr::Let(Let { patt, init, body }) => {
                     write!(f, "let {} = {} {}", patt.value, init.value, body.value)
@@ -998,7 +1001,6 @@ mod fixity {
                 (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
                 (Expr::Fn(l), Expr::Fn(r)) => l.spanless_eq(r),
                 (Expr::Case(l), Expr::Case(r)) => l.spanless_eq(r),
-                (Expr::Op(l), Expr::Op(r)) => l.spanless_eq(r),
                 (Expr::Let(l), Expr::Let(r)) => l.spanless_eq(r),
                 (Expr::LetRec(l), Expr::LetRec(r)) => l.spanless_eq(r),
                 (Expr::Scope(l), Expr::Scope(r)) => l.spanless_eq(r),

@@ -149,6 +149,7 @@ pub fn expr_and_item_parsers<
             |operand, suffix, e| {
                 let expr = match suffix {
                     Postfix::Call(args) => SyntaxExpr::Call(Call {
+                        origin: CallOrigin::Ordinary,
                         callee: Box::new(operand),
                         args,
                     }),
@@ -559,6 +560,7 @@ mod tests {
         args: Vec<Spanned<SyntaxExpr<'src>>>,
     ) -> Spanned<SyntaxExpr<'src>> {
         spanned(SyntaxExpr::Call(Call {
+            origin: CallOrigin::Ordinary,
             callee: Box::new(callee),
             args: spanned(args),
         }))

@@ -427,15 +427,35 @@ pub fn eval<'src>(
                 .map(|element| eval(element, env.clone(), modules).map(Rc::new))
                 .collect::<Result<_, _>>()?,
         ),
-        Expr::Call(Call { callee, args }) => match eval(callee, env.clone(), modules)? {
-            Value::Closure(closure) => Value::Struct(prepare_closure_call(
-                &closure,
-                args.value.iter().map(|arg| {
-                    eval(arg, env.clone(), modules).map(|value| (Rc::new(value), Some(arg.span)))
-                }),
-                expr.span,
-                callee.span,
-            )?),
+        Expr::Call(Call {
+            callee,
+            args,
+            origin,
+        }) => match eval(callee, env.clone(), modules)? {
+            Value::Closure(closure) => {
+                if *origin == CallOrigin::Infix {
+                    validate_operator_arity(
+                        closure.name,
+                        closure.definition().params.len(),
+                        callee.span,
+                    )?;
+                }
+                Value::Struct(prepare_closure_call(
+                    &closure,
+                    args.value.iter().map(|arg| {
+                        eval(arg, env.clone(), modules)
+                            .map(|value| (Rc::new(value), Some(arg.span)))
+                    }),
+                    expr.span,
+                    callee.span,
+                )?)
+            }
+            v if *origin == CallOrigin::Infix => {
+                return Err(Diagnostic::new(
+                    callee.span,
+                    format!("Expected an operator, but got {v}"),
+                ));
+            }
             v @ Value::Struct(_) => {
                 return Err(Diagnostic::new(
                     expr.span,
@@ -517,31 +537,6 @@ pub fn eval<'src>(
 
             eval(body, new_env, modules)?
         }
-        Expr::Op(Op { lhs, op, rhs }) => match eval(op, env.clone(), modules)? {
-            Value::Closure(closure) => {
-                let name = closure.name;
-
-                validate_operator_arity(name, closure.definition().params.len(), op.span)?;
-
-                let applied = prepare_closure_call(
-                    &closure,
-                    [lhs, rhs].into_iter().map(|arg| {
-                        eval(arg, env.clone(), modules)
-                            .map(|value| (Rc::new(value), Some(arg.span)))
-                    }),
-                    expr.span,
-                    op.span,
-                )?;
-
-                eval(&applied.body, applied.applied_env, modules)?
-            }
-            v => {
-                return Err(Diagnostic::new(
-                    op.span,
-                    format!("Expected an operator, but got {v}"),
-                ));
-            }
-        },
         Expr::Let(Let { patt, init, body }) => {
             let mut new_env = env;
             bind(patt, init, &mut new_env, modules)?;
@@ -627,6 +622,7 @@ mod tests {
         args: Vec<Spanned<Expr<'src>>>,
     ) -> Spanned<Expr<'src>> {
         spanned(Expr::Call(Call {
+            origin: CallOrigin::Ordinary,
             callee: Box::new(func),
             args: spanned(args),
         }))
@@ -653,11 +649,12 @@ mod tests {
         name: &'src str,
         right: Spanned<Expr<'src>>,
     ) -> Spanned<Expr<'src>> {
-        spanned(Expr::Op(Op {
-            lhs: Box::new(left),
-            op: Box::new(var(name)),
-            rhs: Box::new(right),
-        }))
+        let call = spanned(Expr::Call(Call {
+            origin: CallOrigin::Infix,
+            callee: Box::new(var(name)),
+            args: spanned(vec![left, right]),
+        }));
+        spanned(Expr::Eval(Eval::new(call, None)))
     }
 
     fn case<'src>(

@@ -5,6 +5,7 @@ use super::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, lex, pa
 mod evaluation;
 mod operators;
 mod patterns;
+mod primitive_members;
 mod recursive_groups;
 mod tuples;
 

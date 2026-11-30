@@ -591,6 +591,9 @@ pub fn eval<'src>(
             }
         },
         Expr::Eval(Eval { operand, field }) => match eval(operand, env, modules)? {
+            Value::Prim(receiver) if let Some(field) = field => {
+                builtin::eval_primitive_field(receiver, *field)?
+            }
             Value::Struct(applied) if let Some(field) = field => {
                 eval_field(applied, *field, modules)?
             }

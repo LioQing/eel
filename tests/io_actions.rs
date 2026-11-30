@@ -7,7 +7,7 @@ use common::{
 #[test]
 fn test_let_bind_requires_a_bind_field() {
     for (source, message) in [
-        ("let x <- 1 x", "Expected a struct"),
+        ("let x <- 1 x", "Primitive type `int` has no field `bind`"),
         (
             "let bind = fn(value, next) next(value).
              let Box = fn(value) unit

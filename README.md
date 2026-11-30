@@ -28,6 +28,11 @@ unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
 value, it reports an error and exits with code `1`. Use `io.print(value).`
 to print a value and exit with code `0`.
 
+Call `error().` to stop evaluation with a runtime error. When running a file,
+this reports where the error occurred and exits with code `1`. In the REPL,
+it stops only the current evaluation. The trailing dot is required: `error()`
+alone creates a struct without raising an error.
+
 The REPL prints each expression result and saves it as `it`. A standalone
 `let` or `let { ... }` adds immutable bindings without changing `it`. To
 enter an expression or declaration across multiple lines, put `:{` and `:}`
@@ -70,6 +75,27 @@ case 42u {
 }
 // 42u
 ```
+
+### Primitive conversions
+
+Numbers and characters have four built-in conversion methods:
+
+```eel
+1.to_float().  // 1 as a float
+2u.to_int().   // 2
+3.to_uint().   // 3u
+65.to_char().  // 'A'
+```
+
+Like other functions, these methods need a trailing dot to evaluate the result.
+To chain conversions, group the evaluated result: `(65.to_char().).to_uint().`.
+Floats are truncated toward zero when converting to integers or characters.
+Converting integers to floats can round large values. Characters convert
+through their Unicode code points. Non-finite floats cannot convert to
+integers or characters, and out-of-range values and invalid Unicode code
+points raise runtime errors. Conversion errors show the evaluated input
+value, its type, the target type, and the reason for failure. `bool` and
+`unit` cannot be converted.
 
 ## Structs and pattern matching
 

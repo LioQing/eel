@@ -92,6 +92,14 @@ fn test_runtime_error_fails_with_source_diagnostic() {
 }
 
 #[test]
+fn test_explicit_error_aborts_the_rest_of_the_program() {
+    let file = SourceFile::new("let _ = error().\nio.print(42).");
+    let output = file.run();
+    assert_failure(&output, "Explicit error");
+    assert_source_diagnostic(&output, &file.0);
+}
+
+#[test]
 fn test_file_result_sets_exit_code_without_printing() {
     for (source, code) in [
         ("0", 0),

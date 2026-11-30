@@ -2,37 +2,51 @@ use std::{cmp::Ordering, mem::discriminant, rc::Rc};
 
 use super::{declare::*, diagnostic::Diagnostic};
 
+fn closure<'src>(
+    name: &'src str,
+    env: Env<'src>,
+    params: Vec<Spanned<Patt<'src>>>,
+    body: Expr<'src>,
+) -> Value<'src> {
+    Value::Closure(Closure {
+        name: Some(name),
+        group: Rc::new(ClosureGroup {
+            env,
+            members: Box::new([ClosureDef {
+                id: DefinitionId::Builtin(name),
+                rec_name: None,
+                params,
+                body: Rc::new(Spanned::new(body, 0..0)),
+            }]),
+        }),
+        member: 0,
+    })
+}
+
 macro_rules! builtin {
     ($name:literal $expr:ident $env:ident [$($param:ident),* $(,)?] => $body:expr) => {
         (
             $name,
-            Value::Closure(Closure {
-                name: Some($name),
-                group: Rc::new(ClosureGroup {
-                    env: Default::default(),
-                    members: Box::new([ClosureDef {
-                        id: DefinitionId::Builtin($name),
-                        rec_name: None,
-                        params: vec![$(stringify!($param).into()),*],
-                        body: Rc::new(Spanned::new(Expr::Builtin(|expr, env| {
-                            #[allow(unused_variables)]
-                            let $expr = expr;
-                            #[allow(unused_variables)]
-                            let $env = env;
-                            $(
-                                #[allow(unused_variables)]
-                                let $param = env.get(stringify!($param))
-                                    .map(Rc::as_ref)
-                                    .ok_or_else(|| Diagnostic::new(
-                                        expr.span, format!("Variable `{}` not found", stringify!($param)),
-                                    ))?;
-                            )*
-                            $body
-                        }), 0..0)),
-                    }]),
+            closure(
+                $name,
+                Env::new(),
+                vec![$(stringify!($param).into()),*],
+                Expr::Builtin(|expr, env| {
+                    #[allow(unused_variables)]
+                    let $expr = expr;
+                    #[allow(unused_variables)]
+                    let $env = env;
+                    $(
+                        #[allow(unused_variables)]
+                        let $param = env.get(stringify!($param))
+                            .map(Rc::as_ref)
+                            .ok_or_else(|| Diagnostic::new(
+                                expr.span, format!("Variable `{}` not found", stringify!($param)),
+                            ))?;
+                    )*
+                    $body
                 }),
-                member: 0,
-            }),
+            ),
         )
     };
     ($name:literal $expr:ident $env:ident [$($param:ident),* $(,)?] in $body:literal) => {{
@@ -51,19 +65,7 @@ macro_rules! builtin {
 
         (
             $name,
-            Value::Closure(Closure {
-                name: Some($name),
-                group: Rc::new(ClosureGroup {
-                    env: Default::default(),
-                    members: Box::new([ClosureDef {
-                        id: DefinitionId::Builtin($name),
-                        rec_name: None,
-                        params: vec![$(stringify!($param).into()),*],
-                        body: Rc::new(Spanned::new(ast.value, 0..0)),
-                    }]),
-                }),
-                member: 0,
-            }),
+            closure($name, Env::new(), vec![$(stringify!($param).into()),*], ast.value),
         )
     }}
 }
@@ -209,6 +211,119 @@ fn primitive_ordered_cmp(
 
     // NaN is unordered, so all four ordering comparisons return false.
     Some(order.is_some_and(test))
+}
+
+fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static str> {
+    use Prim::{Char, Float, Int, Uint};
+    use PrimType as Type;
+
+    const INT_LIMIT: f64 = 9_223_372_036_854_775_808.0; // 2^63
+    const UINT_LIMIT: f64 = 18_446_744_073_709_551_616.0; // 2^64
+
+    fn truncate(value: f64, range: std::ops::Range<f64>) -> Result<f64, &'static str> {
+        if !value.is_finite() {
+            return Err("value is not finite");
+        }
+        let value = value.trunc();
+
+        range
+            .contains(&value)
+            .then_some(value)
+            .ok_or("value is out of range")
+    }
+
+    fn code_point(value: impl TryInto<u32>) -> Result<Prim, &'static str> {
+        value
+            .try_into()
+            .ok()
+            .and_then(char::from_u32)
+            .map(Char)
+            .ok_or("value is not a Unicode scalar value")
+    }
+
+    Ok(match (value, target) {
+        (Int(value), Type::Float) => Float(*value as f64),
+        (Uint(value), Type::Float) => Float(*value as f64),
+        (Char(value), Type::Float) => Float(f64::from(u32::from(*value))),
+        (Float(value), Type::Int) => Int(truncate(*value, -INT_LIMIT..INT_LIMIT)? as i64),
+        (Uint(value), Type::Int) => {
+            Int(i64::try_from(*value).map_err(|_| "value is out of range")?)
+        }
+        (Char(value), Type::Int) => Int(i64::from(u32::from(*value))),
+        (Float(value), Type::Uint) => Uint(truncate(*value, 0.0..UINT_LIMIT)? as u64),
+        (Int(value), Type::Uint) => {
+            Uint(u64::try_from(*value).map_err(|_| "value is out of range")?)
+        }
+        (Char(value), Type::Uint) => Uint(u64::from(u32::from(*value))),
+        (Float(value), Type::Char) => {
+            let limit = f64::from(u32::from(char::MAX) + 1);
+            code_point(truncate(*value, 0.0..limit)? as u32)?
+        }
+        (Int(value), Type::Char) => code_point(*value)?,
+        (Uint(value), Type::Char) => code_point(*value)?,
+        _ if value.prim_type() == target => value.clone(),
+        _ => return Err("conversion is not supported"),
+    })
+}
+
+pub fn eval_primitive_field<'src>(
+    callee: Prim,
+    field: Spanned<&str>,
+) -> Result<Value<'src>, Diagnostic> {
+    const CALEE: &str = "self";
+
+    fn convert<'src>(
+        span: Span,
+        env: &Env<'src>,
+        target: PrimType,
+    ) -> Result<Value<'src>, Diagnostic> {
+        let Some(Value::Prim(callee)) = env.get(CALEE).map(Rc::as_ref) else {
+            unreachable!("Primitive conversion must have a captured receiver");
+        };
+
+        primitive_conversion(callee, target)
+            .map(Value::Prim)
+            .map_err(|reason| {
+                Diagnostic::new(
+                    span,
+                    format!(
+                        "Cannot convert `{callee}` from {} to {target}: {reason}",
+                        callee.prim_type()
+                    ),
+                )
+            })
+    }
+
+    let (name, body) = match field.value {
+        "to_float" => (
+            "to_float",
+            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Float)),
+        ),
+        "to_int" => (
+            "to_int",
+            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Int)),
+        ),
+        "to_uint" => (
+            "to_uint",
+            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Uint)),
+        ),
+        "to_char" => (
+            "to_char",
+            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Char)),
+        ),
+        name => {
+            return Err(Diagnostic::new(
+                field.span,
+                format!(
+                    "Primitive type {} has no field `{name}`",
+                    callee.prim_type()
+                ),
+            ));
+        }
+    };
+
+    let env = Env::new().insert(CALEE, Rc::new(Value::Prim(callee)));
+    Ok(closure(name, env, vec![], body))
 }
 
 pub fn env<'src>() -> Env<'src> {
@@ -384,9 +499,11 @@ pub fn env<'src>() -> Env<'src> {
         }
     });
 
+    let error = builtin!("error" expr env [] => Err(Diagnostic::new(expr.span, "Explicit error")));
+
     [
         add, sub, mul, div, rem, bit_and, bit_or, bit_xor, complement, shl, shr, eq, ne, gt, lt,
-        ge, le, and, or, not,
+        ge, le, and, or, not, error,
     ]
     .into_iter()
     .map(|(name, value)| (name, Rc::new(value)))

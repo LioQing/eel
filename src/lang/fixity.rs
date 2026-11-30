@@ -3,32 +3,12 @@ use std::rc::Rc;
 use super::declare::*;
 
 fn op_fixity(op: &Spanned<Expr<'_>>, specs: &[OpSpec<'_>]) -> Fixity {
-    if let Expr::Var(name) = &op.value {
-        if let Some(spec) = specs.iter().rev().find(|spec| spec.name == *name) {
-            return spec.fixity;
-        }
-
-        let precedence = match *name {
-            "||" => -20,
-            "&&" => -10,
-            "==" | "!=" => 10,
-            "<" | "<=" | ">" | ">=" => 20,
-            "|" => 30,
-            "^" => 40,
-            "&" => 50,
-            "<<" | ">>" => 60,
-            "+" | "-" => 70,
-            "*" | "/" | "%" => 80,
-            _ => 0,
-        };
-
-        Fixity {
-            assoc: OpAssoc::Left,
-            precedence,
-        }
-    } else {
-        Fixity::default()
+    if let Expr::Var(name) = &op.value
+        && let Some(spec) = specs.iter().rev().find(|spec| spec.name == *name)
+    {
+        return spec.fixity;
     }
+    Fixity::default()
 }
 
 fn reduce_op<'src>(operands: &mut Vec<Spanned<Expr<'src>>>, op: Spanned<Expr<'src>>) {
@@ -238,6 +218,7 @@ pub fn resolve<'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::tests::ops_specs;
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -252,7 +233,8 @@ mod tests {
     }
 
     #[test]
-    fn test_builtin_precedence_levels() {
+    fn test_standard_precedence_levels() {
+        let specs = ops_specs();
         for (level, names) in [
             (80, &["*", "/", "%"][..]),
             (70, &["+", "-"]),
@@ -267,8 +249,15 @@ mod tests {
             (-20, &["||"]),
         ] {
             for name in names {
-                assert_eq!(op_fixity(&var(name), &[]).precedence, level, "{name}");
+                assert_eq!(op_fixity(&var(name), &specs).precedence, level, "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn test_symbolic_names_have_default_fixity_without_a_declaration() {
+        for name in ["+", "*", "&&", "||"] {
+            assert_eq!(op_fixity(&var(name), &[]), Fixity::default());
         }
     }
 
@@ -420,7 +409,7 @@ mod tests {
     }
 
     fn assert_resolve<'src>(syntax: Spanned<SyntaxExpr<'src>>, expected: Spanned<Expr<'src>>) {
-        assert_eq!(resolve(syntax, &[]), expected);
+        assert_eq!(resolve(syntax, &ops_specs()), expected);
     }
 
     #[test]
@@ -1290,7 +1279,7 @@ mod tests {
     }
 
     #[test]
-    fn test_builtin_operator_fixity_can_be_shadowed() {
+    fn test_standard_operator_fixity_can_be_shadowed() {
         let right = declared(OpAssoc::Right, 4);
         let left = declared(OpAssoc::Left, 85);
         assert_resolve(

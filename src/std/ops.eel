@@ -1,0 +1,24 @@
+let {
+    opl 80 * = fn(a, b) a.mul(b).
+    opl 80 / = fn(a, b) a.div(b).
+    opl 80 % = fn(a, b) a.mod(b).
+    opl 70 + = fn(a, b) a.add(b).
+    opl 70 - = fn(a, b) a.sub(b).
+    opl 60 << = fn(a, b) a.shl(b).
+    opl 60 >> = fn(a, b) a.shr(b).
+    opl 50 & = fn(a, b) a.bit_and(b).
+    opl 40 ^ = fn(a, b) a.bit_xor(b).
+    opl 30 | = fn(a, b) a.bit_or(b).
+    opl 20 < = fn(a, b) a.lt(b).
+    opl 20 <= = fn(a, b) a.le(b).
+    opl 20 > = fn(a, b) a.gt(b).
+    opl 20 >= = fn(a, b) a.ge(b).
+    opl 10 == = fn(a, b) a.eq(b).
+    opl 10 != = fn(a, b) a.ne(b).
+    opl -10 && = fn(a, b) a.and(b).
+    opl -20 || = fn(a, b) a.or(b).
+    not = fn(a) a.not().
+    complement = fn(a) a.complement().
+}
+
+unit

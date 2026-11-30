@@ -9,7 +9,7 @@ fn assert_bool(src: &str, expected: bool) {
 }
 
 #[test]
-fn test_builtin_infix_and_prefix_application_syntax() {
+fn test_standard_infix_and_prefix_application_syntax() {
     for (a, op, b, expected) in [
         ("40", "+", "2", "42"),
         ("44", "-", "2", "42"),
@@ -27,6 +27,40 @@ fn test_builtin_infix_and_prefix_application_syntax() {
             assert_eq!(eval(&src).unwrap().to_string(), expected, "{src}");
         }
     }
+}
+
+#[test]
+fn test_standard_operators_dispatch_to_user_defined_fields() {
+    let number = "let Number = fn(value) {
+        let add = fn(rhs) value.add(rhs.value).
+        let eq = fn(rhs) value.eq(rhs.value).
+        let not = fn() value.eq(0).
+        let complement = fn() value.complement().
+        unit
+    }";
+    for (expr, expected) in [
+        ("Number(40) + Number(2)", "42"),
+        ("+(Number(40), Number(2)).", "42"),
+        ("Number(42) == Number(42)", "true"),
+        ("not(Number(0)).", "true"),
+        ("complement(Number(0)).", "-1"),
+    ] {
+        let source = format!("{number} {expr}");
+        assert_eq!(eval(&source).unwrap().to_string(), expected, "{source}");
+    }
+}
+
+#[test]
+fn test_operator_dispatch_requires_a_callable_left_member() {
+    let source = "let Box = fn() unit Box() + 2";
+    let error = assert_error(source, "Struct has no field `add`");
+    assert_eq!(&source[error.primary_span.into_range()], "+");
+    assert_error("let Box = fn(add) unit Box(1) + 2", "Expected a function");
+    assert_error(
+        "let Box = fn(add) unit Box(fn() 1) + 2",
+        "Expected 0 arguments",
+    );
+    assert_error("let Box = fn(add) unit 1 + Box(fn(x) x)", "Cannot add");
 }
 
 #[test]

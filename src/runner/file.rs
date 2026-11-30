@@ -101,8 +101,8 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
 
     let mut imports = Imports::new(options);
     let (env, specs) = match imports
-        .initial_env(&mut sources)
-        .and_then(|env| imports.install(&mut sources, unit.imports, env, vec![]))
+        .initial_scope(&mut sources)
+        .and_then(|(env, specs)| imports.install(&mut sources, unit.imports, env, specs))
     {
         Ok(scope) => scope,
         Err(error) => {

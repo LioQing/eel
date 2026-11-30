@@ -39,18 +39,18 @@ enter an expression or declaration across multiple lines, put `:{` and `:}`
 on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
 
-Files run directly and the REPL start with `io` bound to the bundled
-`std.io` module. Pass `--no-prelude` to skip this automatic binding while
-still allowing `import std.io`. Pass `--no-std` to disable both
-the prelude and explicit bundled imports:
+Files run directly and the REPL start with `io` bound to `std.io` and the
+operators from `std.ops` bound by name. There is no automatic `ops`
+namespace. Pass `--no-prelude` to skip these bindings while still allowing
+explicit imports. Pass `--no-std` to also disable bundled imports:
 
 ```bash
-cargo run -- --no-std examples/fib.eel
 cargo run -- --no-prelude
+cargo run -- --no-std
 ```
 
-This does not disable ordinary file imports or the runner's I/O plan
-protocol.
+Primitive methods such as `40.add(2).` and ordinary file imports still work
+with either flag.
 
 ## Primitive literals
 
@@ -239,9 +239,11 @@ ambiguous if both exist. Dotted import paths only follow exposed submodule
 namespaces. `std` is reserved for the bundled standard library.
 
 Imports are resolved before the importing file runs. A module sees its own
-imports and built-ins, not the caller's bindings or prelude. Importing or
-accessing a symbol does not run the module's final expression. After any
-imports, a module must have an expression as its body, just like a function.
+imports and built-ins, not the caller's bindings or prelude. To use standard
+operators in an imported module, import them explicitly, for example
+`import std.ops.{ +, * }`. Importing or accessing a symbol does not run the
+module's final expression. After any imports, a module must have an
+expression as its body, just like a function.
 Write `unit` explicitly if the module only imports or defines bindings.
 Use `list.` to evaluate the body of an imported namespace explicitly.
 
@@ -384,21 +386,38 @@ Higher precedence numbers bind more tightly. Function application, the
 trailing dot, and field access bind more tightly than infix operators.
 Use parentheses to override the grouping.
 
-Built-in operators and custom operators without a declaration are left-associative:
+`std.ops` defines the standard operators as functions that call a member on
+the left operand. For example, `a + b` calls `a.add(b).`, and `not(a).`
+calls `a.not().`. Both operands of a binary operator are evaluated before
+the member is called. A missing or non-callable member raises a runtime
+error.
 
-| Precedence | Operators |
-| --- | --- |
-| 80 | `*`, `/`, `%` |
-| 70 | `+`, `-` |
-| 60 | `<<`, `>>` |
-| 50 | `&` |
-| 40 | `^` |
-| 30 | `\|` |
-| 20 | `<`, `<=`, `>`, `>=` |
-| 10 | `==`, `!=` |
-| 0 | Custom operators without `opl` or `opr` |
-| -10 | `&&` |
-| -20 | `\|\|` |
+Define a member on a struct to use the corresponding operator:
+
+```eel
+let Counter = fn(value) {
+    let add = fn(amount) Counter(value.add(amount).)
+    unit
+}
+(Counter(40) + 2).value
+// 42
+```
+
+The standard operators and custom operators without a declaration are left-associative:
+
+| Precedence | Operators | Members |
+| --- | --- | --- |
+| 80 | `*`, `/`, `%` | `mul`, `div`, `mod` |
+| 70 | `+`, `-` | `add`, `sub` |
+| 60 | `<<`, `>>` | `shl`, `shr` |
+| 50 | `&` | `bit_and` |
+| 40 | `^` | `bit_xor` |
+| 30 | `\|` | `bit_or` |
+| 20 | `<`, `<=`, `>`, `>=` | `lt`, `le`, `gt`, `ge` |
+| 10 | `==`, `!=` | `eq`, `ne` |
+| 0 | Custom operators without `opl` or `opr` | |
+| -10 | `&&` | `and` |
+| -20 | `\|\|` | `or` |
 
 Custom operators can use the numbers between these levels. For example,
 precedence `75` binds more tightly than `+` but less tightly than `*`.
@@ -444,10 +463,10 @@ keeps the left operand's type. Left shifts discard bits that fall off the
 top. Right shifts fill with the sign bit for signed integers and with
 zeros for unsigned integers. For example, `-8 >> 2u` gives `-2`.
 
-`complement(x).` flips all 64 bits of a signed or unsigned integer and
-keeps its type. For example, `complement(0).` gives `-1`, and
-`complement(0u).` gives `18446744073709551615u`. On booleans, it behaves
-like `not`.
+`x.complement().` flips all 64 bits of a signed or unsigned integer and
+keeps its type. For example, `0.complement().` gives `-1`, and
+`0u.complement().` gives `18446744073709551615u`. On booleans, it behaves
+like `not`. The `complement(x).` function from `std.ops` calls this member.
 
 ### Comparisons and booleans
 

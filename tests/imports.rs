@@ -67,6 +67,48 @@ fn bundled_io_is_available_by_default_without_global_exports() {
 }
 
 #[test]
+fn prelude_imports_operators_but_not_the_ops_namespace() {
+    let project = Project::new();
+    project.write("main.eel", "2 + 4 * 10");
+    assert_exit(&project.run("main.eel"), 42, "", "");
+    assert_success(&project.repl("2 + 4 * 10\n"), "42\n", "");
+
+    project.write("main.eel", "ops");
+    assert_failure(&project.run("main.eel"), "Variable `ops` not found");
+
+    project.write(
+        "main.eel",
+        "import std.ops\nlet add = ops.+\ncase +(40, 2) { add(a, b) => a.add(b). }",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
+fn operators_can_be_imported_without_the_prelude() {
+    let project = Project::new();
+    let flags = ["--no-prelude"];
+    project.write("main.eel", "2 + 4 * 10");
+    assert_failure(
+        &project.run_with_args("main.eel", &flags),
+        "Variable `*` not found",
+    );
+
+    project.write("main.eel", "import std.ops.{ +, * }\n2 + 4 * 10");
+    assert_exit(&project.run_with_args("main.eel", &flags), 42, "", "");
+    assert_success(
+        &project.repl_with_args(
+            "import std.ops.{ +, *, not }\n2 + 4 * 10\nnot(false).\n",
+            &flags,
+        ),
+        "42\ntrue\n",
+        "",
+    );
+
+    project.write("main.eel", "import std.ops\nops.+(40, 2).");
+    assert_exit(&project.run_with_args("main.eel", &flags), 42, "", "");
+}
+
+#[test]
 fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
     let project = Project::new();
     project.write(
@@ -128,7 +170,7 @@ fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
     let project = Project::new();
     project.write("local/effects.eel", "let answer = 40\nunit");
     project.write("local/mod.eel", "import effects\nunit");
-    project.write("main.eel", "import local.effects.answer\nanswer + 2");
+    project.write("main.eel", "import local.effects.answer\nanswer.add(2).");
     assert_exit(
         &project.run_with_args("main.eel", &["--no-std"]),
         42,
@@ -148,14 +190,21 @@ fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
         "bundled standard library is disabled (--no-std)",
     );
 
+    project.write("main.eel", "import std.ops.+\n40 + 2");
+    assert_failure(
+        &project.run_with_args("main.eel", &["--no-std"]),
+        "bundled standard library is disabled (--no-std)",
+    );
+
     let output = project.repl_with_args(
-        "io\nimport std.io\nimport local.effects.answer\nanswer + 2\n",
+        "io\nimport std.io\nimport local.effects.answer\nanswer + 2\nanswer.add(2).\n",
         &["--no-std"],
     );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"42\n");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("Variable `io` not found"), "{stderr}");
+    assert!(stderr.contains("Variable `+` not found"), "{stderr}");
     assert!(
         stderr.contains("bundled standard library is disabled"),
         "{stderr}"
@@ -182,7 +231,8 @@ fn namespaces_keep_fields_and_a_result_while_symbol_imports_skip_the_result() {
     let project = Project::new();
     project.write(
         "list_🦀.eel",
-        "let nil = fn() unit\n\
+        "import std.ops.+\n\
+          let nil = fn() unit\n\
          let length = fn(xs) case xs { nil() => 0 }\n\
          length(nil()). + 42",
     );
@@ -193,7 +243,7 @@ fn namespaces_keep_fields_and_a_result_while_symbol_imports_skip_the_result() {
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 
-    project.write("list_🦀.eel", "let value = 42\n1 / 0");
+    project.write("list_🦀.eel", "let value = 42\n1.div(0).");
     project.write("main.eel", "import list_🦀.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
 }
@@ -294,11 +344,11 @@ fn imports_inherit_fixity_in_files_modules_and_the_repl() {
     let project = Project::new();
     project.write(
         "ops.eel",
-        "let (opr 75 sub, two) = (-, 2)\nlet { opl 60 div = fn(a, b) { a / b } }\nunit",
+        "import std.ops.{ -, / }\nlet (opr 75 sub, two) = (-, 2)\nlet { opl 60 div = fn(a, b) { a / b } }\nunit",
     );
     project.write(
         "library.eel",
-        "import ops.{ sub, two, div }\nlet result = (40 + 10 sub 3 sub two div 2)\nunit",
+        "import std.ops.+\nimport ops.{ sub, two, div }\nlet result = (40 + 10 sub 3 sub two div 2)\nunit",
     );
     project.write(
         "main.eel",

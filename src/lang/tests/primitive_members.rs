@@ -1,6 +1,47 @@
 use super::*;
 
 #[test]
+fn test_primitive_operator_members_without_the_prelude() {
+    for (source, expected) in [
+        ("40.add(2).", "42"),
+        ("44.sub(2).", "42"),
+        ("21u.mul(2u).", "42u"),
+        ("84.0.div(2.0).", "42"),
+        ("43.mod(42).", "1"),
+        ("6.bit_and(3).", "2"),
+        ("40.bit_or(2).", "42"),
+        ("63u.bit_xor(21u).", "42u"),
+        ("21.shl(1u).", "42"),
+        ("84u.shr(1).", "42u"),
+        ("unit.eq(unit).", "true"),
+        ("true.ne(false).", "true"),
+        ("3.gt(2).", "true"),
+        ("'a'.lt('b').", "true"),
+        ("3.ge(3).", "true"),
+        ("3.le(3).", "true"),
+        ("true.and(false).", "false"),
+        ("true.or(false).", "true"),
+        ("true.not().", "false"),
+        ("0u.complement().", "18446744073709551615u"),
+        ("let add = 40.add let pending = add(2) pending.", "42"),
+        ("let pending = 1.div(0) 42", "42"),
+    ] {
+        let expr = fixity::resolve(parse_expr(source).unwrap(), &[]);
+        let result = interp::eval(&expr, builtin::env()).unwrap();
+        assert_eq!(result.to_string(), expected, "{source}");
+    }
+
+    let source = "9223372036854775807.add(1).";
+    let error = assert_error(source, "Integer overflow");
+    assert_eq!(
+        &source[error.primary_span.into_range()],
+        "9223372036854775807.add"
+    );
+    assert_error("1.add().", "Expected 1 arguments");
+    assert_error("true.not(false).", "Expected 0 arguments");
+}
+
+#[test]
 fn test_primitive_conversions() {
     for (source, expected) in [
         ("1.to_float().", Prim::Float(1.0)),

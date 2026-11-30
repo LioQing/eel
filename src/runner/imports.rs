@@ -22,20 +22,21 @@ use super::{
 struct BundledModule {
     path: &'static str,
     text: &'static str,
-    prelude_name: Option<&'static str>,
 }
 
 const STD_ROOT: BundledModule = BundledModule {
     path: "std/mod.eel",
     text: include_str!("../std/mod.eel"),
-    prelude_name: None,
 };
 const STD_IO: BundledModule = BundledModule {
     path: "std/io.eel",
     text: include_str!("../std/io.eel"),
-    prelude_name: Some("io"),
 };
-const BUNDLED_MODULES: &[BundledModule] = &[STD_ROOT, STD_IO];
+const STD_OPS: BundledModule = BundledModule {
+    path: "std/ops.eel",
+    text: include_str!("../std/ops.eel"),
+};
+const BUNDLED_MODULES: &[BundledModule] = &[STD_ROOT, STD_IO, STD_OPS];
 
 pub struct Imports<'src> {
     options: RunOptions,
@@ -114,17 +115,24 @@ impl<'src> Imports<'src> {
         }
     }
 
-    pub fn initial_env(&mut self, sources: &mut SourceMap<'src>) -> Result<Env<'src>, Diagnostic> {
+    pub fn initial_scope(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+    ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
         let mut env = builtin::env();
+        let mut specs = Vec::new();
         if self.options.std_enabled && self.options.prelude_enabled {
-            for &bundled in BUNDLED_MODULES {
-                if let Some(name) = bundled.prelude_name {
-                    let module = self.load_bundled(sources, bundled, None)?;
-                    env.insert_mut(name, module.value());
-                }
+            let io = self.load_bundled(sources, STD_IO, None)?;
+            env.insert_mut("io", io.value());
+
+            let ops = self.load_bundled(sources, STD_OPS, None)?;
+            let bindings = ops.bindings()?;
+            for (&name, &fixity) in &ops.exports {
+                env.insert_mut(name, Rc::clone(&bindings[name]));
+                specs.push(Binder { name, fixity }.into());
             }
         }
-        Ok(env)
+        Ok((env, specs))
     }
 
     pub fn io_constructors(&self) -> Option<IoConstructors<'src>> {
@@ -204,7 +212,7 @@ impl<'src> Imports<'src> {
     fn load_bundled(
         &mut self,
         sources: &mut SourceMap<'src>,
-        BundledModule { path, text, .. }: BundledModule,
+        BundledModule { path, text }: BundledModule,
         imported_at: Option<Span>,
     ) -> Result<Rc<Module<'src>>, Diagnostic> {
         let module = self.load_source(
@@ -337,7 +345,12 @@ impl<'src> Imports<'src> {
             let unit = parse_module(source)?;
 
             let mut scope = self.import_scope(sources, unit.imports, builtin::env(), vec![])?;
-            let body = Rc::new(fixity::resolve(unit.body, &scope.specs));
+            let mut body = fixity::resolve(unit.body, &scope.specs);
+            if origin == SourceOrigin::Bundled(STD_OPS.path) {
+                // Report forwarding failures at the operator use, not inside std.ops.
+                builtin::mark_operator_forwarders(&mut body.value);
+            }
+            let body = Rc::new(body);
             let exports = exported_bindings(&body);
 
             scope

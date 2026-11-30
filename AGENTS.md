@@ -18,7 +18,7 @@
 Choose the smallest test that would catch the bug. Check the owning module for an existing case before adding one.
 
 - **Unit:** Test single-stage rules in the owning `#[cfg(test)] mod tests` (token boundaries in `lex.rs`, grouping in `fixity.rs`, overflow in `builtin.rs`). For REPL state or prompt behavior that does not need a child process, use the in-memory helpers in `src/runner/repl.rs`.
-- **Language integration:** Put short Eel expressions that exercise multiple stages in `src/lang/tests/`. Its helpers run in memory with builtins but no imports or prelude. Use `assert_returned` for signed integer results, `eval` for other values, and `assert_error` for evaluator errors.
+- **Language integration:** Put short Eel expressions that exercise multiple stages in `src/lang/tests/`. Its helpers run in memory with builtins and `std.ops` bindings but no imports. Use `assert_returned` for signed integer results, `eval` for other values, and `assert_error` for evaluator errors.
 - **Public API:** Assert Rust-facing results such as `eel::run_file`'s `RunError` variants in `tests/api.rs`. Expected diagnostics can print to stderr even when these tests pass.
 - **End to end:** Use the binary for process behavior (flags, exit status, streams, diagnostic paths, filesystem imports, or piped REPL input). Reuse `tests/common/`, which launches Cargo's `CARGO_BIN_EXE_eel`. Isolate fixtures and set the child command's `.current_dir()` when needed, never the test process's. A file's final integer is its exit status, not stdout (`examples/fib.eel` exits with 55).
 

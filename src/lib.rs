@@ -12,7 +12,7 @@ pub use runner::RunError;
 pub struct RunOptions {
     /// Enable bundled standard-library imports.
     pub std_enabled: bool,
-    /// Automatically import prelude modules when the standard library is enabled.
+    /// Automatically import prelude bindings when the standard library is enabled.
     pub prelude_enabled: bool,
 }
 

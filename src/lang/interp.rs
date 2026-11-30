@@ -612,6 +612,7 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::tests::ops_env;
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -711,7 +712,7 @@ mod tests {
     }
 
     fn pattern_env<'src>() -> Env<'src> {
-        let mut env = builtin::env();
+        let mut env = ops_env();
         for (index, (name, params)) in [
             ("empty", vec![]),
             ("box", vec!["x"]),
@@ -1012,7 +1013,7 @@ mod tests {
 
     #[test]
     fn test_op() {
-        let mut env = builtin::env();
+        let mut env = ops_env();
         insert_bindings(
             &mut env,
             [
@@ -1039,7 +1040,7 @@ mod tests {
             ("x", Value::Prim(Prim::Int(42))),
             ("y", Value::Prim(Prim::Int(3))),
         ]);
-        env.insert_mut("add", builtin::env().get("+").unwrap().clone());
+        env.insert_mut("add", ops_env().get("+").unwrap().clone());
 
         // x add y
         let expr = op(var("x"), "add", var("y"));
@@ -1090,8 +1091,8 @@ mod tests {
     }
 
     #[test]
-    fn test_builtin() {
-        let mut env = builtin::env();
+    fn test_operator_call() {
+        let mut env = ops_env();
         insert_bindings(
             &mut env,
             [
@@ -1161,7 +1162,7 @@ mod tests {
                 ),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
+        assert_eval(expr, ops_env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1265,7 +1266,7 @@ mod tests {
             ),
             op(int(1), "op", int(1)),
         );
-        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
+        assert_eval(expr, ops_env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1334,7 +1335,7 @@ mod tests {
                 evaluate(call(var("sum"), vec![int(5)])),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
+        assert_eval(expr, ops_env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]
@@ -1352,7 +1353,7 @@ mod tests {
                 ),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(120)));
+        assert_eval(expr, ops_env(), Value::Prim(Prim::Int(120)));
     }
 
     #[test]
@@ -1362,7 +1363,7 @@ mod tests {
             binding("fact", factorial(), call(var("fact"), vec![int(5)])),
             evaluate(var("value")),
         );
-        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(120)));
+        assert_eval(expr, ops_env(), Value::Prim(Prim::Int(120)));
     }
 
     #[test]
@@ -1424,7 +1425,7 @@ mod tests {
                 evaluate(call(var("add"), vec![var("x"), int(0)])),
             ),
         );
-        assert_eval(expr, builtin::env(), Value::Prim(Prim::Int(42)));
+        assert_eval(expr, ops_env(), Value::Prim(Prim::Int(42)));
     }
 
     #[test]

@@ -23,51 +23,13 @@ fn closure<'src>(
     })
 }
 
-macro_rules! builtin {
-    ($name:literal $expr:ident $env:ident [$($param:ident),* $(,)?] => $body:expr) => {
-        (
-            $name,
-            closure(
-                $name,
-                Env::new(),
-                vec![$(stringify!($param).into()),*],
-                Expr::Builtin(|expr, env| {
-                    #[allow(unused_variables)]
-                    let $expr = expr;
-                    #[allow(unused_variables)]
-                    let $env = env;
-                    $(
-                        #[allow(unused_variables)]
-                        let $param = env.get(stringify!($param))
-                            .map(Rc::as_ref)
-                            .ok_or_else(|| Diagnostic::new(
-                                expr.span, format!("Variable `{}` not found", stringify!($param)),
-                            ))?;
-                    )*
-                    $body
-                }),
-            ),
-        )
-    };
-    ($name:literal $expr:ident $env:ident [$($param:ident),* $(,)?] in $body:literal) => {{
-        let src = $body;
-
-        let toks = crate::lang::lex::lexer().parse(src).unwrap();
-
-        let (expr, _) = crate::lang::parse::expr_and_item_parsers();
-        let syntax = expr
-            .parse(
-                toks.as_slice()
-                    .map((src.len()..src.len()).into(), Spanned::as_parts),
-            )
-            .unwrap();
-        let ast = crate::lang::fixity::resolve(syntax, &[]);
-
-        (
-            $name,
-            closure($name, Env::new(), vec![$(stringify!($param).into()),*], ast.value),
-        )
-    }}
+/// Marks the bundled operator forwarding bodies as internal.
+pub fn mark_operator_forwarders(expr: &mut Expr<'_>) {
+    if let Expr::LetRec(LetRec { bindings, .. }) = expr {
+        for binding in bindings {
+            Rc::make_mut(&mut binding.body).span = (0..0).into();
+        }
+    }
 }
 
 pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Spanned<Expr<'src>>> {
@@ -183,21 +145,21 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
     body
 }
 
-fn primitive_eq(a: &Value<'_>, b: &Value<'_>) -> Option<bool> {
-    match (a, b) {
-        (Value::Prim(a), Value::Prim(b)) if discriminant(a) == discriminant(b) => Some(a == b),
+fn primitive_eq(a: &Prim, b: &Value<'_>) -> Option<bool> {
+    match b {
+        Value::Prim(b) if discriminant(a) == discriminant(b) => Some(a == b),
         _ => None,
     }
 }
 
 fn primitive_ordered_cmp(
-    a: &Value<'_>,
+    a: &Prim,
     b: &Value<'_>,
     test: impl FnOnce(Ordering) -> bool,
 ) -> Option<bool> {
     use Prim::{Char, Float, Int, Uint};
 
-    let (Value::Prim(a), Value::Prim(b)) = (a, b) else {
+    let Value::Prim(b) = b else {
         return None;
     };
 
@@ -267,163 +229,70 @@ fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static
 }
 
 pub fn eval_primitive_field<'src>(
-    callee: Prim,
+    receiver: Prim,
     field: Spanned<&str>,
 ) -> Result<Value<'src>, Diagnostic> {
-    const CALEE: &str = "self";
+    use Prim::{Bool, Float, Int, Uint};
+
+    const RECEIVER: &str = "self";
 
     fn convert<'src>(
         span: Span,
-        env: &Env<'src>,
+        receiver: &Prim,
         target: PrimType,
     ) -> Result<Value<'src>, Diagnostic> {
-        let Some(Value::Prim(callee)) = env.get(CALEE).map(Rc::as_ref) else {
-            unreachable!("Primitive conversion must have a captured receiver");
-        };
-
-        primitive_conversion(callee, target)
+        primitive_conversion(receiver, target)
             .map(Value::Prim)
             .map_err(|reason| {
                 Diagnostic::new(
                     span,
                     format!(
-                        "Cannot convert `{callee}` from {} to {target}: {reason}",
-                        callee.prim_type()
+                        "Cannot convert `{receiver}` from {} to {target}: {reason}",
+                        receiver.prim_type()
                     ),
                 )
             })
     }
 
-    let (name, body) = match field.value {
-        "to_float" => (
-            "to_float",
-            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Float)),
-        ),
-        "to_int" => (
-            "to_int",
-            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Int)),
-        ),
-        "to_uint" => (
-            "to_uint",
-            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Uint)),
-        ),
-        "to_char" => (
-            "to_char",
-            Expr::Builtin(|expr, env| convert(expr.span, env, PrimType::Char)),
-        ),
-        name => {
-            return Err(Diagnostic::new(
-                field.span,
-                format!(
-                    "Primitive type {} has no field `{name}`",
-                    callee.prim_type()
-                ),
-            ));
-        }
-    };
-
-    let env = Env::new().insert(CALEE, Rc::new(Value::Prim(callee)));
-    Ok(closure(name, env, vec![], body))
-}
-
-pub fn env<'src>() -> Env<'src> {
-    use Prim::{Bool, Float, Int, Uint};
-
-    // Arithmetic operator
-    let add = builtin!("+" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_add(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} + {b}"))),
-            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => a.checked_add(*b)
-                .map(|value| Value::Prim(Uint(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Unsigned integer overflow: {a}u + {b}u"))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a + b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot add {a} and {b}"))),
-        }
-    });
-    let sub = builtin!("-" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_sub(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} - {b}"))),
-            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => a.checked_sub(*b)
-                .map(|value| Value::Prim(Uint(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Unsigned integer underflow: {a}u - {b}u"))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a - b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot subtract {b} from {a}"))),
-        }
-    });
-    let mul = builtin!("*" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) => a.checked_mul(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} * {b}"))),
-            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => a.checked_mul(*b)
-                .map(|value| Value::Prim(Uint(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Unsigned integer overflow: {a}u * {b}u"))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a * b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot multiply {a} and {b}"))),
-        }
-    });
-    let div = builtin!("/" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) if *b != 0 => a.checked_div(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} / {b}"))),
-            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a / b))),
-            (Value::Prim(Float(a)), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a / b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot divide {a} by {b}"))),
-        }
-    });
-    let rem = builtin!("%" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Int(a)), Value::Prim(Int(b))) if *b != 0 => a.checked_rem(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Integer overflow: {a} % {b}"))),
-            (Value::Prim(Uint(a)), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a % b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Cannot modulo {a} by {b}"))),
-        }
-    });
+    macro_rules! method {
+        ($name:literal [$span:ident, $a:ident $(, $b:ident)?] => $body:expr) => {
+            (
+                $name,
+                vec![$(stringify!($b).into())?],
+                Expr::Builtin(|expr, env| {
+                    let $span = expr.span;
+                    let Value::Prim($a) = env[RECEIVER].as_ref() else {
+                        unreachable!("Primitive method must have a captured receiver");
+                    };
+                    $(let $b = env[stringify!($b)].as_ref();)?
+                    $body
+                }),
+            )
+        };
+    }
 
     macro_rules! bitwise {
         ($name:literal, $op:tt) => {
-            builtin!($name expr env [a, b] => {
+            method!($name [span, a, b] => {
                 match (a, b) {
-                    (Value::Prim(Int(a)), Value::Prim(Int(b))) => Ok(Value::Prim(Int(*a $op *b))),
-                    (Value::Prim(Uint(a)), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(*a $op *b))),
-                    (Value::Prim(Bool(a)), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a $op *b))),
+                    (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int(*a $op *b))),
+                    (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(*a $op *b))),
+                    (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a $op *b))),
                     _ => Err(Diagnostic::new(
-                        expr.span,
-                        format!("Expected two integers of the same type or two booleans for `{}`, but got {a} and {b}", $name),
+                        span,
+                        format!("Expected two integers of the same type or two booleans for `{}`, but got {a} and {b}", stringify!($op)),
                     )),
                 }
             })
         };
     }
 
-    let bit_and = bitwise!("&", &);
-    let bit_or = bitwise!("|", |);
-    let bit_xor = bitwise!("^", ^);
-
-    let complement = builtin!("complement" expr env [value] => {
-        match value {
-            Value::Prim(Int(value)) => Ok(Value::Prim(Int(!value))),
-            Value::Prim(Uint(value)) => Ok(Value::Prim(Uint(!value))),
-            Value::Prim(Bool(value)) => Ok(Value::Prim(Bool(!value))),
-            _ => Err(Diagnostic::new(
-                expr.span,
-                format!("Expected an integer or boolean for `complement`, but got {value}"),
-            )),
-        }
-    });
-
     macro_rules! shift {
         ($name:literal, $op:tt) => {
-            builtin!($name expr env [a, b] => {
+            method!($name [span, a, b] => {
                 let type_error = || Diagnostic::new(
-                    expr.span,
-                    format!("Expected integer operands for `{}`, but got {a} and {b}", $name),
+                    span,
+                    format!("Expected integer operands for `{}`, but got {a} and {b}", stringify!($op)),
                 );
                 let count = match b {
                     Value::Prim(Int(count)) => u32::try_from(*count).ok(),
@@ -432,91 +301,151 @@ pub fn env<'src>() -> Env<'src> {
                 }
                 .filter(|count| *count < u64::BITS)
                 .ok_or_else(|| Diagnostic::new(
-                    expr.span,
-                    format!("Expected shift count for `{}` to be in 0..=63, but got {b}", $name),
+                    span,
+                    format!("Expected shift count for `{}` to be in 0..=63, but got {b}", stringify!($op)),
                 ))?;
                 match a {
-                    Value::Prim(Int(a)) => Ok(Value::Prim(Int(*a $op count))),
-                    Value::Prim(Uint(a)) => Ok(Value::Prim(Uint(*a $op count))),
+                    Int(a) => Ok(Value::Prim(Int(*a $op count))),
+                    Uint(a) => Ok(Value::Prim(Uint(*a $op count))),
                     _ => Err(type_error()),
                 }
             })
         };
     }
 
-    let shl = shift!("<<", <<);
-    let shr = shift!(">>", >>);
+    macro_rules! ordered {
+        ($name:literal, $test:ident, $comparison:literal) => {
+            method!($name [span, a, b] => {
+                primitive_ordered_cmp(a, b, Ordering::$test)
+                    .map(|result| Value::Prim(Bool(result)))
+                    .ok_or_else(|| Diagnostic::new(
+                        span,
+                        format!("Cannot compare {a} and {b} for {}", $comparison),
+                    ))
+            })
+        };
+    }
 
-    // Comparison operator
-    let eq = builtin!("==" expr env [a, b] => {
-        primitive_eq(a, b)
-            .map(|equal| Value::Prim(Bool(equal)))
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for equality")))
-    });
-    let ne = builtin!("!=" expr env [a, b] => {
-        primitive_eq(a, b)
-            .map(|equal| Value::Prim(Bool(!equal)))
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for inequality")))
-    });
-    let gt = builtin!(">" expr env [a, b] => {
-        primitive_ordered_cmp(a, b, Ordering::is_gt)
-            .map(|result| Value::Prim(Bool(result)))
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than")))
-    });
-    let lt = builtin!("<" expr env [a, b] => {
-        primitive_ordered_cmp(a, b, Ordering::is_lt)
-            .map(|result| Value::Prim(Bool(result)))
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than")))
-    });
-    let ge = builtin!(">=" expr env [a, b] => {
-        primitive_ordered_cmp(a, b, Ordering::is_ge)
-            .map(|result| Value::Prim(Bool(result)))
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for greater than or equal")))
-    });
-    let le = builtin!("<=" expr env [a, b] => {
-        primitive_ordered_cmp(a, b, Ordering::is_le)
-            .map(|result| Value::Prim(Bool(result)))
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Cannot compare {a} and {b} for less than or equal")))
-    });
-
-    // Logical operators and negation use ordinary eager function application.
-    let and = builtin!("&&" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Bool(a)), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a && *b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Expected booleans for `&&`, but got {a} and {b}"))),
+    let (name, params, body) = match field.value {
+        "to_float" => method!("to_float" [span, a] => convert(span, a, PrimType::Float)),
+        "to_int" => method!("to_int" [span, a] => convert(span, a, PrimType::Int)),
+        "to_uint" => method!("to_uint" [span, a] => convert(span, a, PrimType::Uint)),
+        "to_char" => method!("to_char" [span, a] => convert(span, a, PrimType::Char)),
+        "add" => method!("add" [span, a, b] => match (a, b) {
+            (Int(a), Value::Prim(Int(b))) => a.checked_add(*b)
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} + {b}"))),
+            (Uint(a), Value::Prim(Uint(b))) => a.checked_add(*b)
+                .map(|value| Value::Prim(Uint(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer overflow: {a}u + {b}u"))),
+            (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a + b))),
+            _ => Err(Diagnostic::new(span, format!("Cannot add {a} and {b}"))),
+        }),
+        "sub" => method!("sub" [span, a, b] => match (a, b) {
+            (Int(a), Value::Prim(Int(b))) => a.checked_sub(*b)
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} - {b}"))),
+            (Uint(a), Value::Prim(Uint(b))) => a.checked_sub(*b)
+                .map(|value| Value::Prim(Uint(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer underflow: {a}u - {b}u"))),
+            (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a - b))),
+            _ => Err(Diagnostic::new(span, format!("Cannot subtract {b} from {a}"))),
+        }),
+        "mul" => method!("mul" [span, a, b] => match (a, b) {
+            (Int(a), Value::Prim(Int(b))) => a.checked_mul(*b)
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} * {b}"))),
+            (Uint(a), Value::Prim(Uint(b))) => a.checked_mul(*b)
+                .map(|value| Value::Prim(Uint(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer overflow: {a}u * {b}u"))),
+            (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a * b))),
+            _ => Err(Diagnostic::new(span, format!("Cannot multiply {a} and {b}"))),
+        }),
+        "div" => method!("div" [span, a, b] => match (a, b) {
+            (Int(a), Value::Prim(Int(b))) if *b != 0 => a.checked_div(*b)
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} / {b}"))),
+            (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a / b))),
+            (Float(a), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a / b))),
+            _ => Err(Diagnostic::new(span, format!("Cannot divide {a} by {b}"))),
+        }),
+        "mod" => method!("mod" [span, a, b] => match (a, b) {
+            (Int(a), Value::Prim(Int(b))) if *b != 0 => a.checked_rem(*b)
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} % {b}"))),
+            (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a % b))),
+            _ => Err(Diagnostic::new(span, format!("Cannot modulo {a} by {b}"))),
+        }),
+        "bit_and" => bitwise!("bit_and", &),
+        "bit_or" => bitwise!("bit_or", |),
+        "bit_xor" => bitwise!("bit_xor", ^),
+        "shl" => shift!("shl", <<),
+        "shr" => shift!("shr", >>),
+        "eq" => method!("eq" [span, a, b] => {
+            primitive_eq(a, b)
+                .map(|equal| Value::Prim(Bool(equal)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Cannot compare {a} and {b} for equality")))
+        }),
+        "ne" => method!("ne" [span, a, b] => {
+            primitive_eq(a, b)
+                .map(|equal| Value::Prim(Bool(!equal)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Cannot compare {a} and {b} for inequality")))
+        }),
+        "gt" => ordered!("gt", is_gt, "greater than"),
+        "lt" => ordered!("lt", is_lt, "less than"),
+        "ge" => ordered!("ge", is_ge, "greater than or equal"),
+        "le" => ordered!("le", is_le, "less than or equal"),
+        "and" => method!("and" [span, a, b] => match (a, b) {
+            (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a && *b))),
+            _ => Err(Diagnostic::new(span, format!("Expected booleans for `&&`, but got {a} and {b}"))),
+        }),
+        "or" => method!("or" [span, a, b] => match (a, b) {
+            (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a || *b))),
+            _ => Err(Diagnostic::new(span, format!("Expected booleans for `||`, but got {a} and {b}"))),
+        }),
+        "not" => method!("not" [span, value] => match value {
+            Bool(value) => Ok(Value::Prim(Bool(!value))),
+            _ => Err(Diagnostic::new(span, format!("Expected a boolean for `not`, but got {value}"))),
+        }),
+        "complement" => method!("complement" [span, value] => match value {
+            Int(value) => Ok(Value::Prim(Int(!value))),
+            Uint(value) => Ok(Value::Prim(Uint(!value))),
+            Bool(value) => Ok(Value::Prim(Bool(!value))),
+            _ => Err(Diagnostic::new(span, format!("Expected an integer or boolean for `complement`, but got {value}"))),
+        }),
+        name => {
+            return Err(Diagnostic::new(
+                field.span,
+                format!(
+                    "Primitive type `{}` has no field `{name}`",
+                    receiver.prim_type()
+                ),
+            ));
         }
-    });
-    let or = builtin!("||" expr env [a, b] => {
-        match (a, b) {
-            (Value::Prim(Bool(a)), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a || *b))),
-            _ => Err(Diagnostic::new(expr.span, format!("Expected booleans for `||`, but got {a} and {b}"))),
-        }
-    });
-    let not = builtin!("not" expr env [value] => {
-        match value {
-            Value::Prim(Bool(value)) => Ok(Value::Prim(Bool(!value))),
-            _ => Err(Diagnostic::new(expr.span, format!("Expected a boolean for `not`, but got {value}"))),
-        }
-    });
+    };
 
-    let error = builtin!("error" expr env [] => Err(Diagnostic::new(expr.span, "Explicit error")));
+    let env = Env::new().insert(RECEIVER, Rc::new(Value::Prim(receiver)));
+    Ok(closure(name, env, params, body))
+}
 
-    [
-        add, sub, mul, div, rem, bit_and, bit_or, bit_xor, complement, shl, shr, eq, ne, gt, lt,
-        ge, le, and, or, not, error,
-    ]
-    .into_iter()
-    .map(|(name, value)| (name, Rc::new(value)))
-    .collect()
+pub fn env<'src>() -> Env<'src> {
+    let error = closure(
+        "error",
+        Env::new(),
+        vec![],
+        Expr::Builtin(|expr, _| Err(Diagnostic::new(expr.span, "Explicit error"))),
+    );
+
+    Env::new().insert("error", Rc::new(error))
 }
 
 #[cfg(test)]
 mod tests {
     use ariadne::{Label, Report, ReportKind, sources};
-    use chumsky::prelude::*;
 
     use super::*;
     use crate::lang::interp::eval;
+    use crate::lang::tests::{ops_env, parse_expr};
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -673,9 +602,9 @@ mod tests {
 
     #[test]
     fn test_eel_builtin_marks_internal_body() {
-        let (name, value) = builtin!("b" expr env [a, b] in "a + b");
+        let ast = crate::lang::fixity::resolve(parse_expr("a + b").unwrap(), &[]);
+        let value = closure("b", Env::new(), vec!["a".into(), "b".into()], ast.value);
         let expected = spanned(op(var("a", 0..1), var("+", 2..3), var("b", 4..5)));
-        assert_eq!(name, "b");
         assert_eq!(
             value,
             Value::Closure(Closure {
@@ -965,7 +894,7 @@ mod tests {
             for (expr, _) in applications(op, Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(b)))
             {
                 assert_eq!(
-                    eval(&expr, env()),
+                    eval(&expr, ops_env()),
                     Ok(Value::Prim(Prim::Int(expected))),
                     "{a} {op} {b}"
                 );
@@ -999,7 +928,7 @@ mod tests {
                 applications(op, Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(b)))
             {
                 assert_eq!(
-                    eval(&expr, env()),
+                    eval(&expr, ops_env()),
                     Err(Diagnostic::new(
                         span,
                         format!("Integer overflow: {a} {op} {b}")
@@ -1017,7 +946,7 @@ mod tests {
                 for (expr, span) in
                     applications(op, Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(0)))
                 {
-                    let err = eval(&expr, env()).unwrap_err();
+                    let err = eval(&expr, ops_env()).unwrap_err();
                     assert_eq!(
                         err.message,
                         format!("Cannot {action} {a} by 0"),
@@ -1049,7 +978,7 @@ mod tests {
             for (op, expected) in [("!=", unequal), ("==", !unequal)] {
                 for (expr, _) in applications(op, Value::Prim(a.clone()), Value::Prim(b.clone())) {
                     assert_eq!(
-                        eval(&expr, env()),
+                        eval(&expr, ops_env()),
                         Ok(Value::Prim(Prim::Bool(expected))),
                         "{a} {op} {b}"
                     );
@@ -1065,7 +994,7 @@ mod tests {
                 for (expr, _) in
                     applications(op, Value::Prim(Prim::Float(a)), Value::Prim(Prim::Float(b)))
                 {
-                    assert_eq!(eval(&expr, env()), Ok(Value::Prim(Prim::Bool(false))));
+                    assert_eq!(eval(&expr, ops_env()), Ok(Value::Prim(Prim::Bool(false))));
                 }
             }
         }
@@ -1124,7 +1053,7 @@ mod tests {
             overflow,
         ));
         for expr in [variables, deferred, function, nested] {
-            let err = eval(&expr, env()).unwrap_err();
+            let err = eval(&expr, ops_env()).unwrap_err();
             assert!(
                 err.message.starts_with("Integer overflow:"),
                 "{expr:?}: {err:?}"
@@ -1150,7 +1079,7 @@ mod tests {
                 applications(op, Value::Prim(Prim::Float(a)), Value::Prim(Prim::Float(b)))
             {
                 assert_eq!(
-                    eval(&expr, env()),
+                    eval(&expr, ops_env()),
                     Ok(Value::Prim(Prim::Float(expected))),
                     "{a} {op} {b}"
                 );
@@ -1158,7 +1087,7 @@ mod tests {
         }
 
         assert!(matches!(
-            eval(&applications("-", Value::Prim(Prim::Float(f64::INFINITY)), Value::Prim(Prim::Float(f64::INFINITY)))[0].0, env()),
+            eval(&applications("-", Value::Prim(Prim::Float(f64::INFINITY)), Value::Prim(Prim::Float(f64::INFINITY)))[0].0, ops_env()),
             Ok(Value::Prim(Prim::Float(value))) if value.is_nan()
         ));
 
@@ -1168,7 +1097,7 @@ mod tests {
                 Value::Prim(Prim::Float(a)),
                 Value::Prim(Prim::Float(b)),
             ) {
-                let err = eval(&expr, env()).unwrap_err();
+                let err = eval(&expr, ops_env()).unwrap_err();
                 assert!(
                     err.message.starts_with("Cannot divide"),
                     "{a} / {b}: {err:?}"
@@ -1194,7 +1123,7 @@ mod tests {
                 (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Unit)),
             ] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
-                    let err = eval(&expr, env()).unwrap_err();
+                    let err = eval(&expr, ops_env()).unwrap_err();
                     assert!(
                         err.message.starts_with(&format!("Cannot {action}")),
                         "{a} {op} {b}: {err:?}"
@@ -1212,7 +1141,7 @@ mod tests {
                     Value::Prim(Prim::Float(2.0))
                 )[0]
                 .0,
-                env()
+                ops_env()
             )
             .unwrap_err()
             .message,
@@ -1264,14 +1193,12 @@ mod tests {
             (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Unit)),
             (Value::Prim(Prim::Unit), Value::Prim(Prim::Float(1.0))),
             (Value::Prim(Prim::Float(1.0)), Value::Prim(Prim::Unit)),
-            (closure.clone(), closure.clone()),
-            (deferred.clone(), deferred.clone()),
-            (closure, Value::Prim(Prim::Int(1))),
+            (Value::Prim(Prim::Int(1)), closure),
             (Value::Prim(Prim::Int(1)), deferred),
         ] {
             for (op, comparison) in [("!=", "inequality"), ("==", "equality")] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
-                    let err = eval(&expr, env()).unwrap_err();
+                    let err = eval(&expr, ops_env()).unwrap_err();
                     assert!(
                         err.message.starts_with("Cannot compare "),
                         "{a} {op} {b}: {err:?}"
@@ -1296,7 +1223,7 @@ mod tests {
                     spanned(Expr::Lit(value.clone())),
                 ],
             );
-            let result = eval(&expr, env());
+            let result = eval(&expr, ops_env());
             assert!(
                 matches!(result, Ok(Value::Struct(Struct { name: Some("!="), ref args, .. }))
                     if args.iter().map(|arg| (arg.name, arg.value.as_ref()))
@@ -1317,6 +1244,6 @@ mod tests {
         .0
         .clone();
         let expr = spanned(binding("==", equality, inequality));
-        assert_eq!(eval(&expr, env()), Ok(Value::Prim(Prim::Bool(false))));
+        assert_eq!(eval(&expr, ops_env()), Ok(Value::Prim(Prim::Bool(false))));
     }
 }

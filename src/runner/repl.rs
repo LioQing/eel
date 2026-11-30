@@ -131,8 +131,8 @@ impl<'src> Session<'src> {
     ) -> io::Result<Self> {
         let mut sources = SourceMap::new(arena);
         let mut imports = Imports::new(options);
-        let env = match imports.initial_env(&mut sources) {
-            Ok(env) => env,
+        let (env, specs) = match imports.initial_scope(&mut sources) {
+            Ok(scope) => scope,
             Err(error) => {
                 sources.write_diagnostics([error], diagnostics)?;
                 return Err(io::Error::other("Failed to load the standard prelude"));
@@ -143,7 +143,7 @@ impl<'src> Session<'src> {
             imports,
             next_input: 1,
             env,
-            specs: Vec::new(),
+            specs,
         })
     }
 

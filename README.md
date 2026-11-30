@@ -41,7 +41,7 @@ to exit. The REPL also accepts piped input without printing prompts.
 
 Files run directly and the REPL start with `io` bound to the bundled
 `std.io` module. Pass `--no-prelude` to skip this automatic binding while
-still allowing `let io = mod std.io`. Pass `--no-std` to disable both
+still allowing `mod std.io`. Pass `--no-std` to disable both
 the prelude and explicit bundled imports:
 
 ```bash
@@ -194,46 +194,60 @@ calls can be chained. The field name must immediately follow the dot, so
 
 ### Modules
 
-`mod list` loads `list.eel` or `list/mod.eel` when the expression runs and
-returns a struct, as if the file were the body of `fn() { ... }()`. A
-directory needs a `mod.eel` to be a module. If both forms exist for the same
-name, the import is ambiguous. Write each module as an ordinary expression,
-ending with `unit` if it only defines bindings.
-
-For example, `collections/mod.eel` can expose `collections/list.eel` like this:
+Put `mod` declarations at the top of the file, before any bindings or
+expressions. Import one symbol with `mod std.io.print`, or several with
+`mod std.io.{ print, return }`. These bind the selected names directly and
+preserve any `opl` or `opr` declarations. In the REPL, put imports at the
+start of a submission or enter them on their own.
 
 ```eel
-let list = mod list
+mod std.io.{ print, return }
+
+let x <- return(42).
+print(x).
+```
+
+Only top-level `let` bindings are exported as symbols, including names
+bound by patterns and recursive `let` groups. Imported symbols aren't
+automatically re-exported. If `m` defines `let io_print = print(1).`,
+use `mod m.io_print` and then call `io_print.bind(...)` in your code.
+`mod m.io_print.bind` is not an import path.
+
+You can also import a module namespace: `mod std.io` binds `io` so you can
+write `io.print(42).`. A module can expose a submodule by importing its
+namespace. For example, `collections/mod.eel` can expose `collections/list.eel`:
+
+```eel
+mod list
 unit
 ```
 
-Then a neighboring file can load the directory and access its `list` field:
+A neighboring file can then write:
 
 ```eel
-let collections = mod collections
-let list = collections.list
-let xs = list.cons(1, list.cons(2, list.nil()))
-list.length(xs).
+mod collections.list.{ cons, nil, length }
+
+let xs = cons(1, cons(2, nil()))
+length(xs).
 // 2
 ```
 
-Use `let list = mod collections.list` to do the same lookup without binding
-`collections`. Dotted lookup only follows fields that each module exposes.
-It does not look for files that haven't been re-exported.
-
-The top-level bindings are fields. Accessing a field evaluates declarations
-without running the final expression. Use `list.` to evaluate the full body.
-An imported module sees built-ins, not the caller's bindings, prelude, or
-operator declarations. To use I/O in one, write `let io = mod std.io`.
-
 Module names are unquoted and omit the `.eel` extension. The first name is
 resolved relative to the file containing `mod`, or to the working directory
-in the REPL. `std` is reserved for the bundled standard library. Each
-resolved file is loaded once per run or REPL session, so constructors from
-different imports of the same file match. `mod std.io` and the prelude
-binding use the same module.
-Imports can refer back to one another as values, but a field or result that
-depends on itself is an error.
+in the REPL. `mod list` looks for `list.eel` or `list/mod.eel`; it is
+ambiguous if both exist. Dotted import paths only follow exposed submodule
+namespaces. `std` is reserved for the bundled standard library.
+
+Imports are resolved before the importing file runs. A module sees its own
+imports and built-ins, not the caller's bindings or prelude. Importing or
+accessing a symbol does not run the module's final expression. After any
+imports, a module must have an expression as its body, just like a function.
+Write `unit` explicitly if the module only imports or defines bindings.
+Use `list.` to evaluate the body of an imported namespace explicitly.
+
+Each file is loaded once per run or REPL session, so constructors match
+across imports. `mod std.io` and the prelude use the same module. Circular
+imports are an error.
 
 Try `cargo run -- examples/imports/main.eel` for a runnable example.
 

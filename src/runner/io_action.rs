@@ -5,8 +5,6 @@ use std::{
 
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
-use super::{imports::Imports, source::SourceMap};
-
 #[derive(Debug)]
 pub enum ActionError {
     Diagnostic(Diagnostic),
@@ -23,23 +21,10 @@ pub struct IoConstructors<'src> {
 }
 
 impl<'src> IoConstructors<'src> {
-    pub fn from_module(module: &Struct<'src>) -> Result<Self, Diagnostic> {
+    pub fn from_bindings(env: &Env<'src>, span: Span) -> Result<Self, Diagnostic> {
         // Read the actual exported closures from the trusted bundled module.
-        // Its constructor definitions don't require any other modules.
-        let mut no_imports = |_, span| {
-            Err(Diagnostic::new(
-                span,
-                "Unexpected import while resolving bundled IO constructors",
-            ))
-        };
-        let mut modules = ModuleContext::new(&mut no_imports);
-        let span = module.body.span;
-        let mut constructor = |name| match interp::eval_field(
-            module.clone(),
-            Spanned::new(name, span),
-            &mut modules,
-        )? {
-            Value::Closure(closure) => Ok(closure.definition().id),
+        let constructor = |name| match env.get(name).map(Rc::as_ref) {
+            Some(Value::Closure(closure)) => Ok(closure.definition().id),
             _ => Err(Diagnostic::new(
                 span,
                 format!("Expected a constructor for `std.io.{name}`"),
@@ -59,28 +44,18 @@ impl<'src> IoConstructors<'src> {
 pub fn eval_and_run<'src>(
     expr: &Spanned<Expr<'src>>,
     env: Env<'src>,
-    imports: &mut Imports<'src>,
-    sources: &mut SourceMap<'src>,
+    constructors: Option<IoConstructors<'src>>,
     output: impl Write,
     diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
-    let value = {
-        let mut load_module = |path, span| imports.load(sources, path, span);
-        let mut modules = ModuleContext::new(&mut load_module);
-        interp::eval(expr, env, &mut modules).map_err(ActionError::Diagnostic)?
-    };
-
-    // An explicit import during evaluation can register the constructors, even
-    // when the prelude is disabled.
-    let Some(constructors) = imports.io_constructors() else {
+    let value = interp::eval(expr, env).map_err(ActionError::Diagnostic)?;
+    let Some(constructors) = constructors else {
         return Ok(value);
     };
-    let mut load_module = |path, span| imports.load(sources, path, span);
-    let mut modules = ModuleContext::new(&mut load_module);
+
     run_result(
         Spanned::new(value, expr.span),
         constructors,
-        &mut modules,
         output,
         diagnostics,
     )
@@ -91,7 +66,6 @@ pub fn eval_and_run<'src>(
 fn run_result<'src>(
     result: Spanned<Value<'src>>,
     constructors: IoConstructors<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
     mut output: impl Write,
     mut diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
@@ -164,8 +138,7 @@ fn run_result<'src>(
         };
 
         current = Rc::new(
-            interp::eval_unary_closure(&next, value, span, modules)
-                .map_err(ActionError::Diagnostic)?,
+            interp::eval_unary_closure(&next, value, span).map_err(ActionError::Diagnostic)?,
         );
     }
 }

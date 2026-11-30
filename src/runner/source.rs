@@ -20,6 +20,7 @@ fn offset_span(span: Span, offset: usize) -> Span {
     (span.start + offset..span.end + offset).into()
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum SourceOrigin {
     File(PathBuf),
     Bundled(&'static str),
@@ -176,17 +177,7 @@ impl<'src> Cache<SourceId<'_>> for &SourceMap<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::{
-        builtin,
-        declare::{Env, Expr, ModuleContext, Value},
-        fixity, interp, parse,
-    };
-
-    fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
-        let mut no_module_loader = |_, span| Err(Diagnostic::new(span, "No module loader"));
-        let mut modules = ModuleContext::new(&mut no_module_loader);
-        interp::eval(expr, env, &mut modules)
-    }
+    use crate::lang::{builtin, fixity, interp::eval, parse};
 
     #[test]
     fn runtime_diagnostic_uses_the_original_source_and_byte_offsets() {

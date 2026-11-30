@@ -1,5 +1,6 @@
 use std::{
-    collections::HashMap,
+    cell::OnceCell,
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     rc::Rc,
@@ -9,7 +10,7 @@ use chumsky::prelude::*;
 
 use crate::{
     RunOptions,
-    lang::{builtin, declare::*, diagnostic::Diagnostic, fixity, parse},
+    lang::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, parse},
 };
 
 use super::{
@@ -38,19 +39,77 @@ const BUNDLED_MODULES: &[BundledModule] = &[STD_ROOT, STD_IO];
 
 pub struct Imports<'src> {
     options: RunOptions,
-    bundled: HashMap<&'static str, Struct<'src>>,
     io_constructors: Option<IoConstructors<'src>>,
-    modules: HashMap<PathBuf, Struct<'src>>,
-    resolved_paths: HashMap<PathBuf, PathBuf>,
+    modules: HashMap<SourceOrigin, Rc<Module<'src>>>,
+    loading: HashSet<SourceOrigin>,
+    resolved_paths: HashMap<PathBuf, Rc<Module<'src>>>,
+}
+
+struct Module<'src> {
+    structure: Struct<'src>,
+    children: HashMap<&'src str, Rc<Module<'src>>>,
+    exports: HashMap<&'src str, Option<Fixity>>,
+    initialized: OnceCell<Env<'src>>,
+}
+
+impl<'src> Module<'src> {
+    fn bindings(&self) -> Result<&Env<'src>, Diagnostic> {
+        if let Some(env) = self.initialized.get() {
+            return Ok(env);
+        }
+        let (env, _) = interp::field_scope(&self.structure)?;
+        Ok(self.initialized.get_or_init(|| env))
+    }
+
+    fn value(&self) -> Rc<Value<'src>> {
+        Rc::new(Value::Struct(self.structure.clone()))
+    }
+}
+
+struct ImportScope<'src> {
+    env: Env<'src>,
+    specs: Vec<OpSpec<'src>>,
+    namespaces: HashMap<&'src str, Rc<Module<'src>>>,
+}
+
+impl<'src> ImportScope<'src> {
+    fn bind(&mut self, name: &'src str, fixity: Option<Fixity>, value: Rc<Value<'src>>) {
+        self.env.insert_mut(name, value);
+        self.specs.push(Binder { name, fixity }.into());
+        self.namespaces.remove(name);
+    }
+
+    fn namespace(&mut self, name: &'src str, module: Rc<Module<'src>>) {
+        self.bind(name, None, module.value());
+        self.namespaces.insert(name, module);
+    }
+
+    fn symbol(
+        &mut self,
+        module: &Module<'src>,
+        name: Spanned<&'src str>,
+    ) -> Result<(), Diagnostic> {
+        let fixity = module.exports.get(name.value).ok_or_else(|| {
+            Diagnostic::new(
+                name.span,
+                format!("Module does not export `{}`", name.value),
+            )
+        })?;
+        let env = module
+            .bindings()
+            .map_err(|error| error.with_related(name.span, "Imported here"))?;
+        self.bind(name.value, *fixity, Rc::clone(&env[name.value]));
+        Ok(())
+    }
 }
 
 impl<'src> Imports<'src> {
     pub fn new(options: RunOptions) -> Self {
         Self {
             options,
-            bundled: HashMap::new(),
             io_constructors: None,
             modules: HashMap::new(),
+            loading: HashSet::new(),
             resolved_paths: HashMap::new(),
         }
     }
@@ -61,7 +120,7 @@ impl<'src> Imports<'src> {
             for &bundled in BUNDLED_MODULES {
                 if let Some(name) = bundled.prelude_name {
                     let module = self.load_bundled(sources, bundled, None)?;
-                    env.insert_mut(name, Rc::new(Value::Struct(module)));
+                    env.insert_mut(name, module.value());
                 }
             }
         }
@@ -72,33 +131,104 @@ impl<'src> Imports<'src> {
         self.io_constructors
     }
 
+    pub fn install(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+        imports: Vec<Spanned<Import<'src>>>,
+        env: Env<'src>,
+        specs: Vec<OpSpec<'src>>,
+    ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
+        let scope = self.import_scope(sources, imports, env, specs)?;
+        Ok((scope.env, scope.specs))
+    }
+
+    fn import_scope(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+        imports: Vec<Spanned<Import<'src>>>,
+        env: Env<'src>,
+        specs: Vec<OpSpec<'src>>,
+    ) -> Result<ImportScope<'src>, Diagnostic> {
+        let mut scope = ImportScope {
+            env,
+            specs,
+            namespaces: HashMap::new(),
+        };
+
+        for Spanned {
+            value:
+                Import {
+                    root,
+                    tail,
+                    symbols,
+                },
+            span,
+        } in imports
+        {
+            let mut module = self.load(sources, root.value, span)?;
+            let tail = tail.as_slice();
+            let (parents, last) = if symbols.is_none() {
+                tail.split_last()
+                    .map_or((tail, None), |(last, parents)| (parents, Some(last)))
+            } else {
+                (tail, None)
+            };
+
+            for part in parents {
+                module = module.children.get(part.value).cloned().ok_or_else(|| {
+                    Diagnostic::new(
+                        part.span,
+                        format!("Module has no submodule `{}`", part.value),
+                    )
+                })?;
+            }
+
+            if let Some(symbols) = symbols {
+                for symbol in symbols {
+                    scope.symbol(&module, symbol)?;
+                }
+            } else if let Some(last) = last {
+                if let Some(child) = module.children.get(last.value) {
+                    scope.namespace(last.value, Rc::clone(child));
+                } else {
+                    scope.symbol(&module, *last)?;
+                }
+            } else {
+                scope.namespace(root.value, module);
+            }
+        }
+
+        Ok(scope)
+    }
+
     fn load_bundled(
         &mut self,
         sources: &mut SourceMap<'src>,
         BundledModule { path, text, .. }: BundledModule,
         imported_at: Option<Span>,
-    ) -> Result<Struct<'src>, Diagnostic> {
-        if let Some(module) = self.bundled.get(path) {
-            return Ok(module.clone());
+    ) -> Result<Rc<Module<'src>>, Diagnostic> {
+        let module = self.load_source(
+            sources,
+            SourceOrigin::Bundled(path),
+            path.into(),
+            imported_at,
+            || Ok(text.into()),
+        )?;
+        if path == STD_IO.path && self.io_constructors.is_none() {
+            self.io_constructors = Some(IoConstructors::from_bindings(
+                module.bindings()?,
+                module.structure.body.span,
+            )?);
         }
-
-        let (directory, _) = path.rsplit_once('/').unwrap();
-        let source = sources.add(path.into(), SourceOrigin::Bundled(directory), text.into());
-        let module = parse_module(source, imported_at)?;
-
-        if path == STD_IO.path {
-            self.io_constructors = Some(IoConstructors::from_module(&module)?);
-        }
-        self.bundled.insert(path, module.clone());
         Ok(module)
     }
 
-    pub fn load(
+    fn load(
         &mut self,
         sources: &mut SourceMap<'src>,
         name: &str,
         span: Span,
-    ) -> Result<Struct<'src>, Diagnostic> {
+    ) -> Result<Rc<Module<'src>>, Diagnostic> {
         if name == "std" {
             if !self.options.std_enabled {
                 return Err(Diagnostic::new(
@@ -110,10 +240,10 @@ impl<'src> Imports<'src> {
             return self.load_bundled(sources, STD_ROOT, Some(span));
         }
 
-        // A `mod` inside an exported function still uses its defining file,
-        // and a bundled module never resolves a child on the local filesystem.
+        // A bundled module never resolves a child on the local filesystem.
         let directory = match sources.origin(span) {
-            SourceOrigin::Bundled(directory) => {
+            SourceOrigin::Bundled(path) => {
+                let (directory, _) = path.rsplit_once('/').unwrap();
                 let file = format!("{directory}/{name}.eel");
                 let index = format!("{directory}/{name}/mod.eel");
                 let module = BUNDLED_MODULES
@@ -132,8 +262,8 @@ impl<'src> Imports<'src> {
         };
 
         let base = directory.join(name);
-        if let Some(canonical) = self.resolved_paths.get(&base) {
-            return Ok(self.modules[canonical].clone());
+        if let Some(module) = self.resolved_paths.get(&base) {
+            return Ok(Rc::clone(module));
         }
 
         let file = base.with_extension("eel");
@@ -171,23 +301,75 @@ impl<'src> Imports<'src> {
         };
 
         let canonical = fs::canonicalize(&requested).map_err(read_error)?;
-        let module = if let Some(module) = self.modules.get(&canonical) {
-            module.clone()
-        } else {
-            let text = fs::read_to_string(&canonical).map_err(read_error)?;
-            let source = sources.add(
-                requested.to_string_lossy().into_owned(),
-                SourceOrigin::File(canonical.clone()),
-                text,
-            );
+        let module = self.load_source(
+            sources,
+            SourceOrigin::File(canonical.clone()),
+            requested.to_string_lossy().into_owned(),
+            Some(span),
+            || fs::read_to_string(&canonical).map_err(read_error),
+        )?;
 
-            let module = parse_module(source, Some(span))?;
-            self.modules.insert(canonical.clone(), module.clone());
-            module
-        };
-
-        self.resolved_paths.insert(base, canonical);
+        self.resolved_paths.insert(base, Rc::clone(&module));
         Ok(module)
+    }
+
+    fn load_source(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+        origin: SourceOrigin,
+        name: String,
+        imported_at: Option<Span>,
+        read: impl FnOnce() -> Result<String, Diagnostic>,
+    ) -> Result<Rc<Module<'src>>, Diagnostic> {
+        if let Some(module) = self.modules.get(&origin) {
+            return Ok(Rc::clone(module));
+        }
+
+        if !self.loading.insert(origin.clone()) {
+            return Err(Diagnostic::new(
+                imported_at.expect("a cycle closes at an explicit import"),
+                format!("Circular module import of `{name}`"),
+            ));
+        }
+
+        let result = read().and_then(|text| {
+            let source = sources.add(name, origin.clone(), text);
+            let unit = parse_module(source)?;
+
+            let mut scope = self.import_scope(sources, unit.imports, builtin::env(), vec![])?;
+            let body = Rc::new(fixity::resolve(unit.body, &scope.specs));
+            let exports = exported_bindings(&body);
+
+            scope
+                .namespaces
+                .retain(|name, _| !exports.contains_key(name));
+
+            Ok(Rc::new(Module {
+                structure: Struct {
+                    ctor: DefinitionId::Module((body.span.start..body.span.start).into()),
+                    name: None,
+                    body,
+                    args: Rc::default(),
+                    applied_env: scope.env,
+                    initial_fields: scope.namespaces.keys().copied().collect(),
+                },
+                exports,
+                children: scope.namespaces,
+                initialized: OnceCell::new(),
+            }))
+        });
+
+        self.loading.remove(&origin);
+        match result {
+            Ok(module) => {
+                self.modules.insert(origin, Rc::clone(&module));
+                Ok(module)
+            }
+            Err(error) => Err(match imported_at {
+                Some(span) => error.with_related(span, "Imported here"),
+                None => error,
+            }),
+        }
     }
 }
 
@@ -211,28 +393,36 @@ fn is_module_file(path: &Path, span: Span) -> Result<bool, Diagnostic> {
 
 fn parse_module<'src>(
     source: &Source<'src>,
-    imported_at: Option<Span>,
-) -> Result<Struct<'src>, Diagnostic> {
-    let import_error = |diagnostic: Diagnostic| match imported_at {
-        Some(span) => diagnostic.with_related(span, "Imported here"),
-        None => diagnostic,
-    };
-
+) -> Result<WithImports<'src, Spanned<SyntaxExpr<'src>>>, Diagnostic> {
     let tokens = source
         .lex()
-        .map_err(|errors| import_error(errors.into_iter().next().unwrap()))?;
+        .map_err(|errors| errors.into_iter().next().unwrap())?;
     let (expr, _) = parse::expr_and_item_parsers();
-    let syntax = expr
+
+    parse::with_imports(expr)
         .parse(tokens.as_slice().map(source.eof(), Spanned::as_parts))
         .into_result()
-        .map_err(|errors| import_error(errors.into_iter().next().unwrap().into()))?;
+        .map_err(|errors| errors.into_iter().next().unwrap().into())
+}
 
-    Ok(Struct {
-        ctor: DefinitionId::Module((syntax.span.start..syntax.span.start).into()),
-        name: None,
-        body: Rc::new(fixity::resolve(syntax, &[])),
-        args: Rc::default(),
-        applied_env: builtin::env(),
-        param_names: Rc::default(),
-    })
+fn exported_bindings<'src>(mut expr: &Spanned<Expr<'src>>) -> HashMap<&'src str, Option<Fixity>> {
+    let mut exports = HashMap::new();
+    loop {
+        expr = match &expr.value {
+            Expr::Let(Let { patt, body, .. }) => {
+                patt.value.visit_binders(&mut |binder| {
+                    exports.insert(binder.name, binder.fixity);
+                });
+                body
+            }
+            Expr::LetRec(LetRec { bindings, body }) => {
+                exports.extend(bindings.iter().map(|member| {
+                    let Binder { name, fixity } = member.binder.value;
+                    (name, fixity)
+                }));
+                body
+            }
+            _ => return exports,
+        };
+    }
 }

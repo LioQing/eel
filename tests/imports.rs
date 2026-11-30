@@ -69,16 +69,17 @@ fn bundled_io_is_available_by_default_without_global_exports() {
 #[test]
 fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
     let project = Project::new();
-    project.write("producer.eel", "let plan = mod std.io.print(42).\nunit");
+    project.write(
+        "producer.eel",
+        "mod std.io.print\nlet plan = print(42).\nunit",
+    );
     let source =
-        "let (Io, Print) = (io.Io, io.Print)\ncase mod producer.plan { Io(Print(x)) => x }";
+        "mod producer.plan\nlet (Io, Print) = (io.Io, io.Print)\ncase plan { Io(Print(x)) => x }";
     project.write("main.eel", source);
     assert_exit(&project.run("main.eel"), 42, "", "");
 
     assert_success(
-        &project.repl(
-            "let (Io, Print) = (io.Io, io.Print)\ncase mod std.io.print(42). { Io(Print(x)) => x }\n",
-        ),
+        &project.repl("mod std.io.{Io, Print, print}\ncase print(42). { Io(Print(x)) => x }\n"),
         "42\n",
         "",
     );
@@ -87,9 +88,9 @@ fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
 #[test]
 fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
     let project = Project::new();
-    project.write("local/mod.eel", "let io = mod io\nunit");
+    project.write("local/mod.eel", "mod io\nunit");
     project.write("local/io.eel", include_str!("../src/std/io.eel"));
-    project.write("main.eel", "io.Io(mod local.io.Print(42))");
+    project.write("main.eel", "mod local.io.Print\nio.Io(Print(42))");
     assert_failure(&project.run("main.eel"), "did not match value Print(");
 }
 
@@ -102,7 +103,7 @@ fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
         "Variable `io` not found",
     );
 
-    project.write("main.eel", "let io = mod std.io\nio.print(42).");
+    project.write("main.eel", "mod std.io\nio.print(42).");
     assert_success(
         &project.run_with_args("main.eel", &["--no-prelude"]),
         "42\n",
@@ -114,7 +115,7 @@ fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
     );
 
     let output = project.repl_with_args(
-        "io\nlet io = mod std.io\nio.print(42).\n",
+        "io\nmod std.io.{ print, return, }\nlet x <- return(42). print(x).\n",
         &["--no-prelude"],
     );
     assert!(output.status.success(), "{output:?}");
@@ -127,8 +128,8 @@ fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
 fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
     let project = Project::new();
     project.write("local/effects.eel", "let answer = 40\nunit");
-    project.write("local/mod.eel", "let effects = mod effects\nunit");
-    project.write("main.eel", "mod local.effects.answer + 2");
+    project.write("local/mod.eel", "mod effects\nunit");
+    project.write("main.eel", "mod local.effects.answer\nanswer + 2");
     assert_exit(
         &project.run_with_args("main.eel", &["--no-std"]),
         42,
@@ -142,14 +143,14 @@ fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
         "Variable `io` not found",
     );
 
-    project.write("main.eel", "mod std.io.answer");
+    project.write("main.eel", "mod std.io.print\nunit");
     assert_failure(
         &project.run_with_args("main.eel", &["--no-std"]),
         "bundled standard library is disabled (--no-std)",
     );
 
     let output = project.repl_with_args(
-        "io\nmod std.io\nmod local.effects.answer + 2\n",
+        "io\nmod std.io\nmod local.effects.answer\nanswer + 2\n",
         &["--no-std"],
     );
     assert!(output.status.success(), "{output:?}");
@@ -165,10 +166,10 @@ fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
 #[test]
 fn unknown_bundled_module_does_not_fall_back_to_the_filesystem() {
     let project = Project::new();
-    project.write("std/mod.eel", "let unknown = mod unknown\nunit");
+    project.write("std/mod.eel", "mod unknown\nunit");
     project.write("std/unknown.eel", "42");
-    project.write("main.eel", "mod std.unknown.");
-    assert_failure(&project.run("main.eel"), "Struct has no field `unknown`");
+    project.write("main.eel", "mod std.unknown\nunit");
+    assert_failure(&project.run("main.eel"), "Module does not export `unknown`");
 }
 
 impl Drop for Project {
@@ -178,7 +179,7 @@ impl Drop for Project {
 }
 
 #[test]
-fn imports_are_lazy_structs_with_fields_and_a_result() {
+fn namespaces_keep_fields_and_a_result_while_symbol_imports_skip_the_result() {
     let project = Project::new();
     project.write(
         "list_🦀.eel",
@@ -188,92 +189,79 @@ fn imports_are_lazy_structs_with_fields_and_a_result() {
     );
     project.write(
         "main.eel",
-        "let list = mod list_🦀\n\
-         let never_called = fn() { mod missing }\n\
-         list.length(list.nil()). + list.",
+        "mod list_🦀\n\
+         list_🦀.length(list_🦀.nil()). + list_🦀.",
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 
     project.write("list_🦀.eel", "let value = 42\n1 / 0");
-    project.write("main.eel", "mod list_🦀.value");
+    project.write("main.eel", "mod list_🦀.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
 }
 
 #[test]
 fn directory_modules_share_constructors_across_field_and_dotted_access() {
     let project = Project::new();
-    project.write(
-        "nested/mod.eel",
-        "let list = mod list\nlet producer = mod producer\nunit",
-    );
+    project.write("nested/mod.eel", "mod list\nmod producer\nunit");
     project.write(
         "nested/list.eel",
         "let nil = fn() unit\nlet length = fn(xs) case xs { nil() => 42 }\nunit",
     );
     project.write(
         "nested/producer.eel",
-        "let make = fn() { mod list.nil() }\nunit",
+        "mod list.nil\nlet make = fn() nil()\nunit",
     );
     project.write(
         "main.eel",
-        "let producer = mod nested.producer\n\
-         let nested = mod nested\n\
+        "mod nested.producer.make\n\
+         mod nested\n\
          let list = nested.list\n\
-         list.length(producer.make().).",
+         list.length(make().).",
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 }
 
 #[test]
-fn dotted_lookup_traverses_only_re_exported_fields() {
+fn dotted_imports_traverse_only_exposed_submodules() {
     let project = Project::new();
-    project.write("outer/mod.eel", "let inner = mod inner\nunit");
-    project.write("outer/inner/mod.eel", "let public = mod public\nunit");
+    project.write("outer/mod.eel", "mod inner\nunit");
+    project.write("outer/inner/mod.eel", "mod public\nunit");
     project.write("outer/inner/public.eel", "let answer = 42\nunit");
     project.write("outer/inner/private.eel", "let answer = 43\nunit");
-    project.write(
-        "main.eel",
-        "let public = mod outer.inner.public\npublic.answer",
-    );
+    project.write("main.eel", "mod outer.inner.public\npublic.answer");
     assert_exit(&project.run("main.eel"), 42, "", "");
 
-    project.write("main.eel", "mod outer.inner.private.answer");
-    assert_failure(&project.run("main.eel"), "Struct has no field `private`");
-    project.write(
-        "main.eel",
-        "let outer = mod outer\nouter.inner.private.answer",
+    project.write("main.eel", "mod outer.inner.private.answer\nanswer");
+    assert_failure(
+        &project.run("main.eel"),
+        "Module has no submodule `private`",
     );
+    project.write("main.eel", "mod outer\nouter.inner.private.answer");
     assert_failure(&project.run("main.eel"), "Struct has no field `private`");
 
-    project.write("main.eel", "let public = mod outer.inner.public\nouter");
+    project.write("main.eel", "mod outer.inner.public\nouter");
     assert_failure(&project.run("main.eel"), "Variable `outer` not found");
 
-    project.write(
-        "consumer/mod.eel",
-        "let public = mod outer.inner.public\nunit",
-    );
-    project.write("consumer/outer/mod.eel", "let inner = mod inner\nunit");
-    project.write(
-        "consumer/outer/inner/mod.eel",
-        "let public = mod public\nunit",
-    );
+    project.write("consumer/mod.eel", "mod outer.inner.public\nunit");
+    project.write("consumer/outer/mod.eel", "mod inner\nunit");
+    project.write("consumer/outer/inner/mod.eel", "mod public\nunit");
     project.write("consumer/outer/inner/public.eel", "let answer = 44\nunit");
-    project.write("main.eel", "mod consumer.public.answer");
+    project.write("main.eel", "mod consumer.public.answer\nanswer");
     assert_exit(&project.run("main.eel"), 44, "", "");
-    project.write("main.eel", "mod consumer.outer");
-    assert_failure(&project.run("main.eel"), "Struct has no field `outer`");
+    project.write("main.eel", "mod consumer.outer\nunit");
+    assert_failure(&project.run("main.eel"), "Module does not export `outer`");
 }
 
 #[test]
 fn directory_lookup_requires_mod_eel_and_rejects_ambiguous_names() {
     let project = Project::new();
     project.write("library/child.eel", "let answer = 42\nunit");
-    project.write("main.eel", "mod library.child.answer");
+    project.write("main.eel", "mod library.child.answer\nanswer");
     let output = project.run("main.eel");
     assert_failure(&output, "Module `library` not found");
     assert!(String::from_utf8_lossy(&output.stderr).contains("mod.eel"));
 
-    project.write("library/mod.eel", "let child = mod child\nunit");
+    project.write("library/mod.eel", "mod child\nunit");
     assert_exit(&project.run("main.eel"), 42, "", "");
 
     project.write("library.eel", "unit");
@@ -284,25 +272,120 @@ fn directory_lookup_requires_mod_eel_and_rejects_ambiguous_names() {
 fn modules_do_not_capture_callers_or_run_io_on_import() {
     let project = Project::new();
     project.write("isolated.eel", "let value = secret\nunit");
-    project.write("main.eel", "let secret = 42\nmod isolated.value");
+    project.write(
+        "main.eel",
+        "mod isolated.value\nlet secret = 42\nvalue + secret",
+    );
     let output = project.run("main.eel");
     assert_failure(&output, "Variable `secret` not found");
     assert!(String::from_utf8_lossy(&output.stderr).contains("isolated.eel:1:13"));
 
     project.write(
         "action.eel",
-        "let io = mod std.io\nlet value = 42\nio.print(value).",
+        "mod std.io.print\nlet value = 42\nprint(value).",
     );
-    project.write("main.eel", "mod action.value");
+    project.write("main.eel", "mod action.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
-    project.write("main.eel", "mod action.");
+    project.write("main.eel", "mod action\naction.");
     assert_success(&project.run("main.eel"), "42\n", "");
+}
+
+#[test]
+fn imports_inherit_fixity_in_files_modules_and_the_repl() {
+    let project = Project::new();
+    project.write(
+        "ops.eel",
+        "let (opr 75 sub, two) = (-, 2)\nlet { opl 60 div = fn(a, b) { a / b } }\nunit",
+    );
+    project.write(
+        "library.eel",
+        "mod ops.{ sub, two, div }\nlet result = (40 + 10 sub 3 sub two div 2)\nunit",
+    );
+    project.write(
+        "main.eel",
+        "mod ops.{ sub, two, div }\nmod library.result\n\
+         if result == 24 { (40 + 10 sub 3 sub two div 2) + 18 } else { 0 }",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+
+    assert_success(
+        &project.repl(
+            "mod ops.{ sub, two, div }\n40 + 10 sub 3 sub two div 2\n\
+             let sub = -\n10 sub 3 sub two\n",
+        ),
+        "24\n5\n",
+        "",
+    );
+}
+
+#[test]
+fn only_top_level_let_bindings_can_be_imported_as_symbols() {
+    let project = Project::new();
+    project.write(
+        "m.eel",
+        "mod std.io.{ print, return }\n\
+         let io_print = print(1).\n\
+         { let hidden = 42 hidden }",
+    );
+    project.write(
+        "main.eel",
+        "mod std.io.return\n\
+         mod m.io_print let io_next = io_print.bind(fn(_) { return(42). }).\nio_next",
+    );
+    assert_exit(&project.run("main.eel"), 42, "1\n", "");
+
+    for (path, message) in [
+        ("m.io_print.bind", "Module has no submodule `io_print`"),
+        ("m.io_print.{ bind }", "Module has no submodule `io_print`"),
+        ("m.hidden", "Module does not export `hidden`"),
+        ("m.print", "Module does not export `print`"),
+    ] {
+        project.write("main.eel", &format!("mod {path}\nunit"));
+        assert_failure(&project.run("main.eel"), message);
+    }
+}
+
+#[test]
+fn imports_are_checked_statically_and_only_allowed_before_the_body() {
+    let project = Project::new();
+    project.write("m.eel", "let value = 42\nunit");
+    for source in [
+        "let m = mod m\nunit",
+        "let x = 42\nmod m.value\nx",
+        "if false { mod m.value } else { 42 }",
+        "let never_called = fn() { mod m.value }\nunit",
+        "mod m.{}\nunit",
+        "mod m.{ value,, }\nunit",
+        "mod m.value.",
+        "mod m.value(42).",
+    ] {
+        project.write("main.eel", source);
+        assert_failure(&project.run("main.eel"), "Parsing failed");
+    }
+    project.write("main.eel", "mod missing\nio.print(42).");
+    assert_failure(&project.run("main.eel"), "Module `missing` not found");
+    project.write("main.eel", "mod m.{ value, missing }\nio.print(value).");
+    assert_failure(&project.run("main.eel"), "Module does not export `missing`");
+}
+
+#[test]
+fn imported_modules_require_an_expression_body() {
+    let project = Project::new();
+    project.write("main.eel", "mod m\nunit");
+    project.write("child.eel", "unit");
+
+    for body in ["", "mod child", "let value = 42", "let { f = fn() unit }"] {
+        project.write("m.eel", body);
+        let output = project.run("main.eel");
+        assert_failure(&output, "found end of input");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Imported here"));
+    }
 }
 
 #[test]
 fn import_errors_point_to_the_correct_file() {
     let project = Project::new();
-    project.write("main.eel", "mod bad.");
+    project.write("main.eel", "mod bad\nunit");
     let missing = project.run("main.eel");
     assert_failure(&missing, "Module `bad` not found");
     assert!(String::from_utf8_lossy(&missing.stderr).contains("main.eel:1:1"));
@@ -340,21 +423,16 @@ fn mod_requires_an_unquoted_module_name() {
 }
 
 #[test]
-fn modules_can_refer_back_as_values_but_cannot_force_a_cycle() {
+fn circular_imports_are_rejected_before_the_program_runs() {
     let project = Project::new();
-    project.write("a.eel", "let b = mod b\nlet value = 42\nunit");
-    project.write("b.eel", "let a = mod a\nunit");
-    project.write("main.eel", "mod a.b.a.value");
-    assert_exit(&project.run("main.eel"), 42, "", "");
-
-    project.write("a.eel", "let value = mod b.value\nunit");
-    project.write("b.eel", "let value = mod a.value\nunit");
-    project.write("main.eel", "mod a.value");
-    assert_failure(&project.run("main.eel"), "Circular module evaluation");
+    project.write("a.eel", "mod b\nlet value = 42\nunit");
+    project.write("b.eel", "mod a\nunit");
+    project.write("main.eel", "mod a\nio.print(42).");
+    assert_failure(&project.run("main.eel"), "Circular module import");
 }
 
 #[test]
-fn repl_keeps_imports_and_can_load_more_inside_an_io_action() {
+fn repl_keeps_imports_for_later_submissions_and_io_actions() {
     let project = Project::new();
     project.write(
         "first.eel",
@@ -362,9 +440,10 @@ fn repl_keeps_imports_and_can_load_more_inside_an_io_action() {
     );
     project.write("second.eel", "let value = 22\nunit");
     let output = project.repl(
-        "let first = mod first\n\
-         let xs = mod first.nil()\n\
-         let x <- io.return(first.value(xs).). io.return(x + mod second.value).\n\
+        "mod first\n\
+         let xs = first.nil()\n\
+         mod second.value\n\
+         let x <- io.return(first.value(xs).). io.return(x + value).\n\
          first.value(xs). + it\n",
     );
     assert_success(&output, "42\n62\n", "");

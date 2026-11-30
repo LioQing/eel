@@ -24,12 +24,7 @@ fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<String>> {
 #[track_caller]
 fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
     let syntax = parse_expr(src).unwrap_or_else(|errors| panic!("{src}: {errors:?}"));
-    let mut no_imports = |_, span| Err(Diagnostic::new(span, "Unexpected import in language test"));
-    interp::eval(
-        &fixity::resolve(syntax, &[]),
-        builtin::env(),
-        &mut ModuleContext::new(&mut no_imports),
-    )
+    interp::eval(&fixity::resolve(syntax, &[]), builtin::env())
 }
 
 #[track_caller]

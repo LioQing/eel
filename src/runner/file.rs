@@ -84,7 +84,7 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
     let eoi = source.eof();
 
     let (expr, _) = parse::expr_and_item_parsers();
-    let (syntax, parse_errs) = expr
+    let (syntax, parse_errs) = parse::with_imports(expr)
         .parse(toks.as_slice().map(eoi, Spanned::as_parts))
         .into_output_errors();
 
@@ -95,25 +95,32 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
         return Err(RunError::Parse);
     }
 
-    let expr = fixity::resolve(syntax.ok_or(RunError::Parse)?, &[]);
-
+    let unit = syntax.ok_or(RunError::Parse)?;
     let mut output = io::stdout().lock();
     let mut diagnostics = io::stderr().lock();
 
     let mut imports = Imports::new(options);
-    let result = imports
+    let (env, specs) = match imports
         .initial_env(&mut sources)
-        .map_err(ActionError::Diagnostic)
-        .and_then(|env| {
-            io_action::eval_and_run(
-                &expr,
-                env,
-                &mut imports,
-                &mut sources,
-                &mut output,
-                &mut diagnostics,
-            )
-        });
+        .and_then(|env| imports.install(&mut sources, unit.imports, env, vec![]))
+    {
+        Ok(scope) => scope,
+        Err(error) => {
+            sources
+                .write_diagnostics([error], &mut diagnostics)
+                .map_err(RunError::Output)?;
+            return Err(RunError::Runtime);
+        }
+    };
+
+    let expr = fixity::resolve(unit.body, &specs);
+    let result = io_action::eval_and_run(
+        &expr,
+        env,
+        imports.io_constructors(),
+        &mut output,
+        &mut diagnostics,
+    );
 
     let value = match result {
         Ok(value) => value,

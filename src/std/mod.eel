@@ -1,2 +1,2 @@
-let io = mod io
+mod io
 unit

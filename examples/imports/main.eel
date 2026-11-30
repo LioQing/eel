@@ -1,5 +1,5 @@
-let cons = mod collections.cons
+mod collections.cons.{ cons, nil, length }
 
-let xs = cons.cons(1, cons.cons(2, cons.nil()))
+let xs = cons(1, cons(2, nil()))
 
-io.print(cons.length(xs).).
+io.print(length(xs).).

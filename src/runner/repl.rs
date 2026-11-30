@@ -9,7 +9,7 @@ use typed_arena::Arena;
 use crate::{
     RunOptions,
     lang::{
-        declare::{Env, LetItem, ModuleContext, OpSpec, ReplItem, Spanned, Value},
+        declare::{Env, LetItem, OpSpec, ReplItem, Spanned, Value},
         diagnostic::Diagnostic,
         fixity, interp, parse,
     },
@@ -24,6 +24,7 @@ use super::{
 const HELP: &str = "\
 Enter an expression to evaluate it, `let pattern = expression` to bind the matched names,
 `let { foo = fn(...) ... bar = fn(...) ... }` to define a recursive function group.
+Use `mod path` or `mod path.{ name, other }` to import at the start of a submission.
 :help       Show this help
 :quit, :q   Exit the REPL
 :{          Begin multiline input
@@ -162,22 +163,30 @@ impl<'src> Session<'src> {
         }
 
         let eoi = source.eof();
-        let (_, item_parser) = parse::expr_and_item_parsers();
-        let item = item_parser
+        let (_, item) = parse::expr_and_item_parsers();
+        let unit = parse::with_imports(item.map(Some).or(end().map(|_| None)))
             .parse(toks.as_slice().map(eoi, Spanned::as_parts))
             .into_result()
             .map_err(|errors| {
                 SubmitError::Diagnostics(errors.into_iter().map(Into::into).collect())
             })?;
 
-        match item {
-            ReplItem::Expr(expr) => {
-                let expr = fixity::resolve(expr, &self.specs);
+        let (mut env, mut specs) = self
+            .imports
+            .install(
+                &mut self.sources,
+                unit.imports,
+                self.env.clone(),
+                self.specs.clone(),
+            )
+            .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
+        let result = match unit.body {
+            Some(ReplItem::Expr(expr)) => {
+                let expr = fixity::resolve(expr, &specs);
                 let value = match io_action::eval_and_run(
                     &expr,
-                    self.env.clone(),
-                    &mut self.imports,
-                    &mut self.sources,
+                    env.clone(),
+                    self.imports.io_constructors(),
                     output,
                     diagnostics,
                 ) {
@@ -188,29 +197,31 @@ impl<'src> Session<'src> {
                     Err(ActionError::Output(error)) => return Err(SubmitError::Output(error)),
                 };
 
-                self.env.insert_mut("it", Rc::clone(&value));
+                env.insert_mut("it", Rc::clone(&value));
 
                 // An implicit binding shadows any explicit fixity for `it`.
-                self.specs.retain(|spec| spec.name != "it");
-                Ok(Some(value))
+                specs.retain(|spec| spec.name != "it");
+                Some(value)
             }
-            ReplItem::Let(LetItem { patt, init }) => {
-                let (expr, specs) = fixity::resolve_let(&patt.value, init, &self.specs);
-                let mut load_module = |path, span| self.imports.load(&mut self.sources, path, span);
-                let mut modules = ModuleContext::new(&mut load_module);
-                interp::bind(&patt, &expr, &mut self.env, &mut modules)
+            Some(ReplItem::Let(LetItem { patt, init })) => {
+                let (expr, next_specs) = fixity::resolve_let(&patt.value, init, &specs);
+                interp::bind(&patt, &expr, &mut env)
                     .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
-                self.specs = specs;
-                Ok(None)
+                specs = next_specs;
+                None
             }
-            ReplItem::LetRec(members) => {
-                let (members, specs) = fixity::resolve_let_rec(members, &self.specs);
-                interp::bind_rec_group(&members, &mut self.env)
+            Some(ReplItem::LetRec(members)) => {
+                let (members, next_specs) = fixity::resolve_let_rec(members, &specs);
+                interp::bind_rec_group(&members, &mut env)
                     .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
-                self.specs = specs;
-                Ok(None)
+                specs = next_specs;
+                None
             }
-        }
+            None => None,
+        };
+        self.env = env;
+        self.specs = specs;
+        Ok(result)
     }
 }
 
@@ -327,6 +338,16 @@ mod tests {
         assert_result(&mut session, "10 sub 3 sub 2", 9);
         assert!(submit(&mut session, "let sub = -").unwrap().is_none());
         assert_result(&mut session, "10 sub 3 sub 2", 5);
+    }
+
+    #[test]
+    fn test_failed_grouped_import_leaves_repl_bindings_unchanged() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        assert_result(&mut session, "42", 42);
+        expect_diagnostics(&mut session, "mod std.io.{ print, missing }");
+        expect_diagnostics(&mut session, "print");
+        assert_result(&mut session, "it", 42);
     }
 
     #[test]

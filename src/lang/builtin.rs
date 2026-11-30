@@ -127,7 +127,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 set_expr_span(body, span);
             }
             Expr::Scope(body) => set_expr_span(body, span),
-            Expr::Err | Expr::Lit(_) | Expr::Var(_) | Expr::Mod(_) | Expr::Builtin(_) => {}
+            Expr::Err | Expr::Lit(_) | Expr::Var(_) | Expr::Builtin(_) => {}
         }
     }
 
@@ -516,13 +516,7 @@ mod tests {
     use chumsky::prelude::*;
 
     use super::*;
-    use crate::lang::interp;
-
-    fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
-        let mut no_module_loader = |_, span| Err(Diagnostic::new(span, "No module loader"));
-        let mut modules = ModuleContext::new(&mut no_module_loader);
-        interp::eval(expr, env, &mut modules)
-    }
+    use crate::lang::interp::eval;
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -1261,7 +1255,7 @@ mod tests {
             body: Rc::new(spanned(Expr::Lit(Value::Prim(Prim::Int(3))))),
             args,
             applied_env,
-            param_names: Rc::from(["a", "b"]),
+            initial_fields: Rc::from(["a", "b"]),
         });
         for (a, b) in [
             (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Float(1.0))),

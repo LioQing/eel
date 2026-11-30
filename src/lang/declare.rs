@@ -203,6 +203,18 @@ mod parse {
     pub use ops::*;
     pub use patt::*;
 
+    #[derive(Debug, Clone)]
+    pub struct Import<'src> {
+        pub root: Spanned<&'src str>,
+        pub tail: Vec<Spanned<&'src str>>,
+        pub symbols: Option<Vec<Spanned<&'src str>>>,
+    }
+
+    pub struct WithImports<'src, T> {
+        pub imports: Vec<Spanned<Import<'src>>>,
+        pub body: T,
+    }
+
     mod patt {
         use super::*;
 
@@ -912,8 +924,9 @@ mod fixity {
         pub body: Rc<Spanned<Expr<'src>>>,
         pub args: StructArgs<'src>,
         pub applied_env: Env<'src>,
-        // Includes destructured names, but not captured or recursive names.
-        pub param_names: Rc<[&'src str]>,
+        // Parameters for calls, or imported namespaces for modules. Other
+        // captured names are not exposed as fields.
+        pub initial_fields: Rc<[&'src str]>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1061,7 +1074,6 @@ mod fixity {
         Err,
         Lit(Value<'src>),
         Var(&'src str),
-        Mod(&'src str),
         Tuple(Vec<Spanned<Self>>),
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
@@ -1080,7 +1092,6 @@ mod fixity {
                 Expr::Err => write!(f, "<error>"),
                 Expr::Lit(value) => write!(f, "{value}"),
                 Expr::Var(ident) => write!(f, "{ident}"),
-                Expr::Mod(name) => write!(f, "mod {name}"),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Expr::Call(Call { callee, args, .. }) => write!(
                     f,
@@ -1175,7 +1186,6 @@ mod fixity {
                 (Expr::Err, Expr::Err) => true,
                 (Expr::Lit(l), Expr::Lit(r)) => l.spanless_eq(r),
                 (Expr::Var(l), Expr::Var(r)) => l == r,
-                (Expr::Mod(l), Expr::Mod(r)) => l == r,
                 (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
                 (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
                 (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
@@ -1192,28 +1202,9 @@ mod fixity {
 }
 
 mod interp {
-    use std::collections::HashSet;
-
     use super::*;
 
     pub type Env<'src> = rpds::HashTrieMap<&'src str, Rc<Value<'src>>>;
-
-    type LoadModule<'loader, 'src> =
-        dyn FnMut(&'src str, Span) -> Result<Struct<'src>, Diagnostic> + 'loader;
-
-    pub struct ModuleContext<'loader, 'src> {
-        pub load_module: &'loader mut LoadModule<'loader, 'src>,
-        pub active_modules: HashSet<(Span, Option<&'src str>)>,
-    }
-
-    impl<'loader, 'src> ModuleContext<'loader, 'src> {
-        pub fn new(load_module: &'loader mut LoadModule<'loader, 'src>) -> Self {
-            Self {
-                load_module,
-                active_modules: HashSet::new(),
-            }
-        }
-    }
 
     #[derive(Debug, Clone, PartialEq)]
     pub struct Binding<'src> {

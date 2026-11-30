@@ -24,13 +24,9 @@ fn insert_bindings<'src>(env: &mut Env<'src>, bindings: impl IntoIterator<Item =
 fn prepare_closure_call<'src, T>(
     closure: &Closure<'src>,
     args: impl ExactSizeIterator<Item = T>,
-    mut evaluate: impl FnMut(
-        T,
-        &mut ModuleContext<'_, 'src>,
-    ) -> Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>,
+    mut evaluate: impl FnMut(T) -> Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>,
     call_span: Span,
     callee_span: Span,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Result<Struct<'src>, Diagnostic> {
     let name = closure.name;
     let ClosureDef { params, body, .. } = closure.definition();
@@ -60,9 +56,9 @@ fn prepare_closure_call<'src, T>(
         .iter()
         .zip(args)
         .map(|(patt, arg)| {
-            let (value, span) = evaluate(arg, modules)?;
+            let (value, span) = evaluate(arg)?;
             let bindings =
-                require_match(patt, &value, &pattern_env, modules).map_err(|error| match span {
+                require_match(patt, &value, &pattern_env).map_err(|error| match span {
                     Some(span) => error.with_related(span, "Argument passed here"),
                     None => error,
                 })?;
@@ -85,7 +81,7 @@ fn prepare_closure_call<'src, T>(
         body,
         args,
         applied_env,
-        param_names: param_names.into(),
+        initial_fields: param_names.into(),
     })
 }
 
@@ -106,55 +102,32 @@ fn align_fields<'a, 'src, T>(
     )
 }
 
-fn access_field<'src>(
+/// Evaluates the outer declarations without forcing the final expression.
+pub fn field_scope<'src>(
     applied: &Struct<'src>,
-    requested: &'src str,
-    span: Span,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Result<(Env<'src>, std::collections::HashSet<&'src str>), Diagnostic> {
-    let key = match applied.ctor {
-        DefinitionId::Module(id) => Some((id, Some(requested))),
-        _ => None,
-    };
-
-    if let Some(key) = key
-        && !modules.active_modules.insert(key)
-    {
-        return Err(Diagnostic::new(span, "Circular module evaluation")
-            .with_related(key.0, "Module defined here"));
+    let mut applied_env = applied.applied_env.clone();
+    let mut names: std::collections::HashSet<_> = applied.initial_fields.iter().copied().collect();
+    let mut expr = applied.body.as_ref();
+    loop {
+        expr = match &expr.value {
+            Expr::Let(Let { patt, init, body }) => {
+                bind(patt, init, &mut applied_env)?;
+                patt.value.visit_binders(&mut |binder| {
+                    names.insert(binder.name);
+                });
+                body
+            }
+            Expr::LetRec(LetRec { bindings, body }) => {
+                bind_rec_group(bindings, &mut applied_env)?;
+                names.extend(bindings.iter().map(|member| member.binder.value.name));
+                body
+            }
+            _ => break,
+        };
     }
 
-    let result = {
-        let mut applied_env = applied.applied_env.clone();
-        let mut names: std::collections::HashSet<_> = applied.param_names.iter().copied().collect();
-        let mut expr = applied.body.as_ref();
-
-        loop {
-            expr = match &expr.value {
-                Expr::Let(Let { patt, init, body }) => {
-                    bind(patt, init, &mut applied_env, modules)?;
-                    patt.value.visit_binders(&mut |binder| {
-                        names.insert(binder.name);
-                    });
-                    body
-                }
-                Expr::LetRec(LetRec { bindings, body }) => {
-                    bind_rec_group(bindings, &mut applied_env)?;
-                    names.extend(bindings.iter().map(|member| member.binder.value.name));
-                    body
-                }
-                _ => break,
-            };
-        }
-
-        Ok((applied_env, names))
-    };
-
-    if let Some(key) = key {
-        modules.active_modules.remove(&key);
-    }
-
-    result
+    Ok((applied_env, names))
 }
 
 fn match_fields<'a, 'src: 'a, T>(
@@ -162,13 +135,12 @@ fn match_fields<'a, 'src: 'a, T>(
     values: &'a [T],
     value_of: impl Fn(&'a T) -> &'a Rc<Value<'src>>,
     env: &Env<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     // A structural mismatch rules out this arm, even if an earlier field
     // would be invalid as an operator. Report errors only for a matched arm.
     let mut bindings = Ok(vec![]);
     for (patt, value) in align_fields(patterns, values)? {
-        let field = match_patt(patt, value_of(value), env, modules)?;
+        let field = match_patt(patt, value_of(value), env)?;
         bindings = bindings.and_then(|mut bindings| {
             bindings.extend(field?);
             Ok(bindings)
@@ -181,7 +153,6 @@ fn match_members<'src>(
     members: &Option<MemberPatts<'src>>,
     applied: &Struct<'src>,
     env: &Env<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     let Some(members) = members else {
         return Some(Ok(vec![]));
@@ -191,12 +162,7 @@ fn match_members<'src>(
         return Some(Ok(vec![]));
     }
 
-    let (name, span) = members
-        .fields
-        .first()
-        .map_or(("", applied.body.span), |(name, p)| (*name, p.span));
-
-    let (scope, names) = match access_field(applied, name, span, modules) {
+    let (scope, names) = match field_scope(applied) {
         Ok(scope) => scope,
         Err(err) => return Some(Err(err)),
     };
@@ -211,7 +177,7 @@ fn match_members<'src>(
             return None;
         }
 
-        let matched = match_patt(patt, scope.get(name)?, env, modules)?;
+        let matched = match_patt(patt, scope.get(name)?, env)?;
         bindings = bindings.and_then(|mut bindings| {
             bindings.extend(matched?);
             Ok(bindings)
@@ -289,7 +255,6 @@ fn match_patt<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &Rc<Value<'src>>,
     env: &Env<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
@@ -310,9 +275,9 @@ fn match_patt<'src>(
         ),
         (Patt::Or(alternatives), _) => alternatives
             .iter()
-            .find_map(|alternative| match_patt(alternative, value, env, modules)),
+            .find_map(|alternative| match_patt(alternative, value, env)),
         (Patt::Alias(AliasPatt { binder, patt }), _) => {
-            let matched = match_patt(patt, value, env, modules)?;
+            let matched = match_patt(patt, value, env)?;
             Some(
                 validated_binding(binder.value, Rc::clone(value), binder.span).and_then(|alias| {
                     let mut bindings = vec![alias];
@@ -322,14 +287,10 @@ fn match_patt<'src>(
             )
         }
         (Patt::Tuple(patterns), Value::Tuple(elements)) => {
-            match_fields(patterns, elements, |v| v, env, modules)
+            match_fields(patterns, elements, |v| v, env)
         }
-        (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => {
-            match_fields(patterns, &[], |v| v, env, modules)
-        }
-        (Patt::StructWildcard(members), Value::Struct(value)) => {
-            match_members(members, value, env, modules)
-        }
+        (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
+        (Patt::StructWildcard(members), Value::Struct(value)) => match_members(members, value, env),
         (Patt::Struct(patt), Value::Struct(value)) => {
             let Value::Closure(closure) = env.get(patt.name)?.as_ref() else {
                 return None;
@@ -339,14 +300,8 @@ fn match_patt<'src>(
                 return None;
             }
 
-            let args = match_fields(
-                &patt.args.value,
-                &value.args,
-                |arg| &arg.value,
-                env,
-                modules,
-            )?;
-            let members = match_members(&patt.members, value, env, modules)?;
+            let args = match_fields(&patt.args.value, &value.args, |arg| &arg.value, env)?;
+            let members = match_members(&patt.members, value, env)?;
 
             Some(args.and_then(|mut args| {
                 args.extend(members?);
@@ -376,9 +331,8 @@ fn require_match<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &Rc<Value<'src>>,
     env: &Env<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Result<Bindings<'src>, Diagnostic> {
-    match_patt(patt, value, env, modules).ok_or_else(|| {
+    match_patt(patt, value, env).ok_or_else(|| {
         Diagnostic::new(
             patt.span,
             format!("Pattern {} did not match value {value}", patt.value),
@@ -415,11 +369,10 @@ pub fn bind<'src>(
     patt: &Spanned<Patt<'src>>,
     expr: &Spanned<Expr<'src>>,
     env: &mut Env<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Result<(), Diagnostic> {
     let Patt::Var(binder) = patt.value else {
-        let value = Rc::new(eval(expr, env.clone(), modules)?);
-        let bindings = require_match(patt, &value, env, modules)
+        let value = Rc::new(eval(expr, env.clone())?);
+        let bindings = require_match(patt, &value, env)
             .map_err(|error| error.with_related(expr.span, "Initializer supplied here"))?;
 
         insert_bindings(env, bindings);
@@ -442,7 +395,7 @@ pub fn bind<'src>(
             member: 0,
         }),
         _ => {
-            let mut v = eval(expr, env.clone(), modules)?;
+            let mut v = eval(expr, env.clone())?;
             // An alias changes the display and struct name, not the scope.
             if let Value::Closure(closure) = &mut v {
                 closure.name = Some(binder.name);
@@ -497,26 +450,23 @@ pub fn eval_unary_closure<'src>(
     closure: &Closure<'src>,
     arg: Rc<Value<'src>>,
     span: Span,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Result<Value<'src>, Diagnostic> {
     // The runner supplies an evaluated value, not a source-level argument.
     let applied = prepare_closure_call(
         closure,
         std::iter::once(arg),
-        |arg, _| Ok((arg, None)),
+        |arg| Ok((arg, None)),
         span,
         span,
-        modules,
     )?;
-    eval(&applied.body, applied.applied_env, modules)
+    eval(&applied.body, applied.applied_env)
 }
 
 pub fn eval_field<'src>(
-    applied: Struct<'src>,
+    applied: &Struct<'src>,
     field: Spanned<&'src str>,
-    modules: &mut ModuleContext<'_, 'src>,
 ) -> Result<Value<'src>, Diagnostic> {
-    let (applied_env, names) = access_field(&applied, field.value, field.span, modules)?;
+    let (applied_env, names) = field_scope(applied)?;
     applied_env
         .get(field.value)
         .filter(|_| names.contains(field.value))
@@ -527,11 +477,7 @@ pub fn eval_field<'src>(
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
-pub fn eval<'src>(
-    expr: &Spanned<Expr<'src>>,
-    env: Env<'src>,
-    modules: &mut ModuleContext<'_, 'src>,
-) -> Result<Value<'src>, Diagnostic> {
+pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
     Ok(match &expr.value {
         Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
         Expr::Lit(v) => v.clone(),
@@ -539,18 +485,17 @@ pub fn eval<'src>(
             .get(*x)
             .map(|v| v.as_ref().clone())
             .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
-        Expr::Mod(name) => Value::Struct((modules.load_module)(name, expr.span)?),
         Expr::Tuple(elements) => Value::Tuple(
             elements
                 .iter()
-                .map(|element| eval(element, env.clone(), modules).map(Rc::new))
+                .map(|element| eval(element, env.clone()).map(Rc::new))
                 .collect::<Result<_, _>>()?,
         ),
         Expr::Call(Call {
             callee,
             args,
             origin,
-        }) => match eval(callee, env.clone(), modules)? {
+        }) => match eval(callee, env.clone())? {
             Value::Closure(closure) => {
                 if *origin == CallOrigin::Infix {
                     validate_operator_arity(
@@ -562,13 +507,9 @@ pub fn eval<'src>(
                 Value::Struct(prepare_closure_call(
                     &closure,
                     args.value.iter(),
-                    |arg, modules| {
-                        eval(arg, env.clone(), modules)
-                            .map(|value| (Rc::new(value), Some(arg.span)))
-                    },
+                    |arg| eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span))),
                     expr.span,
                     callee.span,
-                    modules,
                 )?)
             }
             v if *origin == CallOrigin::Infix => {
@@ -590,36 +531,12 @@ pub fn eval<'src>(
                 ));
             }
         },
-        Expr::Eval(Eval { operand, field }) => match eval(operand, env, modules)? {
+        Expr::Eval(Eval { operand, field }) => match eval(operand, env)? {
             Value::Prim(receiver) if let Some(field) = field => {
                 builtin::eval_primitive_field(receiver, *field)?
             }
-            Value::Struct(applied) if let Some(field) = field => {
-                eval_field(applied, *field, modules)?
-            }
-            Value::Struct(applied) => {
-                // An import can refer back to an existing module as a value. Reject only
-                // a field or result that depends on itself while it is being evaluated.
-                let key = match applied.ctor {
-                    DefinitionId::Module(id) => Some((id, None)),
-                    _ => None,
-                };
-
-                if let Some(key) = key
-                    && !modules.active_modules.insert(key)
-                {
-                    return Err(Diagnostic::new(expr.span, "Circular module evaluation")
-                        .with_related(key.0, "Module defined here"));
-                }
-
-                let result = eval(&applied.body, applied.applied_env, modules);
-
-                if let Some(key) = key {
-                    modules.active_modules.remove(&key);
-                }
-
-                result?
-            }
+            Value::Struct(applied) if let Some(field) = field => eval_field(&applied, *field)?,
+            Value::Struct(applied) => eval(&applied.body, applied.applied_env)?,
             v => {
                 return Err(Diagnostic::new(
                     expr.span,
@@ -645,7 +562,7 @@ pub fn eval<'src>(
             then_branch,
             else_branch,
         }) => {
-            let v = eval(condition, env.clone(), modules)?;
+            let v = eval(condition, env.clone())?;
             let Value::Prim(Prim::Bool(b)) = v else {
                 return Err(Diagnostic::new(
                     condition.span,
@@ -654,16 +571,16 @@ pub fn eval<'src>(
             };
 
             let branch = if b { then_branch } else { else_branch };
-            eval(branch, env, modules)?
+            eval(branch, env)?
         }
         Expr::Case(Case { scrutinee, arms }) => {
-            let v = Rc::new(eval(scrutinee, env.clone(), modules)?);
+            let v = Rc::new(eval(scrutinee, env.clone())?);
 
             let (patt_bindings, body) = arms
                 .value
                 .iter()
                 .find_map(|CaseArm { patt, body }| {
-                    match_patt(patt, &v, &env, modules).map(|bindings| (bindings, body))
+                    match_patt(patt, &v, &env).map(|bindings| (bindings, body))
                 })
                 .ok_or_else(|| {
                     Diagnostic::new(expr.span, format!("No pattern matched for value {v}"))
@@ -675,19 +592,19 @@ pub fn eval<'src>(
             let mut new_env = env;
             insert_bindings(&mut new_env, bindings);
 
-            eval(body, new_env, modules)?
+            eval(body, new_env)?
         }
         Expr::Let(Let { patt, init, body }) => {
             let mut new_env = env;
-            bind(patt, init, &mut new_env, modules)?;
-            eval(body, new_env, modules)?
+            bind(patt, init, &mut new_env)?;
+            eval(body, new_env)?
         }
         Expr::LetRec(LetRec { bindings, body }) => {
             let mut new_env = env;
             bind_rec_group(bindings, &mut new_env)?;
-            eval(body, new_env, modules)?
+            eval(body, new_env)?
         }
-        Expr::Scope(body) => eval(body, env, modules)?,
+        Expr::Scope(body) => eval(body, env)?,
         Expr::Builtin(f) => f(expr, &env)?,
     })
 }
@@ -695,40 +612,6 @@ pub fn eval<'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn no_module_loader<'src>(_: &'src str, span: Span) -> Result<Struct<'src>, Diagnostic> {
-        Err(Diagnostic::new(span, "No module loader"))
-    }
-
-    fn match_patt<'src>(
-        patt: &Spanned<Patt<'src>>,
-        value: &Rc<Value<'src>>,
-        env: &Env<'src>,
-    ) -> Option<Result<Bindings<'src>, Diagnostic>> {
-        super::match_patt(
-            patt,
-            value,
-            env,
-            &mut ModuleContext::new(&mut no_module_loader),
-        )
-    }
-
-    fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
-        super::eval(expr, env, &mut ModuleContext::new(&mut no_module_loader))
-    }
-
-    fn bind<'src>(
-        patt: &Spanned<Patt<'src>>,
-        expr: &Spanned<Expr<'src>>,
-        env: &mut Env<'src>,
-    ) -> Result<(), Diagnostic> {
-        super::bind(
-            patt,
-            expr,
-            env,
-            &mut ModuleContext::new(&mut no_module_loader),
-        )
-    }
 
     fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
@@ -969,7 +852,7 @@ mod tests {
                     value: Rc::new(Value::Prim(Prim::Int(42)))
                 }]),
                 applied_env: env_from([("id", id), ("y", Value::Prim(Prim::Int(42)))]),
-                param_names: Rc::from(["y"]),
+                initial_fields: Rc::from(["y"]),
             }),
         );
         let Value::Struct(Struct {
@@ -1004,7 +887,7 @@ mod tests {
                         value: x_arg,
                     }]),
                     applied_env,
-                    param_names: Rc::from(["x"]),
+                    initial_fields: Rc::from(["x"]),
                 }),
             ),
         ]);

@@ -48,6 +48,92 @@ where
         })
 }
 
+/// Imports are a prefix of a source unit, never part of an expression.
+pub fn with_imports<'toks, 'src: 'toks, I, T>(
+    body: impl Parser<'toks, I, T, extra::Err<Rich<'toks, Token<'src>, Span>>>,
+) -> impl Parser<'toks, I, WithImports<'src, T>, extra::Err<Rich<'toks, Token<'src>, Span>>>
+where
+    I: ValueInput<'toks, Token = Token<'src>, Span = Span>,
+{
+    let name =
+        select! { Token::Ident(name) => name }.map_with(|name, e| Spanned::new(name, e.span()));
+
+    let module = name.try_map(|name, span| {
+        if name
+            .value
+            .contains(['/', '\\', ':', '*', '?', '<', '>', '|', '"'])
+            || name.value.chars().any(char::is_control)
+        {
+            Err(Rich::custom(
+                span,
+                format!("Invalid module name `{}`", name.value),
+            ))
+        } else {
+            Ok(name)
+        }
+    });
+
+    let dot = just(Token::Dot).map_with(|_, e| e.span());
+
+    let component = dot
+        .clone()
+        .then(name)
+        .filter(|(dot, name): &(Span, Spanned<_>)| dot.end == name.span.start)
+        .map(|(_, name)| name);
+
+    let symbols = name
+        .separated_by(just(Token::Comma))
+        .at_least(1)
+        .allow_trailing()
+        .collect::<Vec<_>>()
+        .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+        .map_with(|symbols, e| Spanned::new(symbols, e.span()));
+
+    let group = dot
+        .then(symbols)
+        .filter(|(dot, symbols): &(Span, Spanned<_>)| dot.end == symbols.span.start)
+        .map(|(_, symbols)| symbols.value);
+
+    let import = just(Token::Mod)
+        .ignore_then(module)
+        .then(component.repeated().collect::<Vec<_>>())
+        .then(group.or_not())
+        .map_with(|((root, tail), symbols), e| {
+            Spanned::new(
+                Import {
+                    root,
+                    tail,
+                    symbols,
+                },
+                e.span(),
+            )
+        })
+        .then(
+            any()
+                .map_with(|_, e| -> Span { e.span() })
+                .rewind()
+                .or_not(),
+        )
+        .validate(|(import, next), _, emitter| {
+            if let Some(next) = next
+                && import.span.end == next.start
+            {
+                emitter.emit(Rich::custom(
+                    next,
+                    "Expected whitespace after the import path",
+                ));
+            }
+            import
+        })
+        .labelled("module import");
+
+    import
+        .repeated()
+        .collect()
+        .then(body)
+        .map(|(imports, body)| WithImports { imports, body })
+}
+
 /// Builds the expression and REPL item parsers from the same grammar.
 pub fn expr_and_item_parsers<
     'toks,
@@ -77,18 +163,6 @@ pub fn expr_and_item_parsers<
     let var = ident
         .map(|x| SyntaxExpr::Atom(Expr::Var(x)))
         .labelled("variable");
-
-    let module = just(Token::Mod)
-        .ignore_then(ident.labelled("module name").try_map(|name, span| {
-            if name.contains(['/', '\\', ':', '*', '?', '<', '>', '|', '"'])
-                || name.chars().any(char::is_control)
-            {
-                Err(Rich::custom(span, format!("Invalid module name `{name}`")))
-            } else {
-                Ok(name)
-            }
-        }))
-        .map(|name| SyntaxExpr::Atom(Expr::Mod(name)));
 
     let binder = just(Token::Opl)
         .to(OpAssoc::Left)
@@ -138,7 +212,8 @@ pub fn expr_and_item_parsers<
         )))
         .labelled("parenthesized expression");
 
-    let unbraced_atom = choice((lit, var, module))
+    let unbraced_atom = lit
+        .or(var)
         .map_with(|expr, e| Spanned::new(expr, e.span()))
         .or(paren);
     let atom = unbraced_atom.clone().or(block.clone());
@@ -504,7 +579,13 @@ pub fn expr_and_item_parsers<
         })
         .labelled("if expression");
 
-    inline.define(choice((postfix, r#fn, case, r#if)));
+    let misplaced_import = just(Token::Mod).try_map_with(|_, e| {
+        Err(Rich::custom(
+            e.span(),
+            "`mod` imports must appear before any bindings or expressions",
+        ))
+    });
+    inline.define(choice((misplaced_import, postfix, r#fn, case, r#if)));
 
     let before_else = nested_delimiters(
         Token::OpenBrace,

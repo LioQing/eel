@@ -4,7 +4,7 @@ let {
     Eprint = fn(value) unit
     Bind = fn(Io(first), next @ fn(_)) unit
 
-    Io = fn(plan @ (Return(..) or Print(..) or Eprint(..) or Bind(..))) {
+    Io = fn(plan @ (Return(..) | Print(..) | Eprint(..) | Bind(..))) {
         let bind = fn(next @ fn(_)) Io(Bind(Io(plan), next))
         plan
     }

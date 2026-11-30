@@ -96,9 +96,9 @@ fn test_repl_persists_and_matches_tuples() {
 #[test]
 fn test_repl_persists_aliases_and_recovers_from_failed_patterns() {
     let output = run_repl(
-        "let whole @ ((0, x) or (1, x)) = (1, 42)
-         let whole @ ((0, x) or (1, x)) = (2, 0)
-         let (x, _) or (_, _) = (99, 0)
+        "let whole @ ((0, x) | (1, x)) = (1, 42)
+         let whole @ ((0, x) | (1, x)) = (2, 0)
+         let (x, _) | (_, _) = (99, 0)
          whole
          x\n",
     );

@@ -80,7 +80,7 @@ pub fn expr_and_item_parsers<
 
     let module = just(Token::Mod)
         .ignore_then(ident.labelled("module name").try_map(|name, span| {
-            if name.contains(['/', '\\', ':', '*', '?', '<', '>', '|'])
+            if name.contains(['/', '\\', ':', '*', '?', '<', '>', '|', '"'])
                 || name.chars().any(char::is_control)
             {
                 Err(Rich::custom(span, format!("Invalid module name `{name}`")))
@@ -358,7 +358,7 @@ pub fn expr_and_item_parsers<
             });
 
         alternative
-            .separated_by(just(Token::Or))
+            .separated_by(just(Token::Ident("|")))
             .at_least(1)
             .collect::<Vec<_>>()
             .validate(|mut alternatives, e, emitter| {
@@ -459,7 +459,7 @@ pub fn expr_and_item_parsers<
     let let_patt = just(Token::Let).ignore_then(patt.clone());
     let let_head = let_patt.clone().then_ignore(just(Token::Assign));
     let case_arm = patt
-        .then_ignore(just(Token::PattArm))
+        .then_ignore(just(Token::Ident("=>")))
         .then(inline.clone())
         .map(|(patt, body)| CaseArm {
             patt,
@@ -1044,7 +1044,7 @@ mod tests {
         let zero = Patt::Lit(Value::Prim(Prim::Int(0)));
         let one = Patt::Lit(Value::Prim(Prim::Int(1)));
         assert_parse!(
-            "case x { tag@0 or tag@1 => tag _ => 2 }",
+            "case x { tag@0 | tag@1 => tag _ => 2 }",
             case(
                 var("x"),
                 vec![
@@ -1060,7 +1060,7 @@ mod tests {
             ),
         );
         assert_parse!(
-            "case x { tag@(0 or 1) => tag }",
+            "case x { tag@(0 | 1) => tag }",
             case(
                 var("x"),
                 vec![(
@@ -1347,9 +1347,9 @@ mod tests {
     #[test]
     fn test_rejects_malformed_alternatives_and_aliases() {
         for src in [
-            "case v { 0 or => 1 }",
-            "case v { 0 or or 1 => 2 }",
-            "case v { 0 | 1 => 2 }",
+            "case v { 0 | => 1 }",
+            "case v { 0 | | 1 => 2 }",
+            "case v { 0 or 1 => 2 }",
             "case v { 0 || 1 => 2 }",
             "case v { name @ => 1 }",
             "case v { _ @ 0 => 1 }",
@@ -1364,7 +1364,7 @@ mod tests {
 
     #[test]
     fn test_reports_the_inconsistent_alternative_span() {
-        let src = "case v { x @ _ or opr 1 x @ (0 or 1) => x }";
+        let src = "case v { x @ _ | opr 1 x @ (0 | 1) => x }";
         let tokens = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
         let errors = expr
@@ -1380,12 +1380,12 @@ mod tests {
             error.to_string(),
             "Expected matching bind annotations: expected unannotated `x`, but got `opr 1 x`"
         );
-        assert_eq!(&src[error.span().into_range()], "opr 1 x @ (0 or 1)");
+        assert_eq!(&src[error.span().into_range()], "opr 1 x @ (0 | 1)");
     }
 
     #[test]
     fn test_reports_binding_count_mismatch_on_the_later_alternative() {
-        let src = "case v { ((z, kept, a)) or (kept, d, c, b) => kept }";
+        let src = "case v { ((z, kept, a)) | (kept, d, c, b) => kept }";
         let tokens = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
         let errors = expr
@@ -1470,8 +1470,8 @@ mod tests {
             ("let t = (1, (2,),)", "let t = (1, (2,))"),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
             (
-                "case x { tag@(0 or 1) or tag@_ => tag }",
-                "case x { tag @ (0 or 1) or tag @ _ => tag }",
+                "case x { tag@(0 | 1)| tag@_ => tag }",
+                "case x { tag @ (0 | 1) | tag @ _ => tag }",
             ),
             ("let  x = 42", "let x = 42"),
             (

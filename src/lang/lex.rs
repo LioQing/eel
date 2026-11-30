@@ -27,7 +27,7 @@ pub fn lexer<'src>()
     };
 
     let ident_char = any().filter(|c: &char| {
-        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@' | '"')
+        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@')
     });
 
     let int = just('-')
@@ -82,27 +82,22 @@ pub fn lexer<'src>()
         just('@').to(Token::At),
     ));
 
-    let keyword = choice((
-        text::unicode::keyword("fn").to(Token::Fn),
-        text::unicode::keyword("let").to(Token::Let),
-        text::unicode::keyword("case").to(Token::Case),
-        text::unicode::keyword("opl").to(Token::Opl),
-        text::unicode::keyword("opr").to(Token::Opr),
-        text::unicode::keyword("unit").to(Token::Unit),
-    ));
-
     let ident = ident_char
         .filter(|c| *c != '\'')
         .then(ident_char.repeated())
         .to_slice()
         .map(|s| match s {
+            "fn" => Token::Fn,
+            "let" => Token::Let,
+            "case" => Token::Case,
+            "opl" => Token::Opl,
+            "opr" => Token::Opr,
+            "unit" => Token::Unit,
             "true" => Token::Bool(true),
             "false" => Token::Bool(false),
             "if" => Token::If,
             "else" => Token::Else,
-            "or" => Token::Or,
             "mod" => Token::Mod,
-            "=>" => Token::PattArm,
             "<-" => Token::BindArrow,
             "=" => Token::Assign,
             "_" => Token::Wildcard,
@@ -114,7 +109,6 @@ pub fn lexer<'src>()
         int,
         character.map(Ok),
         ctrl.map(Ok),
-        keyword.map(Ok),
         ident.map(Ok),
     ));
 
@@ -272,6 +266,25 @@ mod tests {
     }
 
     #[test]
+    fn test_keywords_match_complete_eel_identifiers() {
+        assert_lex!(
+            "fn let case opl opr unit fn+ let? case! opl* opr- unit'",
+            Token::Fn,
+            Token::Let,
+            Token::Case,
+            Token::Opl,
+            Token::Opr,
+            Token::Unit,
+            Token::Ident("fn+"),
+            Token::Ident("let?"),
+            Token::Ident("case!"),
+            Token::Ident("opl*"),
+            Token::Ident("opr-"),
+            Token::Ident("unit'"),
+        );
+    }
+
+    #[test]
     fn test_if_keywords() {
         assert_lex!(
             "if else iffy elsewhere if+ else?",
@@ -299,13 +312,13 @@ mod tests {
     #[test]
     fn test_logical_operator_tokens() {
         assert_lex!(
-            "true || false && true or false != true",
+            "true || false && true | false != true",
             Token::Bool(true),
             Token::Ident("||"),
             Token::Bool(false),
             Token::Ident("&&"),
             Token::Bool(true),
-            Token::Or,
+            Token::Ident("|"),
             Token::Bool(false),
             Token::Ident("!="),
             Token::Bool(true),
@@ -313,15 +326,18 @@ mod tests {
     }
 
     #[test]
-    fn test_alternative_keyword_must_be_a_whole_token() {
+    fn test_or_and_pipe_are_identifiers() {
         assert_lex!(
-            "or order or_else or+ and |",
-            Token::Or,
+            "or order or_else or+ and | || |= a|b",
+            Token::Ident("or"),
             Token::Ident("order"),
             Token::Ident("or_else"),
             Token::Ident("or+"),
             Token::Ident("and"),
             Token::Ident("|"),
+            Token::Ident("||"),
+            Token::Ident("|="),
+            Token::Ident("a|b"),
         );
     }
 
@@ -370,7 +386,7 @@ mod tests {
     #[test]
     fn test_ident() {
         assert_lex!(
-            "foo bar _baz abc123 🦀 ::<> a+b",
+            r#"foo bar _baz abc123 🦀 ::<> a+b foo"bar "foo""#,
             Token::Ident("foo"),
             Token::Ident("bar"),
             Token::Ident("_baz"),
@@ -378,6 +394,8 @@ mod tests {
             Token::Ident("🦀"),
             Token::Ident("::<>"),
             Token::Ident("a+b"),
+            Token::Ident("foo\"bar"),
+            Token::Ident("\"foo\""),
         );
     }
 
@@ -397,17 +415,17 @@ mod tests {
     #[test]
     fn test_pattern_tokens_without_spaces() {
         assert_lex!(
-            "whole@Some(_)or Other(_name)",
+            "whole@Some(_)|(_name,)",
             Token::Ident("whole"),
             Token::At,
             Token::Ident("Some"),
             Token::OpenParen,
             Token::Wildcard,
             Token::CloseParen,
-            Token::Or,
-            Token::Ident("Other"),
+            Token::Ident("|"),
             Token::OpenParen,
             Token::Ident("_name"),
+            Token::Comma,
             Token::CloseParen,
         );
     }

@@ -184,7 +184,7 @@ fn test_bitwise_precedence_and_associativity() {
     }
     assert_bool("1 | 2 < 4", true);
     assert_bool("false && true | true", false);
-    assert_bool("case (1 | 2) { 2 or 3 => true _ => false }", true);
+    assert_bool("case (1 | 2) { 2 | 3 => true _ => false }", true);
 }
 
 #[test]
@@ -230,8 +230,9 @@ fn test_boolean_operators_and_not() {
         ("not(false). && not(3 < 2).", true),
         ("let && = fn(a, b) { a || b } true && false", true),
         ("let || = fn(a, b) { a && b } false || true", false),
+        ("let or = || true or false", true),
         (
-            "case (true && false) { false or true => (false || true) }",
+            "case (true && false) { false | true => (false || true) }",
             true,
         ),
     ] {
@@ -255,7 +256,7 @@ fn test_boolean_functions_are_eager_and_require_booleans() {
 #[test]
 fn test_old_boolean_operator_names_are_not_builtins() {
     assert_error("true and false", "Variable `and` not found");
-    assert!(parse_expr("true or false").is_err());
+    assert_error("true or false", "Variable `or` not found");
 }
 
 #[test]

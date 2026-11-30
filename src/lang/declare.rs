@@ -138,7 +138,6 @@ mod lex {
         CloseBrace,
         Comma,
         Dot,
-        Or,
         At,
         Wildcard,
         Fn,
@@ -149,7 +148,6 @@ mod lex {
         Case,
         Opl,
         Opr,
-        PattArm,
         BindArrow,
         Assign,
         Ident(&'src str),
@@ -170,7 +168,6 @@ mod lex {
                 Token::CloseBrace => write!(f, "}}"),
                 Token::Comma => write!(f, ","),
                 Token::Dot => write!(f, "."),
-                Token::Or => write!(f, "or"),
                 Token::At => write!(f, "@"),
                 Token::Wildcard => write!(f, "_"),
                 Token::Fn => write!(f, "fn"),
@@ -181,7 +178,6 @@ mod lex {
                 Token::Case => write!(f, "case"),
                 Token::Opl => write!(f, "opl"),
                 Token::Opr => write!(f, "opr"),
-                Token::PattArm => write!(f, "=>"),
                 Token::BindArrow => write!(f, "<-"),
                 Token::Assign => write!(f, "="),
                 Token::Ident(ident) => write!(f, "{ident}"),
@@ -428,7 +424,7 @@ mod parse {
                     Patt::Or(alternatives) => {
                         for (index, patt) in alternatives.iter().enumerate() {
                             if index > 0 {
-                                write!(f, " or ")?;
+                                write!(f, " | ")?;
                             }
                             match &patt.value {
                                 inner @ Patt::Or(_) => write!(f, "({inner})")?,

@@ -1,7 +1,7 @@
 // A more advanced and checked version of cons.eel, using more features of the language.
 
 let {
-    List = fn(Nil(..) or Cons(..)) unit
+    List = fn(Nil(..) | Cons(..)) unit
     Cons = fn(x, List(xs)) unit
     Nil = fn() unit
 }

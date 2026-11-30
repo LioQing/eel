@@ -145,23 +145,28 @@ as an argument and uses `f(x).` to compute each new element.
   declared as `fn(x) x` does not match it.
 - `fn M` matches the function that `M` refers to, including aliases of that
   definition. Use `m @ fn M` to bind the matched function to `m`.
-- `p or q` tries the alternatives from left to right. Every alternative must
+- `p | q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.
 - `name @ p` binds the entire matched value to `name`, in addition to any
-  names bound by `p`. `@` binds more tightly than `or`, so write
-  `name @ (p or q)` to capture whichever alternative matched.
+  names bound by `p`. `@` binds more tightly than `|`, so write
+  `name @ (p | q)` to capture whichever alternative matched.
 
 ```eel
 case (1, 42) {
-    whole @ ((0, n) or (1, n)) => (whole, n)
+    whole @ ((0, n) | (1, n)) => (whole, n)
     _ => unit
 }
 // ((1, 42), 42)
 ```
 
 These patterns also work in `let`, function parameters, and `let ... <- ...`.
-The keyword `or` and the character `@` are reserved for patterns.
+Only a standalone `|` token between patterns separates alternatives. In
+expressions, `|` is still the bitwise OR operator. `or` is an ordinary
+identifier, and `@` is reserved for patterns.
+
+In a `case` arm, `=>` separates the pattern from its body. In expressions
+it can be bound and used like any other operator.
 
 ### Field access
 

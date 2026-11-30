@@ -323,10 +323,12 @@ fn mod_requires_an_unquoted_module_name() {
     for source in ["mod", "mod ./path", "mod ../path"] {
         assert_failure(&SourceFile::new(source).run(), "Parsing failed");
     }
-    for source in ["mod \"path.eel\"", "import \"path.eel\"", "\"path\""] {
-        assert_failure(&SourceFile::new(source).run(), "Lexing failed");
-    }
-    for source in ["mod sub/path", r"mod sub\path", "mod C:somewhere"] {
+    for source in [
+        r#"mod "path.eel""#,
+        "mod sub/path",
+        r"mod sub\path",
+        "mod C:somewhere",
+    ] {
         assert_failure(&SourceFile::new(source).run(), "Invalid module name");
     }
     assert_exit(

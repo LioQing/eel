@@ -1,4 +1,4 @@
-mod collections.cons.{ cons, nil, length }
+import collections.cons.{ cons, nil, length }
 
 let xs = cons(1, cons(2, nil()))
 

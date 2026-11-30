@@ -216,7 +216,7 @@ mod tests {
     fn diagnostic_renders_a_distinct_primary_label_and_multiple_related_labels() {
         let arena = Arena::new();
         let mut sources = SourceMap::new(&arena);
-        let main = sources.add("main".into(), SourceOrigin::Repl, "mod bad".into());
+        let main = sources.add("main".into(), SourceOrigin::Repl, "import bad".into());
         let import_span = (main.start..main.eof().end).into();
         let bad = sources.add("bad".into(), SourceOrigin::Repl, "let x =".into());
         let context_span = (bad.start..bad.eof().end).into();

@@ -97,7 +97,7 @@ pub fn lexer<'src>()
             "false" => Token::Bool(false),
             "if" => Token::If,
             "else" => Token::Else,
-            "mod" => Token::Mod,
+            "import" => Token::Import,
             "<-" => Token::BindArrow,
             "=" => Token::Assign,
             "_" => Token::Wildcard,
@@ -400,15 +400,15 @@ mod tests {
     }
 
     #[test]
-    fn test_module_keyword() {
+    fn test_import_keyword() {
         assert_lex!(
-            "mod my_dir.my_mod mod+ import",
-            Token::Mod,
+            "import my_dir.my_mod import+ mod",
+            Token::Import,
             Token::Ident("my_dir"),
             Token::Dot,
             Token::Ident("my_mod"),
-            Token::Ident("mod+"),
-            Token::Ident("import"),
+            Token::Ident("import+"),
+            Token::Ident("mod"),
         );
     }
 

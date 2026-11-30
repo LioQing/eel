@@ -94,7 +94,7 @@ where
         .filter(|(dot, symbols): &(Span, Spanned<_>)| dot.end == symbols.span.start)
         .map(|(_, symbols)| symbols.value);
 
-    let import = just(Token::Mod)
+    let import = just(Token::Import)
         .ignore_then(module)
         .then(component.repeated().collect::<Vec<_>>())
         .then(group.or_not())
@@ -579,10 +579,10 @@ pub fn expr_and_item_parsers<
         })
         .labelled("if expression");
 
-    let misplaced_import = just(Token::Mod).try_map_with(|_, e| {
+    let misplaced_import = just(Token::Import).try_map_with(|_, e| {
         Err(Rich::custom(
             e.span(),
-            "`mod` imports must appear before any bindings or expressions",
+            "`import` declarations must appear before any bindings or expressions",
         ))
     });
     inline.define(choice((misplaced_import, postfix, r#fn, case, r#if)));

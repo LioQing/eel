@@ -24,7 +24,7 @@ use super::{
 const HELP: &str = "\
 Enter an expression to evaluate it, `let pattern = expression` to bind the matched names,
 `let { foo = fn(...) ... bar = fn(...) ... }` to define a recursive function group.
-Use `mod path` or `mod path.{ name, other }` to import at the start of a submission.
+Use `import path` or `import path.{ name, other }` at the start of a submission.
 :help       Show this help
 :quit, :q   Exit the REPL
 :{          Begin multiline input
@@ -345,7 +345,7 @@ mod tests {
         let arena = Arena::new();
         let mut session = new_session(&arena);
         assert_result(&mut session, "42", 42);
-        expect_diagnostics(&mut session, "mod std.io.{ print, missing }");
+        expect_diagnostics(&mut session, "import std.io.{ print, missing }");
         expect_diagnostics(&mut session, "print");
         assert_result(&mut session, "it", 42);
     }

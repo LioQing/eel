@@ -1,0 +1,9 @@
+import opt.{ none, some }
+
+let Tuple = fn() {
+    let get = fn(n @ (Int() | Uint())) __tuple_get(__tuple_data, n, some, none).
+
+    unit
+}
+
+unit

@@ -41,10 +41,11 @@ to exit. The REPL also accepts piped input without printing prompts.
 
 The bundled standard library is always available through `import std`. Files,
 user modules, and the REPL automatically get the prelude: `io` bound to
-`std.io`, `str` bound to `std.str`, and the operators from `std.ops` bound by
-name. There is no automatic `ops` namespace. The modules `std.io` and `std.ops`
-do not load the prelude themselves. `std.str` and its dependency `std.opt`
-load it without the `str` binding.
+`std.io`, `str` bound to `std.str`, `tuple` bound to `std.tuple`, and the
+operators from `std.ops` bound by name. There is no automatic `ops` namespace.
+The modules `std.io` and `std.ops` do not load the prelude themselves.
+`std.str` loads it without `str`, and `std.opt` and `std.tuple` load it
+without `str` or `tuple`.
 
 ## Defining and calling functions
 
@@ -287,6 +288,22 @@ tuple, `(x)` just groups `x`, and `()` is another spelling of `unit`. A
 trailing comma is allowed. `f(x, y)` passes two arguments, while `f((x, y))`
 passes one tuple. Tuple elements are evaluated left to right, but a struct
 stored in a tuple is not forced.
+
+Tuple literals construct `std.tuple.Tuple` values. Use `t @ tuple.Tuple()`
+to match the constructor, or import `std.tuple.Tuple` and use `t @ Tuple()`.
+Calling `tuple.Tuple()` directly constructs an empty tuple, distinct from `unit`.
+
+`t.get(n).` takes a zero-based `int` or `uint` index and returns
+`Option(Some(item))` if present, or `Option(None())` if out of bounds.
+It does not force the item.
+
+```eel
+import std.tuple.Tuple
+
+let t @ Tuple() = (20, 22)
+t.get(1)..unwrap().
+// 22
+```
 
 ```text
 let point = (20, (22,))

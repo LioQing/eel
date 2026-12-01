@@ -18,6 +18,7 @@ pub enum PreludeScope {
 impl PreludeScope {
     const NONE: Self = Self::Only(&[]);
     const CORE: Self = Self::Only(&[BundledId::Io, BundledId::Ops]);
+    const CORE_WITH_TUPLE: Self = Self::Only(&[BundledId::Io, BundledId::Ops, BundledId::Tuple]);
 
     pub fn imports(self) -> impl Iterator<Item = (BundledId, PreludeBinding)> {
         let modules = match self {
@@ -36,6 +37,7 @@ pub struct BundledModule {
     pub text: &'static str,
     prelude_binding: Option<PreludeBinding>,
     pub prelude_scope: PreludeScope,
+    pub literal_constructor: Option<(&'static str, &'static str)>,
     pub install_intrinsics: Option<fn(&mut Env<'_>)>,
     pub prepare_body: Option<fn(&mut Expr<'_>)>,
     pub provides_io: bool,
@@ -48,6 +50,7 @@ impl BundledModule {
             text,
             prelude_binding: None,
             prelude_scope: PreludeScope::Full,
+            literal_constructor: None,
             install_intrinsics: None,
             prepare_body: None,
             provides_io: false,
@@ -99,8 +102,15 @@ bundled_modules! {
     Res: "res.eel";
     Str: "str.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("str")),
-        prelude_scope: PreludeScope::CORE,
+        prelude_scope: PreludeScope::CORE_WITH_TUPLE,
+        literal_constructor: Some((builtin::str::literal::CTOR, "Str")),
         install_intrinsics: Some(builtin::str::install),
+    };
+    Tuple: "tuple.eel" {
+        prelude_binding: Some(PreludeBinding::Namespace("tuple")),
+        prelude_scope: PreludeScope::CORE,
+        literal_constructor: Some((builtin::tuple::literal::CTOR, "Tuple")),
+        install_intrinsics: Some(builtin::tuple::install),
     };
 }
 

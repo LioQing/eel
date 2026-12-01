@@ -53,7 +53,25 @@ pub(super) fn ops_specs<'src>() -> Vec<OpSpec<'src>> {
 #[track_caller]
 fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
     let syntax = parse_expr(src).unwrap_or_else(|errors| panic!("{src}: {errors:?}"));
-    let (env, specs) = ops_scope();
+    let (mut env, specs) = ops_scope();
+    // These tests don't load modules. Supply the constructor for tuple syntax;
+    // the bundled constructor and its fields are tested through the runner.
+    let ctor = Spanned::new(
+        Expr::Fn(FnExpr {
+            params: Spanned::new(vec![], usize::MAX..usize::MAX),
+            body: Spanned::new(Expr::Lit(Value::Prim(Prim::Unit)), 0..0).into(),
+        }),
+        0..0,
+    );
+    let mut tuple_env = Env::new();
+    builtin::tuple::install(&mut tuple_env);
+    interp::bind(
+        &Spanned::new(Patt::Var("Tuple".into()), 0..0),
+        &ctor,
+        &mut tuple_env,
+    )
+    .unwrap();
+    env.insert_mut(builtin::tuple::literal::CTOR, tuple_env["Tuple"].clone());
     interp::eval(&fixity::resolve(syntax, &specs), env)
 }
 

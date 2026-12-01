@@ -351,7 +351,7 @@ fn match_patt<'src>(
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
         (Patt::Str(text), Value::Struct(applied))
             if definition_id(builtin::str::literal::CTOR, env)? == applied.ctor
-                && builtin::str::literal::patt_match(applied, text) =>
+                && builtin::str::contents(applied) == Some(text.as_str()) =>
         {
             Some(Ok(vec![]))
         }
@@ -371,11 +371,15 @@ fn match_patt<'src>(
                 }),
             )
         }
-        (Patt::Tuple(patterns), Value::Tuple(elements)) => {
-            match_fields(patterns, elements, |v| v, env)
+        (Patt::Tuple(patterns), Value::Struct(applied))
+            if definition_id(builtin::tuple::literal::CTOR, env)? == applied.ctor =>
+        {
+            match_fields(patterns, builtin::tuple::contents(applied)?, |v| v, env)
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
-        (Patt::StructWildcard(members), Value::Struct(value)) => {
+        (Patt::StructWildcard(members), Value::Struct(value))
+            if builtin::tuple::contents(value).is_none() =>
+        {
             match_members(members, Some(value), env)
         }
         (Patt::StructWildcard(members), Value::Prim(_)) => match_members(members, None, env),
@@ -534,9 +538,14 @@ pub fn bind_rec_group<'src>(
     Ok(())
 }
 
+pub fn apply_nullary_closure<'src>(
+    closure: &Closure<'src>,
+    span: Span,
+) -> Result<Struct<'src>, Diagnostic> {
+    prepare_closure_call(closure, std::iter::empty(), Ok, span, span)
+}
+
 /// Applies and evaluates a unary closure using an already evaluated argument.
-///
-/// Used by the runners to evaluate I/O plan continuations.
 pub fn eval_unary_closure<'src>(
     closure: &Closure<'src>,
     arg: Rc<Value<'src>>,
@@ -569,27 +578,18 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
     Ok(match &expr.value {
         Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
         Expr::Lit(v) => v.clone(),
-        Expr::Str(text) => {
-            let Some(Value::Closure(ctor)) = env.get(builtin::str::literal::CTOR).map(Rc::as_ref)
-            else {
-                return Err(Diagnostic::new(expr.span, "String constructor unavailable"));
-            };
-
-            let mut applied =
-                prepare_closure_call(ctor, std::iter::empty(), Ok, expr.span, expr.span)?;
-            builtin::str::literal::set_data(&mut applied, Rc::clone(text));
-            Value::Struct(applied)
-        }
+        Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
         Expr::Var(x) => env
             .get(*x)
             .map(|v| v.as_ref().clone())
             .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
-        Expr::Tuple(elements) => Value::Tuple(
-            elements
+        Expr::Tuple(elements) => {
+            let elements = elements
                 .iter()
                 .map(|element| eval(element, env.clone()).map(Rc::new))
-                .collect::<Result<_, _>>()?,
-        ),
+                .collect::<Result<_, _>>()?;
+            builtin::tuple::literal::create(elements, &env, expr.span)?
+        }
         Expr::Call(Call {
             callee,
             args,
@@ -617,7 +617,7 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
                     format!("Expected an operator, but got {v}"),
                 ));
             }
-            v @ Value::Struct(_) => {
+            ref v @ Value::Struct(ref applied) if builtin::tuple::contents(applied).is_none() => {
                 return Err(Diagnostic::new(
                     expr.span,
                     format!("Expected a function, but got {v}. Use `.` to evaluate it"),
@@ -635,7 +635,10 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
                 builtin::eval_primitive_field(receiver, *field)?
             }
             Value::Struct(applied) if let Some(field) = field => eval_field(&applied, *field)?,
-            Value::Struct(applied) => eval(&applied.body, applied.applied_env)?,
+            // A dot on a tuple still requires a member name.
+            Value::Struct(applied) if builtin::tuple::contents(&applied).is_none() => {
+                eval(&applied.body, applied.applied_env)?
+            }
             v => {
                 return Err(Diagnostic::new(
                     expr.span,

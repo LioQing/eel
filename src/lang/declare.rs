@@ -1039,18 +1039,18 @@ mod fixity {
 
     /// Private storage captured by Rust-backed standard library structs.
     #[derive(Debug, Clone, PartialEq)]
-    pub enum NativeValue {
+    pub enum NativeValue<'src> {
         Str(Rc<String>),
+        Tuple(Rc<[Rc<Value<'src>>]>),
     }
 
     #[derive(Debug, Clone, PartialEq)]
     pub enum Value<'src> {
         Prim(Prim),
         PrimCtor(PrimType),
-        Tuple(Rc<[Rc<Self>]>),
         Closure(Closure<'src>),
         Struct(Struct<'src>),
-        Native(NativeValue),
+        Native(NativeValue<'src>),
     }
 
     impl<'src> fmt::Display for Value<'src> {
@@ -1058,7 +1058,6 @@ mod fixity {
             match self {
                 Value::Prim(prim) => write!(f, "{prim}"),
                 Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
-                Value::Tuple(elements) => fmt_tuple(f, elements.iter()),
                 Value::Native(_) => f.write_str("<native value>"),
                 Value::Closure(closure) => {
                     let ClosureDef {
@@ -1089,9 +1088,17 @@ mod fixity {
                     }
                     Ok(())
                 }
-                Value::Struct(Struct {
-                    name, body, args, ..
-                }) => {
+                Value::Struct(applied) => {
+                    if let Some(elements) = crate::lang::builtin::tuple::contents(applied) {
+                        return if elements.is_empty() {
+                            f.write_str("Tuple()")
+                        } else {
+                            fmt_tuple(f, elements.iter())
+                        };
+                    }
+                    let Struct {
+                        name, body, args, ..
+                    } = applied;
                     write!(
                         f,
                         "{}({})",

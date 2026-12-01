@@ -30,15 +30,17 @@ fn str_counts_and_pops_unicode_scalars_without_mutating() {
         let empty = new().
         let single = empty.append('é').
         let text = single.append('🦀').
-        let (last, rest) = text.pop().
+        let pair @ tuple.Tuple() = text.pop().
+        let (last, rest) = pair
         let (first, exhausted) = rest.pop().
         let (absent, still_empty) = exhausted.pop().
 
         case (last, first, absent, empty, text, rest, still_empty) {
             (Option(Some('🦀')), Option(Some('é')), Option(None()),
              Str() { len, append = fn(_), pop = fn() }, Str(), Str(), Str()) =>
-                case (len()., single.len()., text.len()., rest.len()., still_empty.len().) {
-                    (0u, 1u, 2u, 1u, 0u) => 42
+                case (len()., single.len()., text.len()., rest.len()., still_empty.len().,
+                      pair.get(0)..unwrap().) {
+                    (0u, 1u, 2u, 1u, 0u, Option(Some('🦀'))) => 42
                 }
         }
         ",

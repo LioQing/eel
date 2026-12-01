@@ -117,11 +117,10 @@ impl<'src> Imports<'src> {
         for (id, binding) in prelude.imports() {
             let module = self.load_bundled(sources, id, prelude_at)?;
 
-            if id == BundledId::Str {
-                scope.env.insert_mut(
-                    builtin::str::literal::CTOR,
-                    Rc::clone(&module.bindings()?["Str"]),
-                );
+            if let Some((key, name)) = id.module().literal_constructor {
+                scope
+                    .env
+                    .insert_mut(key, Rc::clone(&module.bindings()?[name]));
             }
 
             match binding {
@@ -450,12 +449,13 @@ mod tests {
 
         // Load consumers first so the check covers bootstrapping, not only
         // the scopes of modules that were already loaded by the prelude.
-        for (id, core, strings) in [
-            (BundledId::Res, true, true),
-            (BundledId::Str, true, false),
-            (BundledId::Opt, true, false),
-            (BundledId::Io, false, false),
-            (BundledId::Ops, false, false),
+        for (id, core, strings, tuples) in [
+            (BundledId::Res, true, true, true),
+            (BundledId::Str, true, false, true),
+            (BundledId::Tuple, true, false, false),
+            (BundledId::Opt, true, false, false),
+            (BundledId::Io, false, false, false),
+            (BundledId::Ops, false, false, false),
         ] {
             let module = imports.load_bundled(&mut sources, id, None).unwrap();
             let env = &module.structure.applied_env;
@@ -463,6 +463,7 @@ mod tests {
             assert_eq!(env.get("io").is_some(), core, "{path}: io");
             assert_eq!(env.get("+").is_some(), core, "{path}: +");
             assert_eq!(env.get("str").is_some(), strings, "{path}: str");
+            assert_eq!(env.get("tuple").is_some(), tuples, "{path}: tuple");
         }
     }
 }

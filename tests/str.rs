@@ -3,6 +3,24 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn literals_construct_str_and_match_exact_contents() {
+    let source = SourceFile::new(
+        r#"
+        import std.str.Str
+        let str = unit
+        let text = "🦀\"".append('\n').
+        case (text, "", text.len().) {
+            (Str(), "", 3u) => case text {
+                "🦀\"" => 1
+                "🦀\"\n" => 42
+            }
+        }
+    "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn str_counts_and_pops_unicode_scalars_without_mutating() {
     let source = SourceFile::new(
         "

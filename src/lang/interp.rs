@@ -233,6 +233,7 @@ fn match_signature<'src>(
             .iter()
             .any(|p| match_signature(&p.value, declared, env, scope)),
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
+        (Patt::Str(q), Patt::Str(d)) => q == d,
         (Patt::Is(q), Patt::Is(d)) => q == d,
         (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d),
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
@@ -269,6 +270,12 @@ fn match_patt<'src>(
             match_signature_fields(query, &f.definition().params, env, &scope).then(|| Ok(vec![]))
         }
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
+        (Patt::Str(text), Value::Struct(applied))
+            if definition_id(builtin::str::literal::CTOR, env)? == applied.ctor
+                && builtin::str::literal::patt_match(applied, text) =>
+        {
+            Some(Ok(vec![]))
+        }
         (Patt::Is(ty), Value::Prim(value)) if *ty == value.prim_type() => Some(Ok(vec![])),
         (Patt::Var(binder), _) => Some(
             validated_binding(*binder, Rc::clone(value), patt.span).map(|binding| vec![binding]),
@@ -481,6 +488,17 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
     Ok(match &expr.value {
         Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
         Expr::Lit(v) => v.clone(),
+        Expr::Str(text) => {
+            let Some(Value::Closure(ctor)) = env.get(builtin::str::literal::CTOR).map(Rc::as_ref)
+            else {
+                return Err(Diagnostic::new(expr.span, "String constructor unavailable"));
+            };
+
+            let mut applied =
+                prepare_closure_call(ctor, std::iter::empty(), Ok, expr.span, expr.span)?;
+            builtin::str::literal::set_data(&mut applied, Rc::clone(text));
+            Value::Struct(applied)
+        }
         Expr::Var(x) => env
             .get(*x)
             .map(|v| v.as_ref().clone())

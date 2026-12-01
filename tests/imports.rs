@@ -397,15 +397,15 @@ fn import_errors_point_to_the_correct_file() {
 
 #[test]
 fn import_requires_an_unquoted_module_name() {
-    for source in ["import", "import ./path", "import ../path"] {
+    for source in [
+        "import",
+        "import ./path",
+        "import ../path",
+        r#"import "path.eel""#,
+    ] {
         assert_failure(&SourceFile::new(source).run(), "Parsing failed");
     }
-    for source in [
-        r#"import "path.eel""#,
-        "import sub/path",
-        r"import sub\path",
-        "import C:somewhere",
-    ] {
+    for source in ["import sub/path", r"import sub\path", "import C:somewhere"] {
         assert_failure(&SourceFile::new(source).run(), "Invalid module name");
     }
 }

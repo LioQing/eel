@@ -13,6 +13,6 @@ let Str = fn() {
     unit
 }
 
-let new = fn() { Str() }
+let new = Str
 
 unit

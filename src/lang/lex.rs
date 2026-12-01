@@ -27,7 +27,7 @@ pub fn lexer<'src>()
     };
 
     let ident_char = any().filter(|c: &char| {
-        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@')
+        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@' | '"')
     });
 
     let int = just('-')
@@ -58,6 +58,7 @@ pub fn lexer<'src>()
 
     let escape = just('\\').ignore_then(choice((
         just('\'').to('\''),
+        just('"').to('"'),
         just('\\').to('\\'),
         just('n').to('\n'),
         just('r').to('\r'),
@@ -71,6 +72,14 @@ pub fn lexer<'src>()
         .delimited_by(just('\''), just('\''))
         .map(Token::Char)
         .labelled("character literal");
+
+    let string = none_of("\"\\")
+        .or(escape)
+        .repeated()
+        .collect::<String>()
+        .delimited_by(just('"'), just('"'))
+        .map(|text| Token::Str(text.into()))
+        .labelled("string literal");
 
     let ctrl = choice((
         just('(').to(Token::OpenParen),
@@ -108,6 +117,7 @@ pub fn lexer<'src>()
         float.map(Ok),
         int,
         character.map(Ok),
+        string.map(Ok),
         ctrl.map(Ok),
         ident.map(Ok),
     ));
@@ -386,7 +396,7 @@ mod tests {
     #[test]
     fn test_ident() {
         assert_lex!(
-            r#"foo bar _baz abc123 🦀 ::<> a+b foo"bar "foo""#,
+            r#"foo bar _baz abc123 🦀 ::<> a+b foo"bar"foo"#,
             Token::Ident("foo"),
             Token::Ident("bar"),
             Token::Ident("_baz"),
@@ -394,8 +404,9 @@ mod tests {
             Token::Ident("🦀"),
             Token::Ident("::<>"),
             Token::Ident("a+b"),
-            Token::Ident("foo\"bar"),
-            Token::Ident("\"foo\""),
+            Token::Ident("foo"),
+            Token::Str(String::from("bar").into()),
+            Token::Ident("foo"),
         );
     }
 

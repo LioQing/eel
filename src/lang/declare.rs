@@ -131,6 +131,7 @@ mod lex {
         Int(i64),
         Uint(u64),
         Char(char),
+        Str(Rc<String>),
         Bool(bool),
         OpenParen,
         CloseParen,
@@ -161,6 +162,7 @@ mod lex {
                 Token::Int(value) => write!(f, "{value}"),
                 Token::Uint(value) => write!(f, "{}", Prim::Uint(*value)),
                 Token::Char(value) => write!(f, "{}", Prim::Char(*value)),
+                Token::Str(value) => write!(f, "{value:?}"),
                 Token::Bool(value) => write!(f, "{}", Prim::Bool(*value)),
                 Token::OpenParen => write!(f, "("),
                 Token::CloseParen => write!(f, ")"),
@@ -325,6 +327,7 @@ mod parse {
             FnNamed(&'src str),
             FnSignature(Vec<Spanned<Self>>),
             Lit(Value<'src>),
+            Str(Rc<String>),
             Is(PrimType),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
@@ -368,6 +371,7 @@ mod parse {
                     }
                     Self::Wildcard
                     | Self::Lit(_)
+                    | Self::Str(_)
                     | Self::Is(_)
                     | Self::Rest
                     | Self::FnNamed(_)
@@ -404,6 +408,7 @@ mod parse {
                         )
                     }
                     Patt::Lit(value) => write!(f, "{value}"),
+                    Patt::Str(text) => write!(f, "{text:?}"),
                     Patt::Is(ty) => write!(f, "is({ty})"),
                     Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                     Patt::Struct(StructPatt {
@@ -462,6 +467,7 @@ mod parse {
                     (Patt::FnNamed(l), Patt::FnNamed(r)) => l == r,
                     (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
+                    (Patt::Str(l), Patt::Str(r)) => l == r,
                     (Patt::Is(l), Patt::Is(r)) => l == r,
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
@@ -1081,6 +1087,7 @@ mod fixity {
     pub enum Expr<'src> {
         Err,
         Lit(Value<'src>),
+        Str(Rc<String>),
         Var(&'src str),
         Tuple(Vec<Spanned<Self>>),
         Call(Call<Self>),
@@ -1099,6 +1106,7 @@ mod fixity {
             match self {
                 Expr::Err => write!(f, "<error>"),
                 Expr::Lit(value) => write!(f, "{value}"),
+                Expr::Str(text) => write!(f, "{text:?}"),
                 Expr::Var(ident) => write!(f, "{ident}"),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Expr::Call(Call { callee, args, .. }) => write!(
@@ -1193,6 +1201,7 @@ mod fixity {
             match (self, other) {
                 (Expr::Err, Expr::Err) => true,
                 (Expr::Lit(l), Expr::Lit(r)) => l.spanless_eq(r),
+                (Expr::Str(l), Expr::Str(r)) => l == r,
                 (Expr::Var(l), Expr::Var(r)) => l == r,
                 (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
                 (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),

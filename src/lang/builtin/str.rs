@@ -5,6 +5,24 @@ use crate::lang::{declare::*, diagnostic::Diagnostic};
 
 const DATA: &str = "__str_data";
 
+pub mod literal {
+    use super::*;
+
+    // Must contain space to avoid colliding with user-defined names.
+    pub const CTOR: &str = "string literal constructor";
+
+    pub fn patt_match(applied: &Struct<'_>, text: &str) -> bool {
+        matches!(applied.applied_env.get(DATA).map(Rc::as_ref),
+            Some(Value::Native(NativeValue::Str(data))) if data.as_str() == text)
+    }
+
+    pub fn set_data(applied: &mut Struct<'_>, text: Rc<String>) {
+        applied
+            .applied_env
+            .insert_mut(DATA, Rc::new(Value::Native(NativeValue::Str(text))));
+    }
+}
+
 fn backing<'a>(value: Option<&'a Value<'_>>, span: Span) -> Result<&'a str, Diagnostic> {
     match value {
         Some(Value::Native(NativeValue::Str(text))) => Ok(text.as_str()),

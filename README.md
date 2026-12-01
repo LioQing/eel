@@ -403,6 +403,17 @@ to the same constructor. The prelude provides the `str` namespace; import
 `std.str.{ Str, new }` to use the names directly. A `Str` is an ordinary Eel
 struct backed by a Rust `String`, not a primitive.
 
+Double-quoted literals construct a `Str` directly, without an import.
+They accept Unicode text and the escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t`,
+and `\0`. In a pattern, a string literal matches the entire contents exactly:
+
+```eel
+case "hi".append('!'). {
+    "hi!" => 1
+    _ => 0
+}
+```
+
 `text.len().` returns the number of Unicode scalar values as a `uint`, not
 the number of bytes or grapheme clusters. `text.append(c).` returns a new
 string with `c` appended. `text.pop().` returns `(Option, Str)`:

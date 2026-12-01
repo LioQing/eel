@@ -156,8 +156,10 @@ pub fn expr_and_item_parsers<
     .map(Value::Prim)
     .labelled("value");
 
+    let string = select! { Token::Str(text) => text };
     let lit = value
         .map(|v| SyntaxExpr::Atom(Expr::Lit(v)))
+        .or(string.map(|text| SyntaxExpr::Atom(Expr::Str(text))))
         .labelled("literal");
 
     let var = ident
@@ -381,7 +383,10 @@ pub fn expr_and_item_parsers<
                     .or_not(),
             )
             .map(|patt| patt.unwrap_or(Patt::Wildcard));
-        let lit = value.map(Patt::Lit).labelled("literal pattern");
+        let lit = value
+            .map(Patt::Lit)
+            .or(string.map(Patt::Str))
+            .labelled("literal pattern");
         let paren = parenthesized(field)
             .try_map(|paren, span| {
                 Ok(match paren {

@@ -69,7 +69,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 set_expr_span(body, span);
             }
             Expr::Scope(body) => set_expr_span(body, span),
-            Expr::Err | Expr::Lit(_) | Expr::Var(_) | Expr::Builtin(_) => {}
+            Expr::Err | Expr::Lit(_) | Expr::Str(_) | Expr::Var(_) | Expr::Builtin(_) => {}
         }
     }
 
@@ -110,6 +110,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             Patt::Var(_)
             | Patt::Wildcard
             | Patt::Lit(_)
+            | Patt::Str(_)
             | Patt::Is(_)
             | Patt::Rest
             | Patt::FnNamed(_) => {}

@@ -116,6 +116,14 @@ impl<'src> Imports<'src> {
         let mut scope = ImportScope::new(builtin::env(), Vec::new());
         for (id, binding) in prelude.imports() {
             let module = self.load_bundled(sources, id, prelude_at)?;
+
+            if id == BundledId::Str {
+                scope.env.insert_mut(
+                    builtin::str::literal::CTOR,
+                    Rc::clone(&module.bindings()?["Str"]),
+                );
+            }
+
             match binding {
                 PreludeBinding::Namespace(name) => scope.bind(name, None, module.value()),
                 PreludeBinding::Exports => {

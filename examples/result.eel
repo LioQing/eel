@@ -1,7 +1,7 @@
 import std.res.{ Result, Ok, Err, ok, err }
 
 let divide = fn(n, divisor) case divisor {
-    0 => err('Z'). // Zero divisor.
+    0 => err("Cannot divide by zero").
     _ => ok(n / divisor).
 }
 
@@ -19,4 +19,4 @@ case divide_twice(84, 0, 2). {
     Result(Ok(value)) => io.print(value).
     Result(Err(reason)) => io.print(reason).
 }
-// 'Z'
+// "Cannot divide by zero"

@@ -14,37 +14,10 @@ use crate::{
 };
 
 use super::{
+    bundled::{BundledId, PreludeBinding, PreludeScope},
     io_action::IoConstructors,
     source::{Source, SourceMap, SourceOrigin},
 };
-
-#[derive(Clone, Copy)]
-struct BundledModule {
-    path: &'static str,
-    text: &'static str,
-}
-
-const STD_ROOT: BundledModule = BundledModule {
-    path: "std/mod.eel",
-    text: include_str!("../std/mod.eel"),
-};
-const STD_IO: BundledModule = BundledModule {
-    path: "std/io.eel",
-    text: include_str!("../std/io.eel"),
-};
-const STD_OPS: BundledModule = BundledModule {
-    path: "std/ops.eel",
-    text: include_str!("../std/ops.eel"),
-};
-const STD_OPT: BundledModule = BundledModule {
-    path: "std/opt.eel",
-    text: include_str!("../std/opt.eel"),
-};
-const STD_RES: BundledModule = BundledModule {
-    path: "std/res.eel",
-    text: include_str!("../std/res.eel"),
-};
-const BUNDLED_MODULES: &[BundledModule] = &[STD_ROOT, STD_IO, STD_OPS, STD_OPT, STD_RES];
 
 pub struct Imports<'src> {
     options: RunOptions,
@@ -82,6 +55,14 @@ struct ImportScope<'src> {
 }
 
 impl<'src> ImportScope<'src> {
+    fn new(env: Env<'src>, specs: Vec<OpSpec<'src>>) -> Self {
+        Self {
+            env,
+            specs,
+            namespaces: HashMap::new(),
+        }
+    }
+
     fn bind(&mut self, name: &'src str, fixity: Option<Fixity>, value: Rc<Value<'src>>) {
         self.env.insert_mut(name, value);
         self.specs.push(Binder { name, fixity }.into());
@@ -128,20 +109,31 @@ impl<'src> Imports<'src> {
         sources: &mut SourceMap<'src>,
         prelude_at: Option<Span>,
     ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
-        let mut env = builtin::env();
-        let mut specs = Vec::new();
-        if self.options.std_enabled && self.options.prelude_enabled {
-            let io = self.load_bundled(sources, STD_IO, prelude_at)?;
-            env.insert_mut("io", io.value());
+        self.scope_with_prelude(sources, prelude_at, PreludeScope::Full)
+    }
 
-            let ops = self.load_bundled(sources, STD_OPS, prelude_at)?;
-            let bindings = ops.bindings()?;
-            for (&name, &fixity) in &ops.exports {
-                env.insert_mut(name, Rc::clone(&bindings[name]));
-                specs.push(Binder { name, fixity }.into());
+    fn scope_with_prelude(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+        prelude_at: Option<Span>,
+        prelude: PreludeScope,
+    ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
+        let mut scope = ImportScope::new(builtin::env(), Vec::new());
+        if self.options.std_enabled && self.options.prelude_enabled {
+            for (id, binding) in prelude.imports() {
+                let module = self.load_bundled(sources, id, prelude_at)?;
+                match binding {
+                    PreludeBinding::Namespace(name) => scope.bind(name, None, module.value()),
+                    PreludeBinding::Exports => {
+                        let bindings = module.bindings()?;
+                        for (&name, &fixity) in &module.exports {
+                            scope.bind(name, fixity, Rc::clone(&bindings[name]));
+                        }
+                    }
+                }
             }
         }
-        Ok((env, specs))
+        Ok((scope.env, scope.specs))
     }
 
     pub fn io_constructors(&self) -> Option<IoConstructors<'src>> {
@@ -166,11 +158,7 @@ impl<'src> Imports<'src> {
         env: Env<'src>,
         specs: Vec<OpSpec<'src>>,
     ) -> Result<ImportScope<'src>, Diagnostic> {
-        let mut scope = ImportScope {
-            env,
-            specs,
-            namespaces: HashMap::new(),
-        };
+        let mut scope = ImportScope::new(env, specs);
 
         for Spanned {
             value:
@@ -221,17 +209,18 @@ impl<'src> Imports<'src> {
     fn load_bundled(
         &mut self,
         sources: &mut SourceMap<'src>,
-        BundledModule { path, text }: BundledModule,
+        id: BundledId,
         imported_at: Option<Span>,
     ) -> Result<Rc<Module<'src>>, Diagnostic> {
+        let bundled = id.module();
         let module = self.load_source(
             sources,
-            SourceOrigin::Bundled(path),
-            path.into(),
+            SourceOrigin::Bundled(id),
+            bundled.path.into(),
             imported_at,
-            || Ok(text.into()),
+            || Ok(bundled.text.into()),
         )?;
-        if path == STD_IO.path && self.io_constructors.is_none() {
+        if bundled.provides_io && self.io_constructors.is_none() {
             self.io_constructors = Some(IoConstructors::from_bindings(
                 module.bindings()?,
                 module.structure.body.span,
@@ -254,25 +243,18 @@ impl<'src> Imports<'src> {
                 ));
             }
 
-            return self.load_bundled(sources, STD_ROOT, Some(span));
+            return self.load_bundled(sources, BundledId::Root, Some(span));
         }
 
         // A bundled module never resolves a child on the local filesystem.
         let directory = match sources.origin(span) {
-            SourceOrigin::Bundled(path) => {
+            SourceOrigin::Bundled(id) => {
+                let path = id.module().path;
                 let (directory, _) = path.rsplit_once('/').unwrap();
-                let file = format!("{directory}/{name}.eel");
-                let index = format!("{directory}/{name}/mod.eel");
-                let module = BUNDLED_MODULES
-                    .iter()
-                    .find(|module| module.path == file || module.path == index)
-                    .ok_or_else(|| {
-                        Diagnostic::new(
-                            span,
-                            format!("Unknown bundled module `{directory}/{name}`"),
-                        )
-                    })?;
-                return self.load_bundled(sources, *module, Some(span));
+                let id = BundledId::find(directory, name).ok_or_else(|| {
+                    Diagnostic::new(span, format!("Unknown bundled module `{directory}/{name}`"))
+                })?;
+                return self.load_bundled(sources, id, Some(span));
             }
             SourceOrigin::File(path) => path.parent().unwrap_or_else(|| Path::new("")),
             SourceOrigin::Repl => Path::new(""),
@@ -353,18 +335,23 @@ impl<'src> Imports<'src> {
             let source = sources.add(name, origin.clone(), text);
             let unit = parse_module(source)?;
 
-            let (env, specs) = match origin {
-                SourceOrigin::Bundled(path) if path == STD_IO.path || path == STD_OPS.path => {
-                    (builtin::env(), vec![])
-                }
-                _ => self.initial_scope(sources, Some(unit.body.span))?,
+            let bundled = match origin {
+                SourceOrigin::Bundled(id) => Some(id.module()),
+                _ => None,
             };
+
+            let prelude = bundled.map_or(PreludeScope::Full, |module| module.prelude_scope);
+            let (mut env, specs) =
+                self.scope_with_prelude(sources, Some(unit.body.span), prelude)?;
+
+            if let Some(install) = bundled.and_then(|module| module.install_intrinsics) {
+                install(&mut env);
+            }
 
             let mut scope = self.import_scope(sources, unit.imports, env, specs)?;
             let mut body = fixity::resolve(unit.body, &scope.specs);
-            if origin == SourceOrigin::Bundled(STD_OPS.path) {
-                // Report forwarding failures at the operator use, not inside std.ops.
-                builtin::mark_operator_forwarders(&mut body.value);
+            if let Some(prepare) = bundled.and_then(|module| module.prepare_body) {
+                prepare(&mut body.value);
             }
             let body = Rc::new(body);
             let exports = exported_bindings(&body);
@@ -453,5 +440,34 @@ fn exported_bindings<'src>(mut expr: &Spanned<Expr<'src>>) -> HashMap<&'src str,
             }
             _ => return exports,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_modules_get_their_declared_prelude() {
+        let arena = typed_arena::Arena::new();
+        let mut sources = SourceMap::new(&arena);
+        let mut imports = Imports::new(RunOptions::default());
+
+        // Load consumers first so the check covers bootstrapping, not only
+        // the scopes of modules that were already loaded by the prelude.
+        for (id, core, strings) in [
+            (BundledId::Res, true, true),
+            (BundledId::Str, true, false),
+            (BundledId::Opt, true, false),
+            (BundledId::Io, false, false),
+            (BundledId::Ops, false, false),
+        ] {
+            let module = imports.load_bundled(&mut sources, id, None).unwrap();
+            let env = &module.structure.applied_env;
+            let path = id.module().path;
+            assert_eq!(env.get("io").is_some(), core, "{path}: io");
+            assert_eq!(env.get("+").is_some(), core, "{path}: +");
+            assert_eq!(env.get("str").is_some(), strings, "{path}: str");
+        }
     }
 }

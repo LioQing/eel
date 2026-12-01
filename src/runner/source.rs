@@ -16,6 +16,8 @@ use crate::lang::{
     lex,
 };
 
+use super::bundled::BundledId;
+
 fn offset_span(span: Span, offset: usize) -> Span {
     (span.start + offset..span.end + offset).into()
 }
@@ -23,7 +25,7 @@ fn offset_span(span: Span, offset: usize) -> Span {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum SourceOrigin {
     File(PathBuf),
-    Bundled(&'static str),
+    Bundled(BundledId),
     Repl,
 }
 

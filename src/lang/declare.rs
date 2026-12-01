@@ -996,12 +996,19 @@ mod fixity {
         }
     }
 
+    /// Private storage captured by Rust-backed standard library structs.
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum NativeValue {
+        Str(Rc<String>),
+    }
+
     #[derive(Debug, Clone, PartialEq)]
     pub enum Value<'src> {
         Prim(Prim),
         Tuple(Rc<[Rc<Self>]>),
         Closure(Closure<'src>),
         Struct(Struct<'src>),
+        Native(NativeValue),
     }
 
     impl<'src> fmt::Display for Value<'src> {
@@ -1009,6 +1016,7 @@ mod fixity {
             match self {
                 Value::Prim(prim) => write!(f, "{prim}"),
                 Value::Tuple(elements) => fmt_tuple(f, elements.iter()),
+                Value::Native(_) => f.write_str("<native value>"),
                 Value::Closure(closure) => {
                     let ClosureDef {
                         rec_name,

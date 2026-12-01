@@ -1,3 +1,4 @@
+mod bundled;
 mod file;
 mod imports;
 mod io_action;

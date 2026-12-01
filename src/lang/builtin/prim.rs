@@ -1,27 +1,7 @@
 use std::{cmp::Ordering, mem::discriminant, rc::Rc};
 
-use super::{declare::*, diagnostic::Diagnostic};
-
-fn closure<'src>(
-    name: &'src str,
-    env: Env<'src>,
-    params: Vec<Spanned<Patt<'src>>>,
-    body: Expr<'src>,
-) -> Value<'src> {
-    Value::Closure(Closure {
-        name: Some(name),
-        group: Rc::new(ClosureGroup {
-            env,
-            members: Box::new([ClosureDef {
-                id: DefinitionId::Builtin(name),
-                rec_name: None,
-                params,
-                body: Rc::new(Spanned::new(body, 0..0)),
-            }]),
-        }),
-        member: 0,
-    })
-}
+use super::closure;
+use crate::lang::{declare::*, diagnostic::Diagnostic};
 
 /// Marks the bundled operator forwarding bodies as internal.
 pub fn mark_operator_forwarders(expr: &mut Expr<'_>) {

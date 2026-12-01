@@ -40,9 +40,10 @@ on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
 
 Files run directly, imported modules, and the REPL start with `io` bound to
-`std.io` and the operators from `std.ops` bound by name. There is no automatic
-`ops` namespace. The two modules that provide the prelude, `std.io` and
-`std.ops`, do not load it themselves. Pass `--no-prelude` to skip these bindings
+`std.io`, `str` bound to `std.str`, and the operators from `std.ops` bound by
+name. There is no automatic `ops` namespace. The modules `std.io` and `std.ops`
+do not load the prelude themselves. `std.str` and its dependency `std.opt`
+load it without the `str` binding. Pass `--no-prelude` to skip these bindings
 everywhere while still allowing explicit imports. Pass `--no-std` to also
 disable bundled imports:
 
@@ -403,6 +404,26 @@ to extract the reason or raise an error on `Ok`.
 Run [the Option example](examples/option.eel) with
 `cargo run -- examples/option.eel`, and [the Result example](examples/result.eel)
 with `cargo run -- examples/result.eel`.
+
+## Strings
+
+Use `str.Str()` or `str.new()` to construct an empty string. Both names refer
+to the same constructor. The prelude provides the `str` namespace; import
+`std.str.{ Str, new }` to use the names directly. A `Str` is an ordinary Eel
+struct backed by a Rust `String`, not a primitive.
+
+`text.len().` returns the number of Unicode scalar values as a `uint`, not
+the number of bytes or grapheme clusters. `text.append(c).` returns a new
+string with `c` appended. `text.pop().` returns `(Option, Str)`:
+`(Option(Some(c)), remaining)` for a nonempty string, or
+`(Option(None()), empty)` otherwise. Neither operation changes `text`.
+
+```eel
+let text = str.Str().append('🦀').
+let (last, rest) = text.pop().
+{ (last.unwrap()., text.len()., rest.len().) }
+// ('🦀', 1u, 0u)
+```
 
 ## I/O actions
 

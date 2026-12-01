@@ -1,0 +1,18 @@
+import opt.{ none, some }
+
+let Str = fn() {
+    let len = fn() __str_len(__str_data).
+
+    let append = fn(c @ is(char)) __str_append(__str_data, c, Str()).
+
+    let pop = fn() case __str_pop(__str_data, Str()). {
+        (unit, rest) => (none()., rest)
+        (c @ is(char), rest) => (some(c)., rest)
+    }
+
+    unit
+}
+
+let new = fn() { Str() }
+
+unit

@@ -124,6 +124,7 @@ value, its type, the target type, and the reason for failure. `bool` and
 Eel evaluates the arguments when you apply a function, then stores their
 values in the struct. A `case` pattern like `cons(x, xs)` looks up `cons` in
 the scope of the `case` and matches structs made by that function definition.
+The constructor can also be a dotted field path, as in `list.cons(x, xs)`.
 An alias matches too, but a new definition with the same name does not.
 The pattern unpacks the arguments without evaluating the body. That's how the same `fn`
 declaration can work as a function or as a data constructor.
@@ -405,7 +406,16 @@ struct backed by a Rust `String`, not a primitive.
 
 Double-quoted literals construct a `Str` directly, without an import.
 They accept Unicode text and the escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t`,
-and `\0`. In a pattern, a string literal matches the entire contents exactly:
+and `\0`.
+
+You can match the constructor through the prelude namespace:
+
+```eel
+case "Alice" { a @ str.Str() => a.len(). x => x }
+// 5u
+```
+
+A string literal pattern matches the entire contents exactly:
 
 ```eel
 case "hi".append('!'). {

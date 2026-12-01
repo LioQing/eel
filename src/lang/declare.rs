@@ -251,16 +251,41 @@ mod parse {
             }
         }
 
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub struct PattPath<'src> {
+            pub root: &'src str,
+            pub fields: Vec<&'src str>,
+        }
+
+        impl<'src> From<&'src str> for PattPath<'src> {
+            fn from(root: &'src str) -> Self {
+                Self {
+                    root,
+                    fields: Vec::new(),
+                }
+            }
+        }
+
+        impl fmt::Display for PattPath<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "{}", self.root)?;
+                for field in &self.fields {
+                    write!(f, ".{field}")?;
+                }
+                Ok(())
+            }
+        }
+
         #[derive(Debug, Clone, PartialEq)]
         pub struct StructPatt<'src> {
-            pub name: &'src str,
+            pub path: PattPath<'src>,
             pub args: Spanned<Vec<Spanned<Patt<'src>>>>,
             pub members: Option<MemberPatts<'src>>,
         }
 
         impl SpanlessPartialEq for StructPatt<'_> {
             fn spanless_eq(&self, other: &Self) -> bool {
-                self.name == other.name
+                self.path == other.path
                     && self.args.spanless_eq(&other.args)
                     && self.members.spanless_eq(&other.members)
             }
@@ -324,7 +349,7 @@ mod parse {
             Var(Binder<'src>),
             Wildcard,
             Rest,
-            FnNamed(&'src str),
+            FnNamed(PattPath<'src>),
             FnSignature(Vec<Spanned<Self>>),
             Lit(Value<'src>),
             Str(Rc<String>),
@@ -412,14 +437,14 @@ mod parse {
                     Patt::Is(ty) => write!(f, "is({ty})"),
                     Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                     Patt::Struct(StructPatt {
-                        name,
+                        path,
                         args,
                         members,
                     }) => {
                         write!(
                             f,
                             "{}({})",
-                            name,
+                            path,
                             args.value
                                 .iter()
                                 .map(|p| p.value.to_string())

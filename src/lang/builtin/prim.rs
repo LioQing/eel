@@ -677,12 +677,12 @@ mod tests {
             let patt = |value| Spanned::new(value, span);
             let tail = patt(Patt::Struct(StructPatt {
                 members: None,
-                name: "tail",
+                path: "tail".into(),
                 args: Spanned::new(vec![patt(Patt::Var("rest".into()))], span),
             }));
             let pair = patt(Patt::Struct(StructPatt {
                 members: None,
-                name: "pair",
+                path: "pair".into(),
                 args: Spanned::new(
                     vec![
                         patt(Patt::Tuple(vec![patt(Patt::Var("head".into()))])),

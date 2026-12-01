@@ -102,6 +102,17 @@ fn align_fields<'a, 'src, T>(
     )
 }
 
+fn lookup_field<'src>(
+    applied: &Struct<'src>,
+    field: &str,
+) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+    let (applied_env, names) = field_scope(applied)?;
+    Ok(applied_env
+        .get(field)
+        .filter(|_| names.contains(field))
+        .cloned())
+}
+
 /// Evaluates the outer declarations without forcing the final expression.
 pub fn field_scope<'src>(
     applied: &Struct<'src>,
@@ -188,10 +199,35 @@ fn match_members<'src>(
 }
 
 fn definition_id<'src>(name: &str, env: &Env<'src>) -> Option<DefinitionId<'src>> {
-    match env.get(name)?.as_ref() {
+    closure_id(env.get(name)?)
+}
+
+fn closure_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
+    match value {
         Value::Closure(closure) => Some(closure.definition().id),
         _ => None,
     }
+}
+
+fn path_definition_id<'src>(
+    path: &PattPath<'src>,
+    env: &Env<'src>,
+) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
+    let Some(mut value) = env.get(path.root).cloned() else {
+        return Ok(None);
+    };
+
+    for field in &path.fields {
+        let Value::Struct(applied) = value.as_ref() else {
+            return Ok(None);
+        };
+        let Some(member) = lookup_field(applied, field)? else {
+            return Ok(None);
+        };
+        value = member;
+    }
+
+    Ok(closure_id(&value))
 }
 
 fn match_signature_fields<'src>(
@@ -199,10 +235,16 @@ fn match_signature_fields<'src>(
     declared: &[Spanned<Patt<'src>>],
     env: &Env<'src>,
     scope: &Env<'src>,
-) -> bool {
-    align_fields(query, declared).is_some_and(|mut fields| {
-        fields.all(|(q, d)| match_signature(&q.value, &d.value, env, scope))
-    })
+) -> Result<bool, Diagnostic> {
+    let Some(fields) = align_fields(query, declared) else {
+        return Ok(false);
+    };
+    for (q, d) in fields {
+        if !match_signature(&q.value, &d.value, env, scope)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn match_signature<'src>(
@@ -210,46 +252,65 @@ fn match_signature<'src>(
     declared: &Patt<'src>,
     env: &Env<'src>,
     scope: &Env<'src>,
-) -> bool {
-    let same_definition =
-        |q, d| definition_id(q, env).is_some_and(|id| Some(id) == definition_id(d, scope));
-
-    let members_match = |q: &Option<MemberPatts<'src>>, d: &Option<MemberPatts<'src>>| {
-        let Some(q) = q else { return true };
-        let fields = d.as_ref().map_or(&[][..], |d| d.fields.as_slice());
-
-        (q.rest || (d.as_ref().is_some_and(|d| !d.rest) && q.fields.len() == fields.len()))
-            && q.fields.iter().all(|(name, patt)| {
-                fields.iter().any(|(other, decl)| {
-                    name == other && match_signature(&patt.value, &decl.value, env, scope)
-                })
-            })
+) -> Result<bool, Diagnostic> {
+    let same_definition = |q: &PattPath<'src>, d: &PattPath<'src>| -> Result<bool, Diagnostic> {
+        let Some(id) = path_definition_id(q, env)? else {
+            return Ok(false);
+        };
+        Ok(Some(id) == path_definition_id(d, scope)?)
     };
 
-    match (query, declared) {
+    let members_match = |q: &Option<MemberPatts<'src>>,
+                         d: &Option<MemberPatts<'src>>|
+     -> Result<bool, Diagnostic> {
+        let Some(q) = q else { return Ok(true) };
+
+        let fields = d.as_ref().map_or(&[][..], |d| d.fields.as_slice());
+        if !q.rest && (d.as_ref().is_none_or(|d| d.rest) || q.fields.len() != fields.len()) {
+            return Ok(false);
+        }
+
+        for (name, patt) in &q.fields {
+            let Some((_, decl)) = fields.iter().find(|(other, _)| name == other) else {
+                return Ok(false);
+            };
+            if !match_signature(&patt.value, &decl.value, env, scope)? {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    };
+
+    Ok(match (query, declared) {
         (Patt::Wildcard, _) => true,
-        (_, Patt::Alias(alias)) => match_signature(query, &alias.patt.value, env, scope),
-        (Patt::Or(alts), _) => alts
-            .iter()
-            .any(|p| match_signature(&p.value, declared, env, scope)),
+        (_, Patt::Alias(alias)) => match_signature(query, &alias.patt.value, env, scope)?,
+        (Patt::Or(alts), _) => {
+            for p in alts {
+                if match_signature(&p.value, declared, env, scope)? {
+                    return Ok(true);
+                }
+            }
+            false
+        }
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
         (Patt::Is(q), Patt::Is(d)) => q == d,
-        (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d),
+        (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d)?,
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
-            match_signature_fields(q, d, env, scope)
+            match_signature_fields(q, d, env, scope)?
         }
         (
             Patt::StructWildcard(q),
             Patt::Struct(StructPatt { members: d, .. }) | Patt::StructWildcard(d),
-        ) => members_match(q, d),
+        ) => members_match(q, d)?,
         (Patt::Struct(q), Patt::Struct(d)) => {
-            same_definition(q.name, d.name)
-                && match_signature_fields(&q.args.value, &d.args.value, env, scope)
-                && members_match(&q.members, &d.members)
+            same_definition(&q.path, &d.path)?
+                && match_signature_fields(&q.args.value, &d.args.value, env, scope)?
+                && members_match(&q.members, &d.members)?
         }
         _ => false,
-    }
+    })
 }
 
 fn match_patt<'src>(
@@ -259,15 +320,19 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
-        (Patt::FnNamed(name), Value::Closure(f))
-            if definition_id(name, env)? == f.definition().id =>
-        {
-            Some(Ok(vec![]))
-        }
+        (Patt::FnNamed(path), Value::Closure(f)) => match path_definition_id(path, env) {
+            Ok(id) if id == Some(f.definition().id) => Some(Ok(vec![])),
+            Ok(_) => None,
+            Err(err) => Some(Err(err)),
+        },
         (Patt::FnSignature(query), Value::Closure(f)) => {
             let mut scope = f.group.env.clone();
             insert_recursive_bindings(&mut scope, &f.group);
-            match_signature_fields(query, &f.definition().params, env, &scope).then(|| Ok(vec![]))
+            match match_signature_fields(query, &f.definition().params, env, &scope) {
+                Ok(true) => Some(Ok(vec![])),
+                Ok(false) => None,
+                Err(err) => Some(Err(err)),
+            }
         }
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
         (Patt::Str(text), Value::Struct(applied))
@@ -299,12 +364,10 @@ fn match_patt<'src>(
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
         (Patt::StructWildcard(members), Value::Struct(value)) => match_members(members, value, env),
         (Patt::Struct(patt), Value::Struct(value)) => {
-            let Value::Closure(closure) = env.get(patt.name)?.as_ref() else {
-                return None;
-            };
-
-            if value.ctor != closure.definition().id {
-                return None;
+            match path_definition_id(&patt.path, env) {
+                Ok(id) if id == Some(value.ctor) => {}
+                Ok(_) => return None,
+                Err(err) => return Some(Err(err)),
             }
 
             let args = match_fields(&patt.args.value, &value.args, |arg| &arg.value, env)?;
@@ -473,10 +536,7 @@ pub fn eval_field<'src>(
     applied: &Struct<'src>,
     field: Spanned<&'src str>,
 ) -> Result<Value<'src>, Diagnostic> {
-    let (applied_env, names) = field_scope(applied)?;
-    applied_env
-        .get(field.value)
-        .filter(|_| names.contains(field.value))
+    lookup_field(applied, field.value)?
         .map(|value| value.as_ref().clone())
         .ok_or_else(|| {
             Diagnostic::new(field.span, format!("Struct has no field `{}`", field.value))
@@ -766,7 +826,7 @@ mod tests {
     ) -> Spanned<Patt<'src>> {
         spanned(Patt::Struct(StructPatt {
             members: None,
-            name,
+            path: name.into(),
             args: spanned(args),
         }))
     }

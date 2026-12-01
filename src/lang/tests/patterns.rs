@@ -18,6 +18,38 @@ fn member_patterns_use_visible_fields_and_compose_with_arguments() {
 }
 
 #[test]
+fn qualified_constructor_patterns_use_visible_fields_and_definition_identity() {
+    assert_returned(
+        "let Tag = fn(x) missing
+         let Other = fn(x) missing
+         let Inner = fn() { let Tag = Tag missing }
+         let Outer = fn() { let inner = Inner() let Other = Other missing }
+         let ns = Outer()
+         let read = fn(ns.inner.Tag(x)) x
+         let ns_alias = ns
+         let ns = unit
+         let ns_alias.inner.Tag(answer) = Tag(42)
+         case (Tag(answer), read, Tag) {
+             (ns_alias.Other(_), _, _) => 0
+             (ns_alias.Tag(_), _, _) => 0
+             (ns_alias.inner.Tag(x), fn(ns_alias.inner.Tag(_)), fn ns_alias.inner.Tag) => read(Tag(x)).
+         }",
+        42,
+    );
+}
+
+#[test]
+fn qualified_constructor_patterns_report_errors_from_field_initializers() {
+    assert_error(
+        "let Tag = fn() unit
+         let Broken = fn() { let Tag = missing unit }
+         let ns = Broken()
+         case Tag() { ns.Tag() => 0 _ => 42 }",
+        "Variable `missing` not found",
+    );
+}
+
+#[test]
 fn member_rest_is_final_and_fields_are_unique() {
     for fields in ["x, x = _", ".., x", "x ..", ".., .."] {
         let source = format!("case 0 {{ _ {{ {fields} }} => 0 }}");

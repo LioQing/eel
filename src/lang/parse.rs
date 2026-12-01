@@ -221,12 +221,15 @@ pub fn expr_and_item_parsers<
     let atom = unbraced_atom.clone().or(block.clone());
 
     let dot = just(Token::Dot).map_with(|_, e| e.span());
-    let dot_suffix = dot
+    let dot_field = dot
         .clone()
         .then(ident.map_with(|name, e| Spanned::new(name, e.span())))
         // Must have no space between dot and field name to avoid ambiguity with operators.
         .filter(|(dot, field): &(Span, Spanned<&str>)| dot.end == field.span.start)
-        .map(|(_, field)| Postfix::Eval(Some(field)))
+        .map(|(_, field)| field);
+    let dot_suffix = dot_field
+        .clone()
+        .map(|field| Postfix::Eval(Some(field)))
         .or(dot.clone().to(Postfix::Eval(None)));
 
     let postfix = atom
@@ -288,7 +291,16 @@ pub fn expr_and_item_parsers<
                 Ok(Spanned::new(p, span))
             })
             .boxed();
-        let signature = just(Token::Fn).ignore_then(ident.map(Patt::FnNamed).or(
+        let path = ident
+            .then(
+                dot_field
+                    .clone()
+                    .map(|field| field.value)
+                    .repeated()
+                    .collect::<Vec<_>>(),
+            )
+            .map(|(root, fields)| PattPath { root, fields });
+        let signature = just(Token::Fn).ignore_then(path.clone().map(Patt::FnNamed).or(
             fields.clone().try_map(|params, _| {
                 if let Some(p) = params
                     .value
@@ -349,8 +361,8 @@ pub fn expr_and_item_parsers<
                 Ok(MemberPatts { fields, rest })
             })
             .boxed();
-        let r#struct = ident
-            .filter(|name| *name != "is")
+        let r#struct = path
+            .filter(|path| path.root != "is" || !path.fields.is_empty())
             .then(
                 fields
                     .then(members.clone().or_not())
@@ -362,9 +374,9 @@ pub fn expr_and_item_parsers<
                         )
                     })),
             )
-            .map(|(name, (args, members))| {
+            .map(|(path, (args, members))| {
                 Patt::Struct(StructPatt {
-                    name,
+                    path,
                     args,
                     members,
                 })
@@ -819,7 +831,7 @@ mod tests {
     fn struct_patt<'src>(name: &'src str, args: Vec<Spanned<Patt<'src>>>) -> Patt<'src> {
         Patt::Struct(StructPatt {
             members: None,
-            name,
+            path: name.into(),
             args: spanned(args),
         })
     }

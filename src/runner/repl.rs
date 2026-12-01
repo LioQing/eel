@@ -448,6 +448,16 @@ mod tests {
     }
 
     #[test]
+    fn case_matches_strings_using_the_prelude_namespace() {
+        let (output, diagnostics) = run_with_input(
+            "case \"Alice\" { a @ str.Str() => a.len(). x => x }\n",
+            false,
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics}");
+        assert_eq!(output, "5u\n");
+    }
+
+    #[test]
     fn identical_redefinitions_keep_distinct_source_locations() {
         let (output, diagnostics) = run_with_input(
             "let F = fn() { missing }\nlet old = F\nlet F = fn() { missing }\nold().\nF().\n",

@@ -1,12 +1,28 @@
 mod prim;
+mod spans;
 pub mod str;
 pub mod tuple;
 
 use std::rc::Rc;
 
-use super::declare::*;
+use super::{declare::*, diagnostic::Diagnostic};
 
-pub use prim::{env, eval_primitive_field, mark_operator_forwarders, with_span};
+pub use prim::eval_primitive_field;
+pub use spans::{mark_operator_forwarders, with_span};
+
+pub fn env<'src>() -> Env<'src> {
+    let error = intrinsic(
+        "error",
+        Env::new(),
+        &[],
+        Expr::Builtin(|expr, _| Err(Diagnostic::new(expr.span, "Explicit error"))),
+    );
+
+    let mut env = Env::new().insert("error", error);
+    prim::install(&mut env);
+
+    env
+}
 
 fn intrinsic<'src>(
     name: &'static str,
@@ -40,4 +56,108 @@ fn closure<'src>(
         }),
         member: 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lang::tests::{assert_error, assert_returned, parse_expr};
+
+    pub(super) fn spanned<T: Clone>(value: T) -> Spanned<T> {
+        Spanned::new(value, 0..0)
+    }
+
+    pub(super) fn call<'src>(
+        func: Spanned<Expr<'src>>,
+        args: Vec<Spanned<Expr<'src>>>,
+    ) -> Spanned<Expr<'src>> {
+        spanned(Expr::Call(Call {
+            origin: CallOrigin::Ordinary,
+            callee: Box::new(func),
+            args: spanned(args),
+        }))
+    }
+
+    pub(super) fn evaluate(operand: Spanned<Expr<'_>>) -> Spanned<Expr<'_>> {
+        spanned(Expr::Eval(Eval::new(operand, None)))
+    }
+
+    pub(super) fn var(name: &str, span: std::ops::Range<usize>) -> Spanned<Expr<'_>> {
+        Spanned::new(Expr::Var(name), span)
+    }
+
+    pub(super) fn op<'src>(
+        lhs: Spanned<Expr<'src>>,
+        op: Spanned<Expr<'src>>,
+        rhs: Spanned<Expr<'src>>,
+    ) -> Expr<'src> {
+        let span = Span::from(lhs.span.start..rhs.span.end);
+        let call = Expr::Call(Call {
+            origin: CallOrigin::Infix,
+            callee: Box::new(op),
+            args: Spanned::new(vec![lhs, rhs], span),
+        });
+        Expr::Eval(Eval::new(Spanned::new(call, span), None))
+    }
+
+    pub(super) fn binding<'src>(
+        name: &'src str,
+        init: Spanned<Expr<'src>>,
+        body: Spanned<Expr<'src>>,
+    ) -> Expr<'src> {
+        Expr::Let(Let {
+            patt: Box::new(Spanned::new(Patt::Var(name.into()), init.span)),
+            init: Box::new(init),
+            body: Box::new(body),
+        })
+    }
+
+    pub(super) fn function<'src>(
+        params: Spanned<Vec<&'src str>>,
+        body: Spanned<Expr<'src>>,
+    ) -> Expr<'src> {
+        Expr::Fn(FnExpr {
+            params: {
+                let span = params.span;
+                params.map(|ps| {
+                    ps.into_iter()
+                        .map(|p| Spanned::new(Patt::Var(p.into()), span))
+                        .collect()
+                })
+            },
+            body: Rc::new(body),
+        })
+    }
+
+    #[test]
+    fn test_eel_builtin_marks_internal_body() {
+        let ast = crate::lang::fixity::resolve(parse_expr("a + b").unwrap(), &[]);
+        let value = closure("b", Env::new(), vec!["a".into(), "b".into()], ast.value);
+        let expected = spanned(op(var("a", 0..1), var("+", 2..3), var("b", 4..5)));
+        assert_eq!(
+            value,
+            Value::Closure(Closure {
+                name: Some("b"),
+                group: Rc::new(ClosureGroup {
+                    env: Default::default(),
+                    members: Box::new([ClosureDef {
+                        id: DefinitionId::Builtin("b"),
+                        rec_name: None,
+                        params: vec!["a".into(), "b".into()],
+                        body: Rc::new(expected),
+                    }]),
+                }),
+                member: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn test_error_reports_a_runtime_error_only_when_forced() {
+        assert_returned("let pending = error() 42", 42);
+
+        let source = "let fail = fn() { error(). } fail().";
+        let diagnostic = assert_error(source, "Explicit error");
+        assert_eq!(&source[diagnostic.primary_span.into_range()], "error");
+    }
 }

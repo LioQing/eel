@@ -76,7 +76,7 @@ fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
 }
 
 #[track_caller]
-fn assert_returned(src: &str, expected: i64) {
+pub(super) fn assert_returned(src: &str, expected: i64) {
     assert_eq!(
         eval(src).unwrap(),
         Value::Prim(Prim::Int(expected)),
@@ -85,7 +85,7 @@ fn assert_returned(src: &str, expected: i64) {
 }
 
 #[track_caller]
-fn assert_error(src: &str, expected: &str) -> Diagnostic {
+pub(super) fn assert_error(src: &str, expected: &str) -> Diagnostic {
     let error = eval(src).unwrap_err();
     assert!(error.message.contains(expected), "{src}: {error:?}");
     error

@@ -82,15 +82,6 @@ fn test_dot_evaluates_a_struct() {
 }
 
 #[test]
-fn test_error_reports_a_runtime_error_only_when_forced() {
-    assert_returned("let pending = error() 42", 42);
-
-    let source = "let fail = fn() { error(). } fail().";
-    let diagnostic = assert_error(source, "Explicit error");
-    assert_eq!(&source[diagnostic.primary_span.into_range()], "error");
-}
-
-#[test]
 fn test_field_access_reads_parameters_and_body_bindings() {
     assert_returned(
         "let n = 5

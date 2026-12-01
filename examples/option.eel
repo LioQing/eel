@@ -1,0 +1,19 @@
+import std.opt.{ some, none }
+
+let find_score = fn(player) case player {
+    'A' => some(21).
+    _ => none().
+}
+
+let double_score = fn(player) {
+    let score = find_score(player).
+    score.map(fn(n) { n * 2 }).
+}
+
+let found = double_score('A').
+let missing = double_score('B').
+
+let _ <- io.print(found.unwrap_or(0).).
+// 42
+io.print(missing.unwrap_or(0).).
+// 0

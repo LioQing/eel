@@ -1,0 +1,56 @@
+let {
+    Some = fn(value) unit
+    None = fn() unit
+
+    Option = fn(variant @ (Some(_) | None())) {
+        let is_some = fn() case variant {
+            Some(_) => true
+            None() => false
+        }
+        let is_none = fn() (is_some().).not().
+
+        let unwrap = fn() case variant {
+            Some(value) => value
+            None() => error().
+        }
+        let unwrap_or = fn(default) case variant {
+            Some(value) => value
+            None() => default
+        }
+        let unwrap_or_else = fn(fallback @ fn()) case variant {
+            Some(value) => value
+            None() => fallback().
+        }
+
+        let map = fn(f @ fn(_)) case variant {
+            Some(value) => Option(Some(f(value).))
+            None() => Option(variant)
+        }
+        let and_then = fn(next @ fn(_)) case variant {
+            Some(value) => {
+                let option @ Option(_) = next(value).
+                option
+            }
+            None() => Option(variant)
+        }
+        let bind = and_then
+        let or_else = fn(fallback @ fn()) case variant {
+            Some(_) => Option(variant)
+            None() => {
+                let option @ Option(_) = fallback().
+                option
+            }
+        }
+        let filter = fn(predicate @ fn(_)) case variant {
+            Some(value) => if predicate(value). { Option(variant) } else { Option(None()) }
+            None() => Option(variant)
+        }
+
+        variant
+    }
+}
+
+let some = fn(value) Option(Some(value))
+let none = fn() Option(None())
+
+unit

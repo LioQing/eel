@@ -362,6 +362,48 @@ As with `let x = ...`, parenthesize an infix expression on the right of `<-`.
 The left side can be any pattern, including `(x, y)` or `_`. If `bind`
 doesn't call the continuation, the pattern is not matched.
 
+## Optional values and results
+
+Import `std.opt.{ Option, Some, None }` for values that may be absent.
+Construct them with `Option(Some(value))` or `Option(None())`, or import
+`std.opt.{ some, none }` and use the shorthand `some(value).` or `none().`.
+
+Import `std.res.{ Result, Ok, Err }` for computations that can fail with a reason.
+Construct them with `Result(Ok(value))` or `Result(Err(reason))`, or import
+`std.res.{ ok, err }` and use the shorthand `ok(value).` or `err(reason).`.
+Both modules require an explicit import.
+
+```eel
+import std.opt.{ Option, Some, None, some }
+
+let number = some(21).
+let doubled = number.map(fn(n) { n * 2 }).
+case doubled {
+    Option(Some(n)) => n
+    Option(None()) => 0
+}
+// 42
+```
+
+Both wrappers provide `map`, `and_then`, `or_else`, `unwrap`, `unwrap_or`,
+and `unwrap_or_else`. `map` transforms a `Some` or `Ok` payload. `and_then`
+also takes a payload but expects the callback to return the same kind of
+wrapper. `bind` is an alias for `and_then`, so `let ... <- ...` skips the
+rest of the expression on `None` or `Err` and returns that value unchanged.
+
+`or_else` runs a fallback that returns a wrapper, while `unwrap_or_else`
+runs one that returns a plain value. These callbacks take no arguments for
+`Option` and receive the error reason for `Result`. Use `unwrap_or` if you
+already have a default value. `unwrap` raises an error on `None` or `Err`.
+
+`Option` also has `is_some`, `is_none`, and `filter`. `Result` also has
+`is_ok`, `is_err`, `map_err` to transform an error reason, and `unwrap_err`
+to extract the reason or raise an error on `Ok`.
+
+Run [the Option example](examples/option.eel) with
+`cargo run -- examples/option.eel`, and [the Result example](examples/result.eel)
+with `cargo run -- examples/result.eel`.
+
 ## I/O actions
 
 `io.print(x).` builds an `Io` action to print `x`. Return the action as the

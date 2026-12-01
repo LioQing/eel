@@ -1,0 +1,60 @@
+let {
+    Ok = fn(value) unit
+    Err = fn(reason) unit
+
+    Result = fn(variant @ (Ok(_) | Err(_))) {
+        let is_ok = fn() case variant {
+            Ok(_) => true
+            Err(_) => false
+        }
+        let is_err = fn() (is_ok().).not().
+
+        let unwrap = fn() case variant {
+            Ok(value) => value
+            Err(_) => error().
+        }
+        let unwrap_err = fn() case variant {
+            Ok(_) => error().
+            Err(reason) => reason
+        }
+        let unwrap_or = fn(default) case variant {
+            Ok(value) => value
+            Err(_) => default
+        }
+        let unwrap_or_else = fn(fallback @ fn(_)) case variant {
+            Ok(value) => value
+            Err(reason) => fallback(reason).
+        }
+
+        let map = fn(f @ fn(_)) case variant {
+            Ok(value) => Result(Ok(f(value).))
+            Err(_) => Result(variant)
+        }
+        let map_err = fn(f @ fn(_)) case variant {
+            Ok(_) => Result(variant)
+            Err(reason) => Result(Err(f(reason).))
+        }
+        let and_then = fn(next @ fn(_)) case variant {
+            Ok(value) => {
+                let result @ Result(_) = next(value).
+                result
+            }
+            Err(_) => Result(variant)
+        }
+        let bind = and_then
+        let or_else = fn(fallback @ fn(_)) case variant {
+            Ok(_) => Result(variant)
+            Err(reason) => {
+                let result @ Result(_) = fallback(reason).
+                result
+            }
+        }
+
+        variant
+    }
+}
+
+let ok = fn(value) Result(Ok(value))
+let err = fn(reason) Result(Err(reason))
+
+unit

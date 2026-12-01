@@ -44,6 +44,16 @@ fn test_imports_example_loads_a_directory_module() {
 }
 
 #[test]
+fn test_option_example_prints_found_and_default_scores() {
+    assert_example("examples/option.eel", 0, "42\n0\n");
+}
+
+#[test]
+fn test_result_example_prints_a_quotient_and_a_short_circuited_error() {
+    assert_example("examples/result.eel", 0, "42\n'Z'\n");
+}
+
+#[test]
 fn test_invalid_example_fails_with_source_diagnostic() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/invalid-example.eel");
     let output = run_file(&path);

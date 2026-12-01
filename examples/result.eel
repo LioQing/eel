@@ -1,0 +1,22 @@
+import std.res.{ Result, Ok, Err, ok, err }
+
+let divide = fn(n, divisor) case divisor {
+    0 => err('Z'). // Zero divisor.
+    _ => ok(n / divisor).
+}
+
+let divide_twice = fn(n, first, second) {
+    let quotient <- divide(n, first).
+    divide(quotient, second).
+}
+
+let success = divide_twice(84, 2, 1).
+let _ <- io.print(success.unwrap().).
+// 42
+
+// The first failure is returned without attempting the second division.
+case divide_twice(84, 0, 2). {
+    Result(Ok(value)) => io.print(value).
+    Result(Err(reason)) => io.print(reason).
+}
+// 'Z'

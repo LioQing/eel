@@ -36,7 +36,15 @@ const STD_OPS: BundledModule = BundledModule {
     path: "std/ops.eel",
     text: include_str!("../std/ops.eel"),
 };
-const BUNDLED_MODULES: &[BundledModule] = &[STD_ROOT, STD_IO, STD_OPS];
+const STD_OPT: BundledModule = BundledModule {
+    path: "std/opt.eel",
+    text: include_str!("../std/opt.eel"),
+};
+const STD_RES: BundledModule = BundledModule {
+    path: "std/res.eel",
+    text: include_str!("../std/res.eel"),
+};
+const BUNDLED_MODULES: &[BundledModule] = &[STD_ROOT, STD_IO, STD_OPS, STD_OPT, STD_RES];
 
 pub struct Imports<'src> {
     options: RunOptions,

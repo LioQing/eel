@@ -27,7 +27,7 @@ fn str_counts_and_pops_unicode_scalars_without_mutating() {
         import std.str.{ Str, new }
         import std.opt.{ Option, Some, None }
 
-        let empty = new()
+        let empty = new().
         let single = empty.append('é').
         let text = single.append('🦀').
         let (last, rest) = text.pop().
@@ -36,7 +36,7 @@ fn str_counts_and_pops_unicode_scalars_without_mutating() {
 
         case (last, first, absent, empty, text, rest, still_empty) {
             (Option(Some('🦀')), Option(Some('é')), Option(None()),
-             Str() { len, append = fn(_), pop = fn() }, new(), Str(), Str()) =>
+             Str() { len, append = fn(_), pop = fn() }, Str(), Str(), Str()) =>
                 case (len()., single.len()., text.len()., rest.len()., still_empty.len().) {
                     (0u, 1u, 2u, 1u, 0u) => 42
                 }
@@ -52,7 +52,7 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
         "
         import std.str.Str
 
-        let text = str.new().append('a').
+        let text = str.new()..append('a').
         case (text, text.len().) { (Str(), 1u) => 42 }
         ",
     );

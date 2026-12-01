@@ -399,10 +399,10 @@ with `cargo run -- examples/result.eel`.
 
 ## Strings
 
-Use `str.Str()` or `str.new()` to construct an empty string. Both names refer
-to the same constructor. The prelude provides the `str` namespace; import
-`std.str.{ Str, new }` to use the names directly. A `Str` is an ordinary Eel
-struct backed by a Rust `String`, not a primitive.
+Use `str.Str()` or `str.new().` to construct an empty string. The trailing dot
+evaluates `new` and returns `str.Str()`. The prelude provides the `str`
+namespace; import `std.str.{ Str, new }` to use the names directly. A `Str` is
+an ordinary Eel struct backed by a Rust `String`, not a primitive.
 
 Double-quoted literals construct a `Str` directly, without an import.
 They accept Unicode text and the escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t`,

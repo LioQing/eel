@@ -53,7 +53,7 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
         import std.str.Str
 
         let text = str.new()..append('a').
-        case (text, text.len().) { (Str(), 1u) => 42 }
+        case (text, text, text.len().) { (Str(), _(..), 1u) => 42 }
         ",
     );
     assert_exit(&source.run(), 42, "", "");
@@ -68,7 +68,7 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
 #[test]
 fn append_requires_a_char_at_application() {
     let source = SourceFile::new("import std.str.Str\nStr().append(42)");
-    assert_failure(&source.run(), "Pattern c @ is(char) did not match value 42");
+    assert_failure(&source.run(), "Pattern c @ Char() did not match value 42");
 }
 
 #[test]

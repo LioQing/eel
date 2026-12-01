@@ -162,7 +162,7 @@ fn match_fields<'a, 'src: 'a, T>(
 
 fn match_members<'src>(
     members: &Option<MemberPatts<'src>>,
-    applied: &Struct<'src>,
+    applied: Option<&Struct<'src>>,
     env: &Env<'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     let Some(members) = members else {
@@ -172,6 +172,11 @@ fn match_members<'src>(
     if members.fields.is_empty() && members.rest {
         return Some(Ok(vec![]));
     }
+
+    let Some(applied) = applied else {
+        // Primitives have no destructurable members.
+        return members.fields.is_empty().then(|| Ok(vec![]));
+    };
 
     let (scope, names) = match field_scope(applied) {
         Ok(scope) => scope,
@@ -209,9 +214,17 @@ fn closure_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
     }
 }
 
+fn constructor_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
+    match value {
+        Value::PrimCtor(ty) => Some(DefinitionId::Primitive(*ty)),
+        _ => closure_id(value),
+    }
+}
+
 fn path_definition_id<'src>(
     path: &PattPath<'src>,
     env: &Env<'src>,
+    id_of: fn(&Value<'src>) -> Option<DefinitionId<'src>>,
 ) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
     let Some(mut value) = env.get(path.root).cloned() else {
         return Ok(None);
@@ -227,7 +240,7 @@ fn path_definition_id<'src>(
         value = member;
     }
 
-    Ok(closure_id(&value))
+    Ok(id_of(&value))
 }
 
 fn match_signature_fields<'src>(
@@ -253,12 +266,13 @@ fn match_signature<'src>(
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> Result<bool, Diagnostic> {
-    let same_definition = |q: &PattPath<'src>, d: &PattPath<'src>| -> Result<bool, Diagnostic> {
-        let Some(id) = path_definition_id(q, env)? else {
-            return Ok(false);
+    let same_definition =
+        |q: &PattPath<'src>, d: &PattPath<'src>, id_of| -> Result<bool, Diagnostic> {
+            let Some(id) = path_definition_id(q, env, id_of)? else {
+                return Ok(false);
+            };
+            Ok(Some(id) == path_definition_id(d, scope, id_of)?)
         };
-        Ok(Some(id) == path_definition_id(d, scope)?)
-    };
 
     let members_match = |q: &Option<MemberPatts<'src>>,
                          d: &Option<MemberPatts<'src>>|
@@ -295,8 +309,7 @@ fn match_signature<'src>(
         }
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
-        (Patt::Is(q), Patt::Is(d)) => q == d,
-        (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d)?,
+        (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d, closure_id)?,
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
             match_signature_fields(q, d, env, scope)?
         }
@@ -305,7 +318,7 @@ fn match_signature<'src>(
             Patt::Struct(StructPatt { members: d, .. }) | Patt::StructWildcard(d),
         ) => members_match(q, d)?,
         (Patt::Struct(q), Patt::Struct(d)) => {
-            same_definition(&q.path, &d.path)?
+            same_definition(&q.path, &d.path, constructor_id)?
                 && match_signature_fields(&q.args.value, &d.args.value, env, scope)?
                 && members_match(&q.members, &d.members)?
         }
@@ -320,7 +333,8 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
-        (Patt::FnNamed(path), Value::Closure(f)) => match path_definition_id(path, env) {
+        (Patt::FnNamed(path), Value::Closure(f)) => match path_definition_id(path, env, closure_id)
+        {
             Ok(id) if id == Some(f.definition().id) => Some(Ok(vec![])),
             Ok(_) => None,
             Err(err) => Some(Err(err)),
@@ -341,7 +355,6 @@ fn match_patt<'src>(
         {
             Some(Ok(vec![]))
         }
-        (Patt::Is(ty), Value::Prim(value)) if *ty == value.prim_type() => Some(Ok(vec![])),
         (Patt::Var(binder), _) => Some(
             validated_binding(*binder, Rc::clone(value), patt.span).map(|binding| vec![binding]),
         ),
@@ -362,16 +375,24 @@ fn match_patt<'src>(
             match_fields(patterns, elements, |v| v, env)
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
-        (Patt::StructWildcard(members), Value::Struct(value)) => match_members(members, value, env),
-        (Patt::Struct(patt), Value::Struct(value)) => {
-            match path_definition_id(&patt.path, env) {
-                Ok(id) if id == Some(value.ctor) => {}
+        (Patt::StructWildcard(members), Value::Struct(value)) => {
+            match_members(members, Some(value), env)
+        }
+        (Patt::StructWildcard(members), Value::Prim(_)) => match_members(members, None, env),
+        (Patt::Struct(patt), value) => {
+            let (ctor, args, applied) = match value {
+                Value::Struct(applied) => (applied.ctor, applied.args.as_ref(), Some(applied)),
+                Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..], None),
+                _ => return None,
+            };
+            match path_definition_id(&patt.path, env, constructor_id) {
+                Ok(id) if id == Some(ctor) => {}
                 Ok(_) => return None,
                 Err(err) => return Some(Err(err)),
             }
 
-            let args = match_fields(&patt.args.value, &value.args, |arg| &arg.value, env)?;
-            let members = match_members(&patt.members, value, env)?;
+            let args = match_fields(&patt.args.value, args, |arg| &arg.value, env)?;
+            let members = match_members(&patt.members, applied, env)?;
 
             Some(args.and_then(|mut args| {
                 args.extend(members?);

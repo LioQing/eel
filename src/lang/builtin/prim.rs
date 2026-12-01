@@ -111,7 +111,6 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             | Patt::Wildcard
             | Patt::Lit(_)
             | Patt::Str(_)
-            | Patt::Is(_)
             | Patt::Rest
             | Patt::FnNamed(_) => {}
         }
@@ -417,7 +416,18 @@ pub fn env<'src>() -> Env<'src> {
         Expr::Builtin(|expr, _| Err(Diagnostic::new(expr.span, "Explicit error"))),
     );
 
-    Env::new().insert("error", Rc::new(error))
+    let mut env = Env::new().insert("error", Rc::new(error));
+    for ty in [
+        PrimType::Unit,
+        PrimType::Float,
+        PrimType::Int,
+        PrimType::Uint,
+        PrimType::Char,
+        PrimType::Bool,
+    ] {
+        env.insert_mut(ty.constructor_name(), Rc::new(Value::PrimCtor(ty)));
+    }
+    env
 }
 
 #[cfg(test)]

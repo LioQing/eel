@@ -84,15 +84,18 @@ character, as in `'a'` or `'🦀'`. Character escapes are `\'`, `\\`, `\n`,
 These literals also work in patterns. A pattern matches the same type and
 value, so `42u` does not match `42`.
 
-Use `is(T)` to match any value of primitive type `T`, or `x @ is(T)` to
-also bind the matched value to `x`. The supported types are `unit`, `float`,
-`int`, `uint`, `char`, and `bool`. The types match exactly: `is(int)` does
-not match `42u` or `42.0`. In patterns, `is(...)` is reserved for type
-checks, but `is` can still be used as a name.
+Use a constructor pattern such as `Int()` to match any value of that primitive
+type, or `x @ Int()` to also bind the matched value to `x`. The built-in
+constructor names are `Unit`, `Float`, `Int`, `Uint`, `Char`, and `Bool`. They
+can be aliased or shadowed like other constructor names. Primitive constructors
+are for matching, not calling, and have no positional arguments or destructurable
+members. Types match exactly: `Int()` does not match `42u` or `42.0`. The
+`Unit()` pattern matches the same value as the `unit` and `()` literals.
+These patterns replace the old `is(T)` syntax.
 
 ```eel
 case 42u {
-    x @ is(uint) => x
+    x @ Uint() => x
     _ => unit
 }
 // 42u
@@ -160,9 +163,10 @@ as an argument and uses `f(x).` to compute each new element.
   field. End it with `..` to ignore other fields. You can also match arguments
   and members together (`A(first, ..) { x, .. }`), or omit the constructor
   name (`_ { x, .. }` or `_(..) { x, .. }`).
-- `_(..)` matches any struct without naming its constructor or evaluating its
-  body. Only `..` is allowed inside the parentheses: use `x @ _(..)` to bind
-  the whole struct, or name the constructor to destructure its arguments.
+- `_(..)` matches any struct or primitive without naming a constructor or
+  evaluating a body. It does not match functions or nonempty tuples. Only `..`
+  is allowed inside the parentheses: use `x @ _(..)` to bind the whole value,
+  or name a struct's constructor to destructure its arguments.
 - `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
   two. `fn(List(_))` inspects the declared parameter pattern, so a function
   declared as `fn(x) x` does not match it.

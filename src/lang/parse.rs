@@ -315,18 +315,6 @@ pub fn expr_and_item_parsers<
                 Ok(Patt::FnSignature(params.value))
             }),
         ));
-        let prim_type = just(Token::Ident("is")).ignore_then(
-            select! {
-                Token::Unit => PrimType::Unit,
-                Token::Ident("float") => PrimType::Float,
-                Token::Ident("int") => PrimType::Int,
-                Token::Ident("uint") => PrimType::Uint,
-                Token::Ident("char") => PrimType::Char,
-                Token::Ident("bool") => PrimType::Bool,
-            }
-            .labelled("primitive type")
-            .delimited_by(just(Token::OpenParen), just(Token::CloseParen)),
-        );
         let member = ident
             .map_with(|name, e| Spanned::new(name, e.span()))
             .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
@@ -362,7 +350,6 @@ pub fn expr_and_item_parsers<
             })
             .boxed();
         let r#struct = path
-            .filter(|path| path.root != "is" || !path.fields.is_empty())
             .then(
                 fields
                     .then(members.clone().or_not())
@@ -415,16 +402,9 @@ pub fn expr_and_item_parsers<
             })
             .labelled("parenthesized pattern");
 
-        let atom = choice((
-            signature,
-            prim_type.map(Patt::Is),
-            r#struct,
-            var,
-            wildcard,
-            lit,
-        ))
-        .map_with(|patt, e| Spanned::new(patt, e.span()))
-        .or(paren);
+        let atom = choice((signature, r#struct, var, wildcard, lit))
+            .map_with(|patt, e| Spanned::new(patt, e.span()))
+            .or(paren);
 
         let alternative = binder
             .clone()

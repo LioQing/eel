@@ -353,7 +353,6 @@ mod parse {
             FnSignature(Vec<Spanned<Self>>),
             Lit(Value<'src>),
             Str(Rc<String>),
-            Is(PrimType),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
             StructWildcard(Option<MemberPatts<'src>>),
@@ -397,7 +396,6 @@ mod parse {
                     Self::Wildcard
                     | Self::Lit(_)
                     | Self::Str(_)
-                    | Self::Is(_)
                     | Self::Rest
                     | Self::FnNamed(_)
                     | Self::FnSignature(_) => return,
@@ -434,7 +432,6 @@ mod parse {
                     }
                     Patt::Lit(value) => write!(f, "{value}"),
                     Patt::Str(text) => write!(f, "{text:?}"),
-                    Patt::Is(ty) => write!(f, "is({ty})"),
                     Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                     Patt::Struct(StructPatt {
                         path,
@@ -493,7 +490,6 @@ mod parse {
                     (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                     (Patt::Str(l), Patt::Str(r)) => l == r,
-                    (Patt::Is(l), Patt::Is(r)) => l == r,
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
                     (Patt::StructWildcard(l), Patt::StructWildcard(r)) => l.spanless_eq(r),
@@ -938,6 +934,7 @@ mod fixity {
         Source(Span),
         Module(Span),
         Builtin(&'src str),
+        Primitive(PrimType),
     }
 
     #[derive(Debug, PartialEq)]
@@ -968,6 +965,19 @@ mod fixity {
         Uint,
         Char,
         Bool,
+    }
+
+    impl PrimType {
+        pub fn constructor_name(self) -> &'static str {
+            match self {
+                Self::Unit => "Unit",
+                Self::Float => "Float",
+                Self::Int => "Int",
+                Self::Uint => "Uint",
+                Self::Char => "Char",
+                Self::Bool => "Bool",
+            }
+        }
     }
 
     impl fmt::Display for PrimType {
@@ -1036,6 +1046,7 @@ mod fixity {
     #[derive(Debug, Clone, PartialEq)]
     pub enum Value<'src> {
         Prim(Prim),
+        PrimCtor(PrimType),
         Tuple(Rc<[Rc<Self>]>),
         Closure(Closure<'src>),
         Struct(Struct<'src>),
@@ -1046,6 +1057,7 @@ mod fixity {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 Value::Prim(prim) => write!(f, "{prim}"),
+                Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
                 Value::Tuple(elements) => fmt_tuple(f, elements.iter()),
                 Value::Native(_) => f.write_str("<native value>"),
                 Value::Closure(closure) => {

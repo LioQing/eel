@@ -68,36 +68,36 @@ fn colons_remain_valid_in_member_names() {
 }
 
 #[test]
-fn test_primitive_type_patterns_match_exact_types_and_bind_values() {
+fn test_primitive_constructor_patterns_match_exact_types_and_bind_values() {
     let cases = [
-        ("unit", "()"),
-        ("float", "42.0"),
-        ("int", "42"),
-        ("uint", "42u"),
-        ("char", "'🦀'"),
-        ("bool", "false"),
+        ("Unit", "()"),
+        ("Float", "42.0"),
+        ("Int", "42"),
+        ("Uint", "42u"),
+        ("Char", "'🦀'"),
+        ("Bool", "false"),
     ];
     for (ty, value) in cases {
         let mut source = format!("case ({value}) {{\n");
         for (other, _) in cases {
             if other != ty {
-                source.push_str(&format!("is({other}) => 0\n"));
+                source.push_str(&format!("{other}() => 0\n"));
             }
         }
         source.push_str(&format!(
-            "x @ is({ty}) => {{ case x {{ {value} => 42 _ => 0 }} }}\n_ => 0 }}"
+            "x @ {ty}() => {{ case x {{ {value} => 42 _ => 0 }} }}\n_ => 0 }}"
         ));
         assert_returned(&source, 42);
     }
 }
 
 #[test]
-fn test_primitive_type_patterns_do_not_match_non_primitives() {
-    for value in ["(42,)", "Box", "Box(42)"] {
+fn test_primitive_constructor_patterns_do_not_match_non_primitives() {
+    for value in ["(42,)", "Box", "Box(42)", "Int"] {
         let source = format!(
             "let Box = fn(value) missing
              case ({value}) {{
-                 is(unit) | is(float) | is(int) | is(uint) | is(char) | is(bool) => 0
+                 Unit() | Float() | Int() | Uint() | Char() | Bool() => 0
                  _ => 42
              }}"
         );
@@ -106,14 +106,16 @@ fn test_primitive_type_patterns_do_not_match_non_primitives() {
 }
 
 #[test]
-fn test_primitive_type_patterns_in_let_parameters_and_signatures() {
+fn test_primitive_constructor_patterns_in_let_parameters_and_signatures() {
     assert_returned(
-        "let f = fn(x @ (is(int) | is(uint))) x
-         let g = fn(x @ is(int)) x
+        "let f = fn(x @ (Int() | Uint())) x
+         let g = fn(x @ Int()) x
+         let Integer = Int
+         let Int = fn() missing
          case g {
-             fn(is(uint)) => 0
-             fn(is(int)) => {
-                 let x @ is(int) = f(g(42).).
+             fn(Uint()) | fn(Int()) => 0
+             fn(Integer()) => {
+                 let x @ Integer() = f(g(42).).
                  x
              }
              _ => 0
@@ -121,22 +123,45 @@ fn test_primitive_type_patterns_in_let_parameters_and_signatures() {
         42,
     );
     assert_error(
-        "let x @ is(int) = 42u missing",
-        "Pattern x @ is(int) did not match value 42u",
+        "let x @ Int() = 42u missing",
+        "Pattern x @ Int() did not match value 42u",
     );
 }
 
 #[test]
-fn test_primitive_type_patterns_require_one_supported_type() {
-    for patt in ["is()", "is(string)", "is(chart)", "is(_)", "is(int, uint)"] {
-        let source = format!("case 42 {{ x @ {patt} => 0 _ => 42 }}");
-        assert!(parse_expr(&source).is_err(), "{source}");
-    }
+fn test_primitive_constructor_patterns_have_no_destructurable_fields() {
+    assert_returned(
+        "case 42 {
+             Int(_) => 0
+             _ { add, .. } => 0
+             Int(..) {} => 42
+         }",
+        42,
+    );
 }
 
 #[test]
-fn test_primitive_type_names_and_bare_is_are_still_identifiers() {
-    assert_returned("let int = 42 let is = fn(x) x is(int).", 42);
+fn test_primitive_constructor_patterns_resolve_aliases_and_shadowing() {
+    assert_returned(
+        "let namespace = fn() { let Integer = Int missing }
+         let ns = namespace()
+         let Int = fn() missing
+         let Int() = Int()
+         case 42 {
+             Int() => 0
+             x @ ns.Integer() => x
+         }",
+        42,
+    );
+    assert_returned("let is = fn(int) int case is(42) { is(x) => x }", 42);
+}
+
+#[test]
+fn test_primitive_constructors_are_not_callable() {
+    assert_error(
+        "Int()",
+        "Expected a function, but got <constructor for Int>",
+    );
 }
 
 #[test]
@@ -175,12 +200,12 @@ fn test_rest_matches_zero_or_more_fields() {
 }
 
 #[test]
-fn test_struct_wildcard_matches_any_struct_without_forcing() {
+fn test_struct_wildcard_matches_structs_and_primitives_without_forcing() {
     assert_returned(
         "let Empty = fn() missing
-         let anonymous = (fn(value) missing)(42)
-         case (Empty(), anonymous) {
-             (_(..), x @ _(..)) => x.value
+         let anonymous = (fn(value) missing)(40)
+         case (Empty(), anonymous, 2, unit) {
+             (_(..), x @ _(..), n @ _(..), _(..)) => { x.value + n }
              _ => 0
          }",
         42,
@@ -189,14 +214,14 @@ fn test_struct_wildcard_matches_any_struct_without_forcing() {
 
 #[test]
 fn test_struct_wildcard_does_not_match_other_values() {
-    for value in ["42", "unit", "(42,)", "fn() missing"] {
+    for value in ["(42,)", "fn() missing", "Int"] {
         let source = format!("case ({value}) {{ x @ _(..) => 0 _ => 42 }}");
         assert_returned(&source, 42);
     }
 
     assert_error(
-        "let x @ _(..) = 42 missing",
-        "Pattern x @ _(..) did not match value 42",
+        "let x @ _(..) = (42,) missing",
+        "Pattern x @ _(..) did not match value (42,)",
     );
 }
 
@@ -221,11 +246,12 @@ fn test_struct_wildcard_in_parameter_and_signature_patterns() {
     assert_returned(
         "let Box = fn(value) missing
          let named = fn(Box(_)) missing
+         let primitive = fn(n @ Int()) n
          let any_struct = fn(x @ _(..)) x.value
          let any_value = fn(_) missing
-         case (named, any_struct, any_value) {
-             (_, _, fn(_(..))) => 0
-             (fn(_(..)), run @ fn(_(..)), _) => run(Box(42)).
+         case (named, any_struct, any_value, primitive) {
+             (_, _, fn(_(..)), _) => 0
+             (fn(_(..)), run @ fn(_(..)), _, num @ fn(_(..))) => { run(Box(40)). + num(2). }
              _ => 0
          }",
         42,

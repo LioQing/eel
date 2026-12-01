@@ -510,15 +510,9 @@ pub fn expr_and_item_parsers<
                 .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
                 .map_with(|params, e| Spanned::new(params, e.span())),
         )
-        .then(inline.clone())
-        .map(|(params, body): (_, Spanned<SyntaxExpr<'src>>)| {
-            // Only the function's own braces introduce its field scope.
-            let body = match body.value {
-                SyntaxExpr::Block(inner) => *inner,
-                _ => body,
-            };
-            (params, body)
-        })
+        // The function's own braces introduce its field scope and end the body.
+        // In particular, a following `(` is not a call on that block.
+        .then(braced_expr.clone().or(inline.clone()))
         .labelled("function expression");
 
     let r#fn = fn_parts.clone().map_with(|(params, body), e| {
@@ -1061,6 +1055,38 @@ mod tests {
         assert_parse!(
             "fn(x, y) { x(y) }",
             function(vec!["x", "y"], call(var("x"), vec![var("y")])),
+        );
+    }
+
+    #[test]
+    fn test_braced_fn_leaves_parenthesized_let_continuation() {
+        for src in [
+            "let opl 1 sub = fn(a, b) { a - b }(10 sub 3) sub 2",
+            "let opl 1 sub = fn(a, b) { a - b }\n(10 sub 3) sub 2",
+        ] {
+            assert_parse!(
+                src,
+                binding(
+                    Some(Fixity {
+                        assoc: OpAssoc::Left,
+                        precedence: 1,
+                    }),
+                    "sub",
+                    function(vec!["a", "b"], ops(var("a"), vec![("-", var("b"))])),
+                    ops(
+                        group(ops(int(10), vec![("sub", int(3))])),
+                        vec![("sub", int(2))],
+                    ),
+                ),
+            );
+        }
+    }
+
+    #[test]
+    fn test_grouped_anonymous_fn_can_be_called() {
+        assert_parse!(
+            "(fn(x) { x })(42).",
+            evaluate(call(group(function(vec!["x"], var("x"))), vec![int(42)])),
         );
     }
 

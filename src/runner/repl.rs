@@ -341,6 +341,31 @@ mod tests {
     }
 
     #[test]
+    fn test_session_distinguishes_braced_fn_bindings_from_continuations() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        assert_result(&mut session, "7", 7);
+        assert!(
+            submit(&mut session, "let double = fn(n) { n * 2 }")
+                .unwrap()
+                .is_none()
+        );
+        assert_result(&mut session, "it", 7);
+        assert_result(&mut session, "double(21).", 42);
+        assert_result(
+            &mut session,
+            "let local = fn(n) { n * 2 }\n{ (local)(21). }",
+            42,
+        );
+        assert_result(
+            &mut session,
+            "let opl 1 sub = fn(a, b) { a - b }\n(10 sub 3) sub 2",
+            5,
+        );
+        expect_diagnostics(&mut session, "sub");
+    }
+
+    #[test]
     fn test_failed_grouped_import_leaves_repl_bindings_unchanged() {
         let arena = Arena::new();
         let mut session = new_session(&arena);

@@ -54,6 +54,34 @@ cargo run -- --no-std
 Primitive methods such as `40.add(2).` and ordinary file imports still work
 with either flag.
 
+## Defining and calling functions
+
+To apply an anonymous function, parenthesize the whole function before the
+argument list:
+
+```eel
+(fn(n) { n * 2 })(21).
+// 42
+```
+
+Without the final dot, the application creates a struct without evaluating the
+body. To bind the function itself, leave off both the argument list and the dot:
+
+```eel
+let double = fn(n) { n * 2 }
+```
+
+In the REPL, submit that declaration on its own to save `double` without
+changing `it`. In a file, follow the declaration with an expression, such as
+`double(21).`.
+
+A braced function body ends at `}`, even if the next expression starts with
+`(` on the same line. Put calls that belong to the body inside the braces,
+as in `fn(f) { f(21). }`. In a single REPL submission, use `double(21).`
+rather than `(double)(21).` after the binding. The latter can be read as
+an infix expression in the initializer. If you need that grouping, use
+`{ (double)(21). }` as the continuation.
+
 ## Primitive literals
 
 Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to

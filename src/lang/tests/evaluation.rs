@@ -44,6 +44,19 @@ fn test_call_creates_a_struct_without_evaluating_its_body() {
 }
 
 #[test]
+fn test_braced_fn_leaves_parenthesized_let_continuation() {
+    assert_returned("let opl 1 sub = fn(a, b) { a - b }\n(10 sub 3) sub 2", 5);
+    assert_returned("let double = fn(n) { n * 2 }\n(double)(21).", 42);
+}
+
+#[test]
+fn test_calls_in_and_on_braced_functions() {
+    assert_returned("(fn(x) { x * 2 })(21).", 42);
+    assert_returned("(fn(f) { f(21). })(fn(x) { x * 2 }).", 42);
+    assert_returned("(fn(f) ({ f })(21).)(fn(x) { x * 2 }).", 42);
+}
+
+#[test]
 fn test_call_accepts_let_expressions_as_arguments() {
     assert_returned(
         "let n = 2

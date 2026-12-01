@@ -15,5 +15,6 @@ let missing = double_score('B').
 
 let _ <- io.print(found.unwrap_or(0).).
 // 42
+
 io.print(missing.unwrap_or(0).).
 // 0

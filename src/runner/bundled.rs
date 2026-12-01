@@ -17,6 +17,7 @@ pub enum PreludeScope {
 
 impl PreludeScope {
     const NONE: Self = Self::Only(&[]);
+    const CORE: Self = Self::Only(&[BundledId::Io, BundledId::Ops]);
 
     pub fn imports(self) -> impl Iterator<Item = (BundledId, PreludeBinding)> {
         let modules = match self {
@@ -82,8 +83,6 @@ macro_rules! bundled_modules {
     };
 }
 
-const CORE_PRELUDE: PreludeScope = PreludeScope::Only(&[BundledId::Io, BundledId::Ops]);
-
 bundled_modules! {
     Root: "mod.eel";
     Io: "io.eel" {
@@ -96,11 +95,11 @@ bundled_modules! {
         prelude_scope: PreludeScope::NONE,
         prepare_body: Some(builtin::mark_operator_forwarders),
     };
-    Opt: "opt.eel" { prelude_scope: CORE_PRELUDE };
+    Opt: "opt.eel" { prelude_scope: PreludeScope::CORE };
     Res: "res.eel";
     Str: "str.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("str")),
-        prelude_scope: CORE_PRELUDE,
+        prelude_scope: PreludeScope::CORE,
         install_intrinsics: Some(builtin::str::install),
     };
 }

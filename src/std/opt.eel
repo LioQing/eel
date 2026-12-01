@@ -7,7 +7,7 @@ let {
             Some(_) => true
             None() => false
         }
-        let is_none = fn() (is_some().).not().
+        let is_none = fn() is_some()..not().
 
         let unwrap = fn() case variant {
             Some(value) => value

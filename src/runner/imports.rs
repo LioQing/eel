@@ -200,29 +200,6 @@ impl<'src> Imports<'src> {
         Ok(scope)
     }
 
-    fn load_bundled(
-        &mut self,
-        sources: &mut SourceMap<'src>,
-        id: BundledId,
-        imported_at: Option<Span>,
-    ) -> Result<Rc<Module<'src>>, Diagnostic> {
-        let bundled = id.module();
-        let module = self.load_source(
-            sources,
-            SourceOrigin::Bundled(id),
-            bundled.path.into(),
-            imported_at,
-            || Ok(bundled.text.into()),
-        )?;
-        if bundled.provides_io && self.io_constructors.is_none() {
-            self.io_constructors = Some(IoConstructors::from_bindings(
-                module.bindings()?,
-                module.structure.body.span,
-            )?);
-        }
-        Ok(module)
-    }
-
     fn load(
         &mut self,
         sources: &mut SourceMap<'src>,
@@ -296,6 +273,29 @@ impl<'src> Imports<'src> {
         )?;
 
         self.resolved_paths.insert(base, Rc::clone(&module));
+        Ok(module)
+    }
+
+    fn load_bundled(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+        id: BundledId,
+        imported_at: Option<Span>,
+    ) -> Result<Rc<Module<'src>>, Diagnostic> {
+        let bundled = id.module();
+        let module = self.load_source(
+            sources,
+            SourceOrigin::Bundled(id),
+            bundled.path.into(),
+            imported_at,
+            || Ok(bundled.text.into()),
+        )?;
+        if bundled.provides_io && self.io_constructors.is_none() {
+            self.io_constructors = Some(IoConstructors::from_bindings(
+                module.bindings()?,
+                module.structure.body.span,
+            )?);
+        }
         Ok(module)
     }
 

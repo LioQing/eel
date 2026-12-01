@@ -11,6 +11,16 @@ fn test_no_file_argument_exits_cleanly_on_eof() {
 }
 
 #[test]
+fn test_removed_standard_library_flags_are_rejected() {
+    for flag in ["--no-std", "--no-prelude"] {
+        let output = cli().arg(flag).output().unwrap();
+        assert_failure(&output, &format!("Unknown option `{flag}`"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("Usage: eel [--] [<path-to-file>]"));
+    }
+}
+
+#[test]
 fn test_extra_file_argument_fails_before_evaluation() {
     let file = SourceFile::new("io.print(99).");
     let output = cli().arg(&file.0).arg("unexpected").output().unwrap();

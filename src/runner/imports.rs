@@ -8,10 +8,7 @@ use std::{
 
 use chumsky::prelude::*;
 
-use crate::{
-    RunOptions,
-    lang::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, parse},
-};
+use crate::lang::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, parse};
 
 use super::{
     bundled::{BundledId, PreludeBinding, PreludeScope},
@@ -20,7 +17,6 @@ use super::{
 };
 
 pub struct Imports<'src> {
-    options: RunOptions,
     io_constructors: Option<IoConstructors<'src>>,
     modules: HashMap<SourceOrigin, Rc<Module<'src>>>,
     loading: HashSet<SourceOrigin>,
@@ -94,9 +90,8 @@ impl<'src> ImportScope<'src> {
 }
 
 impl<'src> Imports<'src> {
-    pub fn new(options: RunOptions) -> Self {
+    pub fn new() -> Self {
         Self {
-            options,
             io_constructors: None,
             modules: HashMap::new(),
             loading: HashSet::new(),
@@ -119,16 +114,14 @@ impl<'src> Imports<'src> {
         prelude: PreludeScope,
     ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
         let mut scope = ImportScope::new(builtin::env(), Vec::new());
-        if self.options.std_enabled && self.options.prelude_enabled {
-            for (id, binding) in prelude.imports() {
-                let module = self.load_bundled(sources, id, prelude_at)?;
-                match binding {
-                    PreludeBinding::Namespace(name) => scope.bind(name, None, module.value()),
-                    PreludeBinding::Exports => {
-                        let bindings = module.bindings()?;
-                        for (&name, &fixity) in &module.exports {
-                            scope.bind(name, fixity, Rc::clone(&bindings[name]));
-                        }
+        for (id, binding) in prelude.imports() {
+            let module = self.load_bundled(sources, id, prelude_at)?;
+            match binding {
+                PreludeBinding::Namespace(name) => scope.bind(name, None, module.value()),
+                PreludeBinding::Exports => {
+                    let bindings = module.bindings()?;
+                    for (&name, &fixity) in &module.exports {
+                        scope.bind(name, fixity, Rc::clone(&bindings[name]));
                     }
                 }
             }
@@ -136,8 +129,9 @@ impl<'src> Imports<'src> {
         Ok((scope.env, scope.specs))
     }
 
-    pub fn io_constructors(&self) -> Option<IoConstructors<'src>> {
+    pub fn io_constructors(&self) -> IoConstructors<'src> {
         self.io_constructors
+            .expect("the standard prelude loads the IO constructors")
     }
 
     pub fn install(
@@ -236,13 +230,6 @@ impl<'src> Imports<'src> {
         span: Span,
     ) -> Result<Rc<Module<'src>>, Diagnostic> {
         if name == "std" {
-            if !self.options.std_enabled {
-                return Err(Diagnostic::new(
-                    span,
-                    "Cannot load `std`: bundled standard library is disabled (--no-std)",
-                ));
-            }
-
             return self.load_bundled(sources, BundledId::Root, Some(span));
         }
 
@@ -451,7 +438,7 @@ mod tests {
     fn bundled_modules_get_their_declared_prelude() {
         let arena = typed_arena::Arena::new();
         let mut sources = SourceMap::new(&arena);
-        let mut imports = Imports::new(RunOptions::default());
+        let mut imports = Imports::new();
 
         // Load consumers first so the check covers bootstrapping, not only
         // the scopes of modules that were already loaded by the prelude.

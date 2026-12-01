@@ -5,13 +5,10 @@ use std::{
 
 use chumsky::prelude::*;
 
-use crate::{
-    RunOptions,
-    lang::{
-        declare::{Prim, Spanned, Value},
-        diagnostic::Diagnostic,
-        fixity, parse,
-    },
+use crate::lang::{
+    declare::{Prim, Spanned, Value},
+    diagnostic::Diagnostic,
+    fixity, parse,
 };
 
 use super::{
@@ -58,7 +55,7 @@ impl std::error::Error for RunError {
     }
 }
 
-pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
+pub fn run(filename: &Path) -> Result<u8, RunError> {
     let src = std::fs::read_to_string(filename).map_err(|error| RunError::Source {
         filename: filename.to_path_buf(),
         error,
@@ -99,7 +96,7 @@ pub fn run(filename: &Path, options: RunOptions) -> Result<u8, RunError> {
     let mut output = io::stdout().lock();
     let mut diagnostics = io::stderr().lock();
 
-    let mut imports = Imports::new(options);
+    let mut imports = Imports::new();
     let (env, specs) = match imports
         .initial_scope(&mut sources, None)
         .and_then(|(env, specs)| imports.install(&mut sources, unit.imports, env, specs))

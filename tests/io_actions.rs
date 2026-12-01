@@ -1,8 +1,6 @@
 mod common;
 
-use common::{
-    SourceFile, assert_exit, assert_failure, assert_source_diagnostic, assert_success, cli,
-};
+use common::{SourceFile, assert_exit, assert_failure, assert_source_diagnostic, assert_success};
 
 #[test]
 fn test_let_bind_requires_a_bind_field() {
@@ -164,15 +162,12 @@ fn test_bundled_action_aliases_keep_their_original_behavior() {
 
 #[test]
 fn test_user_defined_io_wrapper_is_not_run() {
-    for (source, args) in [
-        ("let Io = fn(plan) plan Io(io.Print(6))", &[][..]),
-        (
-            "let Io = fn(plan) plan let Print = fn(value) unit Io(Print(6))",
-            &["--no-std"][..],
-        ),
+    for source in [
+        "let Io = fn(plan) plan Io(io.Print(6))",
+        "let Io = fn(plan) plan let Print = fn(value) unit Io(Print(6))",
     ] {
         let file = SourceFile::new(source);
-        let output = cli().args(args).arg(&file.0).output().unwrap();
+        let output = file.run();
         assert_failure(&output, "Expected an integer exit code or `unit`");
         assert_source_diagnostic(&output, &file.0);
     }

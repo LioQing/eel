@@ -39,21 +39,12 @@ enter an expression or declaration across multiple lines, put `:{` and `:}`
 on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
 
-Files run directly, imported modules, and the REPL start with `io` bound to
+The bundled standard library is always available through `import std`. Files,
+user modules, and the REPL automatically get the prelude: `io` bound to
 `std.io`, `str` bound to `std.str`, and the operators from `std.ops` bound by
 name. There is no automatic `ops` namespace. The modules `std.io` and `std.ops`
 do not load the prelude themselves. `std.str` and its dependency `std.opt`
-load it without the `str` binding. Pass `--no-prelude` to skip these bindings
-everywhere while still allowing explicit imports. Pass `--no-std` to also
-disable bundled imports:
-
-```bash
-cargo run -- --no-prelude
-cargo run -- --no-std
-```
-
-Primitive methods such as `40.add(2).` and ordinary file imports still work
-with either flag.
+load it without the `str` binding.
 
 ## Defining and calling functions
 

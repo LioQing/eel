@@ -6,13 +6,10 @@ use std::{
 use chumsky::prelude::*;
 use typed_arena::Arena;
 
-use crate::{
-    RunOptions,
-    lang::{
-        declare::{Env, LetItem, OpSpec, ReplItem, Spanned, Value},
-        diagnostic::Diagnostic,
-        fixity, interp, parse,
-    },
+use crate::lang::{
+    declare::{Env, LetItem, OpSpec, ReplItem, Spanned, Value},
+    diagnostic::Diagnostic,
+    fixity, interp, parse,
 };
 
 use super::{
@@ -35,10 +32,9 @@ pub fn run(
     mut output: impl Write,
     mut diagnostics: impl Write,
     show_prompt: bool,
-    options: RunOptions,
 ) -> io::Result<()> {
     let arena = Arena::new();
-    let mut session = Session::new(&arena, options, &mut diagnostics)?;
+    let mut session = Session::new(&arena, &mut diagnostics)?;
     let mut line = String::new();
     let mut multiline: Option<String> = None;
 
@@ -124,13 +120,9 @@ struct Session<'src> {
 }
 
 impl<'src> Session<'src> {
-    fn new(
-        arena: &'src Arena<String>,
-        options: RunOptions,
-        diagnostics: impl Write,
-    ) -> io::Result<Self> {
+    fn new(arena: &'src Arena<String>, diagnostics: impl Write) -> io::Result<Self> {
         let mut sources = SourceMap::new(arena);
-        let mut imports = Imports::new(options);
+        let mut imports = Imports::new();
         let (env, specs) = match imports.initial_scope(&mut sources, None) {
             Ok(scope) => scope,
             Err(error) => {
@@ -231,7 +223,7 @@ mod tests {
     use crate::lang::declare::Prim;
 
     fn new_session(arena: &Arena<String>) -> Session<'_> {
-        Session::new(arena, RunOptions::default(), io::sink()).unwrap()
+        Session::new(arena, io::sink()).unwrap()
     }
 
     fn submit<'src>(
@@ -251,14 +243,7 @@ mod tests {
     fn run_with_input(input: &str, show_prompt: bool) -> (String, String) {
         let mut output = Vec::new();
         let mut diagnostics = Vec::new();
-        run(
-            input.as_bytes(),
-            &mut output,
-            &mut diagnostics,
-            show_prompt,
-            RunOptions::default(),
-        )
-        .unwrap();
+        run(input.as_bytes(), &mut output, &mut diagnostics, show_prompt).unwrap();
         (
             String::from_utf8(output).unwrap(),
             String::from_utf8(diagnostics).unwrap(),

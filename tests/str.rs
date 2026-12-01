@@ -1,6 +1,6 @@
 mod common;
 
-use common::{SourceFile, assert_exit, assert_failure, cli};
+use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
 fn str_counts_and_pops_unicode_scalars_without_mutating() {
@@ -25,8 +25,7 @@ fn str_counts_and_pops_unicode_scalars_without_mutating() {
         }
         ",
     );
-    let output = cli().arg("--no-prelude").arg(&source.0).output().unwrap();
-    assert_exit(&output, 42, "", "");
+    assert_exit(&source.run(), 42, "", "");
 }
 
 #[test]
@@ -46,21 +45,6 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
             &format!("Variable `{name}` not found"),
         );
     }
-}
-
-#[test]
-fn str_namespace_is_available_without_the_prelude_but_requires_std() {
-    let implicit = SourceFile::new("str.Str().len().");
-    let explicit = SourceFile::new("import std.str\nstr.Str().len().");
-    let run = |source: &SourceFile, flag| cli().arg(flag).arg(&source.0).output().unwrap();
-    for flag in ["--no-prelude", "--no-std"] {
-        assert_failure(&run(&implicit, flag), "Variable `str` not found");
-    }
-    assert_exit(&run(&explicit, "--no-prelude"), 0, "", "");
-    assert_failure(
-        &run(&explicit, "--no-std"),
-        "bundled standard library is disabled",
-    );
 }
 
 #[test]

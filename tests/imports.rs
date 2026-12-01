@@ -20,20 +20,11 @@ impl Project {
     }
 
     fn run(&self, entry: &str) -> std::process::Output {
-        self.run_with_args(entry, &[])
-    }
-
-    fn run_with_args(&self, entry: &str, args: &[&str]) -> std::process::Output {
-        cli().args(args).arg(self.0.join(entry)).output().unwrap()
+        cli().arg(self.0.join(entry)).output().unwrap()
     }
 
     fn repl(&self, input: &str) -> std::process::Output {
-        self.repl_with_args(input, &[])
-    }
-
-    fn repl_with_args(&self, input: &str, args: &[&str]) -> std::process::Output {
         let mut child = cli()
-            .args(args)
             .current_dir(&self.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -99,28 +90,10 @@ fn imported_modules_have_their_own_private_prelude() {
         "",
     );
 
-    for flag in ["--no-prelude", "--no-std"] {
-        assert_failure(
-            &project.run_with_args("main.eel", &[flag]),
-            "Variable `io` not found",
-        );
-    }
-
     project.write("main.eel", "import library.producer.io\nunit");
     assert_failure(&project.run("main.eel"), "Module does not export `io`");
     project.write("main.eel", "import library.producer\nproducer.io");
     assert_failure(&project.run("main.eel"), "Struct has no field `io`");
-
-    project.write(
-        "library/producer.eel",
-        "import std.io\nimport std.ops.{ +, * }\nlet plan = io.print(2 + 4 * 10).\nunit",
-    );
-    project.write("main.eel", "import library.producer.plan\nplan");
-    assert_success(
-        &project.run_with_args("main.eel", &["--no-prelude"]),
-        "42\n",
-        "",
-    );
 }
 
 #[test]
@@ -137,28 +110,18 @@ fn explicit_imports_shadow_prelude_bindings_and_fixity_in_modules() {
 }
 
 #[test]
-fn operators_can_be_imported_without_the_prelude() {
+fn operators_can_be_imported_explicitly() {
     let project = Project::new();
-    let flags = ["--no-prelude"];
-    project.write("main.eel", "2 + 4 * 10");
-    assert_failure(
-        &project.run_with_args("main.eel", &flags),
-        "Variable `*` not found",
-    );
-
     project.write("main.eel", "import std.ops.{ +, * }\n2 + 4 * 10");
-    assert_exit(&project.run_with_args("main.eel", &flags), 42, "", "");
+    assert_exit(&project.run("main.eel"), 42, "", "");
     assert_success(
-        &project.repl_with_args(
-            "import std.ops.{ +, *, not }\n2 + 4 * 10\nnot(false).\n",
-            &flags,
-        ),
+        &project.repl("import std.ops.{ +, *, not }\n2 + 4 * 10\nnot(false).\n"),
         "42\ntrue\n",
         "",
     );
 
     project.write("main.eel", "import std.ops\nops.+(40, 2).");
-    assert_exit(&project.run_with_args("main.eel", &flags), 42, "", "");
+    assert_exit(&project.run("main.eel"), 42, "", "");
 }
 
 #[test]
@@ -186,82 +149,6 @@ fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
     project.write("local/io.eel", include_str!("../src/std/io.eel"));
     project.write("main.eel", "import local.io.Print\nio.Io(Print(42))");
     assert_failure(&project.run("main.eel"), "did not match value Print(");
-}
-
-#[test]
-fn no_prelude_requires_an_explicit_std_import_in_files_and_the_repl() {
-    let project = Project::new();
-    project.write("main.eel", "io.print(42).");
-    assert_failure(
-        &project.run_with_args("main.eel", &["--no-prelude"]),
-        "Variable `io` not found",
-    );
-
-    project.write("main.eel", "import std.io\nio.print(42).");
-    assert_success(
-        &project.run_with_args("main.eel", &["--no-prelude"]),
-        "42\n",
-        "",
-    );
-    assert_failure(
-        &project.run_with_args("main.eel", &["--no-std", "--no-prelude"]),
-        "bundled standard library is disabled (--no-std)",
-    );
-
-    let output = project.repl_with_args(
-        "io\nimport std.io.{ print, return, }\nlet x <- return(42). print(x).\n",
-        &["--no-prelude"],
-    );
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(output.stdout, b"42\nunit\n");
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("Variable `io` not found"), "{stderr}");
-}
-
-#[test]
-fn no_std_disables_the_prelude_and_bundled_imports_but_not_file_imports() {
-    let project = Project::new();
-    project.write("local/effects.eel", "let answer = 40\nunit");
-    project.write("local/mod.eel", "import effects\nunit");
-    project.write("main.eel", "import local.effects.answer\nanswer.add(2).");
-    assert_exit(
-        &project.run_with_args("main.eel", &["--no-std"]),
-        42,
-        "",
-        "",
-    );
-
-    project.write("main.eel", "io.print(99).");
-    assert_failure(
-        &project.run_with_args("main.eel", &["--no-std"]),
-        "Variable `io` not found",
-    );
-
-    project.write("main.eel", "import std.io.print\nunit");
-    assert_failure(
-        &project.run_with_args("main.eel", &["--no-std"]),
-        "bundled standard library is disabled (--no-std)",
-    );
-
-    project.write("main.eel", "import std.ops.+\n40 + 2");
-    assert_failure(
-        &project.run_with_args("main.eel", &["--no-std"]),
-        "bundled standard library is disabled (--no-std)",
-    );
-
-    let output = project.repl_with_args(
-        "io\nimport std.io\nimport local.effects.answer\nanswer + 2\nanswer.add(2).\n",
-        &["--no-std"],
-    );
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(output.stdout, b"42\n");
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("Variable `io` not found"), "{stderr}");
-    assert!(stderr.contains("Variable `+` not found"), "{stderr}");
-    assert!(
-        stderr.contains("bundled standard library is disabled"),
-        "{stderr}"
-    );
 }
 
 #[test]

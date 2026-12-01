@@ -44,15 +44,11 @@ impl<'src> IoConstructors<'src> {
 pub fn eval_and_run<'src>(
     expr: &Spanned<Expr<'src>>,
     env: Env<'src>,
-    constructors: Option<IoConstructors<'src>>,
+    constructors: IoConstructors<'src>,
     output: impl Write,
     diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
     let value = interp::eval(expr, env).map_err(ActionError::Diagnostic)?;
-    let Some(constructors) = constructors else {
-        return Ok(value);
-    };
-
     run_result(
         Spanned::new(value, expr.span),
         constructors,

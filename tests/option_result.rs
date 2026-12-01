@@ -1,6 +1,6 @@
 mod common;
 
-use common::{SourceFile, assert_exit, assert_failure, cli};
+use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
 fn option_preserves_absence_and_recovers_lazily() {
@@ -81,7 +81,7 @@ fn unwrapping_the_wrong_variant_raises_an_error() {
 }
 
 #[test]
-fn option_and_result_can_be_imported_without_the_prelude() {
+fn option_and_result_can_be_imported_through_the_std_namespace() {
     let source = SourceFile::new(
         "
         import std
@@ -95,7 +95,5 @@ fn option_and_result_can_be_imported_without_the_prelude() {
         }
         ",
     );
-    let run = |flag: &str| cli().arg(flag).arg(&source.0).output().unwrap();
-    assert_exit(&run("--no-prelude"), 42, "", "");
-    assert_failure(&run("--no-std"), "bundled standard library is disabled");
+    assert_exit(&source.run(), 42, "", "");
 }

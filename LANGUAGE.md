@@ -1,0 +1,611 @@
+# Eel language reference
+
+For a first program, start with the [README](README.md).
+
+- **Running Eel:** [files and the REPL](#files-and-the-repl), [modules and imports](#modules-and-imports).
+- **Functions:** [definition and application](#defining-and-calling-functions), [field access](#field-access), [recursive groups](#recursive-function-groups).
+- **Values and expressions:** [primitive literals](#primitive-literals), [patterns](#structs-and-pattern-matching), [tuples](#tuples), [strings](#strings), [operators](#operators).
+- **Working with actions and results:** [monadic binding](#monad-operations), [optional values and results](#optional-values-and-results), [I/O](#io-actions).
+
+## Files and the REPL
+
+From the repository root, run `cargo run` for the REPL or pass a file path
+after `--`, as in `cargo run -- examples/cons.eel`.
+
+The file runner uses the final value as the exit code. It accepts signed and
+unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
+value, it reports an error and exits with code `1`. Use `io.print(value).`
+to print a value and exit with code `0`.
+
+Call `error().` to stop evaluation with a runtime error. When running a file,
+this reports where the error occurred and exits with code `1`. In the REPL,
+it stops only the current evaluation. The trailing dot is required: `error()`
+alone creates a struct without raising an error.
+
+The REPL prints each expression result and saves it as `it`. A standalone
+`let` or `let { ... }` adds immutable bindings without changing `it`. To
+enter an expression or declaration across multiple lines, put `:{` and `:}`
+on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
+to exit. The REPL also accepts piped input without printing prompts.
+
+## Defining and calling functions
+
+To apply an anonymous function, parenthesize the whole function before the
+argument list:
+
+```eel
+(fn(n) { n * 2 })(21).
+// 42
+```
+
+Without the final dot, the application creates a struct without evaluating the
+body. To bind the function itself, leave off both the argument list and the dot:
+
+```eel
+let double = fn(n) { n * 2 }
+```
+
+In the REPL, submit that declaration on its own to save `double` without
+changing `it`. In a file, follow the declaration with an expression, such as
+`double(21).`.
+
+A braced function body ends at `}`, even if the next expression starts with
+`(` on the same line. Put calls that belong to the body inside the braces,
+as in `fn(f) { f(21). }`. In a single REPL submission, use `double(21).`
+rather than `(double)(21).` after the binding. The latter can be read as
+an infix expression in the initializer. If you need that grouping, use
+`{ (double)(21). }` as the continuation.
+
+## Primitive literals
+
+Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to
+`18446744073709551615u`. Characters use single quotes around one Unicode
+character, as in `'a'` or `'🦀'`. Character escapes are `\'`, `\\`, `\n`,
+`\r`, `\t`, and `\0`. The boolean literals are `true` and `false`.
+
+These literals also work in patterns. A pattern matches the same type and
+value, so `42u` does not match `42`.
+
+Use a constructor pattern such as `Int()` to match any value of that primitive
+type, or `x @ Int()` to also bind the matched value to `x`. The built-in
+constructor names are `Unit`, `Float`, `Int`, `Uint`, `Char`, and `Bool`. They
+can be aliased or shadowed like other constructor names. Primitive constructors
+are for matching, not calling, and have no positional arguments or destructurable
+members. Types match exactly: `Int()` does not match `42u` or `42.0`. The
+`Unit()` pattern matches the same value as the `unit` and `()` literals.
+
+```eel
+case 42u {
+    x @ Uint() => x
+    _ => unit
+}
+// 42u
+```
+
+### Primitive conversions
+
+Numbers and characters have four built-in conversion methods:
+
+```eel
+1.to_float().  // 1 as a float
+2u.to_int().   // 2
+3.to_uint().   // 3u
+65.to_char().  // 'A'
+```
+
+Like other functions, these methods need a trailing dot to evaluate the result.
+To chain conversions, group the evaluated result: `(65.to_char().).to_uint().`.
+Floats are truncated toward zero when converting to integers or characters.
+Converting integers to floats can round large values. Characters convert
+through their Unicode code points. Non-finite floats cannot convert to
+integers or characters, and out-of-range values and invalid Unicode code
+points raise runtime errors. Conversion errors show the evaluated input
+value, its type, the target type, and the reason for failure. `bool` and
+`unit` cannot be converted.
+
+## Structs and pattern matching
+
+Eel evaluates the arguments when you apply a function, then stores their
+values in the struct. A `case` pattern like `cons(x, xs)` looks up `cons` in
+the scope of the `case` and matches structs made by that function definition.
+The constructor can also be a dotted field path, as in `list.cons(x, xs)`.
+An alias matches too, but a new definition with the same name does not.
+The pattern unpacks the arguments without evaluating the body. That's how the same `fn`
+declaration can work as a function or as a data constructor.
+
+```text
+let cons = fn(x, xs) unit
+let nil = fn() unit
+
+let length = fn(xs) {
+    case (xs) {
+        nil() => 0
+        cons(_, tail) => { 1 + length(tail). }
+    }
+}
+
+length(cons(1, cons(2, nil()))).
+// 2
+```
+
+Here `cons` and `nil` are list constructors. Their bodies return `unit`,
+but the list code never evaluates them. The full
+[list example](examples/cons.eel) also defines `map`, which takes a function
+as an argument and uses `f(x).` to compute each new element.
+
+### Pattern forms
+
+- `_` matches any value without binding a name. `_name` is a normal binding.
+- `..` skips zero or more fields in a tuple, struct, or function signature
+  pattern. It can appear once per list, at either end or in the middle:
+  `(first, .., last)` requires at least two elements.
+- `A { x, y = p }` binds `x` and matches `p` against `y`, using the same
+  fields as `.x` and `.y`. Without `..`, the list must cover every visible
+  field. End it with `..` to ignore other fields. You can also match arguments
+  and members together (`A(first, ..) { x, .. }`), or omit the constructor
+  name (`_ { x, .. }` or `_(..) { x, .. }`).
+- `_(..)` matches any struct or primitive without naming a constructor or
+  evaluating a body. It does not match functions or nonempty tuples. Only `..`
+  is allowed inside the parentheses: use `x @ _(..)` to bind the whole value,
+  or name a struct's constructor to destructure its arguments.
+- `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
+  two. `fn(List(_))` inspects the declared parameter pattern, so a function
+  declared as `fn(x) x` does not match it.
+- `fn M` matches the function that `M` refers to, including aliases of that
+  definition. Use `m @ fn M` to bind the matched function to `m`.
+- `p | q` tries the alternatives from left to right. Every alternative must
+  bind the same names the same number of times, with the same operator
+  annotations. The names can appear in different positions.
+- `name @ p` binds the entire matched value to `name`, in addition to any
+  names bound by `p`. `@` binds more tightly than `|`, so write
+  `name @ (p | q)` to capture whichever alternative matched.
+
+```eel
+case (1, 42) {
+    whole @ ((0, n) | (1, n)) => (whole, n)
+    _ => unit
+}
+// ((1, 42), 42)
+```
+
+These patterns also work in `let`, function parameters, and `let ... <- ...`.
+Only a standalone `|` token between patterns separates alternatives. In
+expressions, `|` is still the bitwise OR operator. `or` is an ordinary
+identifier, and `@` is reserved for patterns.
+
+In a `case` arm, `=>` separates the pattern from its body. In expressions
+it can be bound and used like any other operator.
+
+### Field access
+
+`f(x).name` evaluates the `let` and `let { ... }` declarations at the top
+level of the function body, then returns the latest local binding named
+`name`. This includes names introduced by parameter and `let` patterns.
+The final expression is skipped, and field access stops before the first
+`let ... <- ...` without running it. Errors in the `let` initializers that
+do run are still reported.
+
+```eel
+let make = fn(x) {
+    let double = (x * 2)
+    unit
+}
+make(21).double
+// 42
+```
+
+Captured names and bindings inside nested blocks, `if` branches, or `case`
+arms aren't fields. A missing name is a runtime error. A field that holds a
+struct or function returns that value without forcing it, so accesses and
+calls can be chained. The field name must immediately follow the dot, so
+`f(x). + 1` still adds `1` to the result of `f(x).`.
+
+## Modules and imports
+
+The bundled standard library is available through `import std`. Files, user
+modules, and the REPL start with `io`, `str`, and `tuple` bound to their
+respective `std` namespaces. The prelude also binds the operators from
+`std.ops` by name. To use the `ops` namespace itself, import it.
+
+The modules `std.io` and `std.ops` do not load the prelude themselves.
+`std.str` loads it without `str`, and `std.opt` and `std.tuple` load it
+without `str` or `tuple`.
+
+Put `import` declarations at the top of the file, before any bindings or
+expressions. Import one symbol with `import std.io.print`, or several with
+`import std.io.{ print, return }`. These bind the selected names directly and
+preserve any `opl` or `opr` declarations. In the REPL, put imports at the
+start of a submission or enter them on their own.
+
+```eel
+import std.io.{ print, return }
+
+let x <- return(42).
+print(x).
+```
+
+Only top-level `let` bindings are exported as symbols, including names
+bound by patterns and recursive `let` groups. Imported symbols aren't
+automatically re-exported. If `m` defines `let io_print = print(1).`,
+use `import m.io_print` and then call `io_print.bind(...)` in your code.
+`import m.io_print.bind` is not an import path.
+
+You can also import a module namespace: `import std.io` binds `io` so you can
+write `io.print(42).`. A module can expose a submodule by importing its
+namespace. For example, `collections/mod.eel` can expose `collections/list.eel`:
+
+```eel
+import list
+unit
+```
+
+A neighboring file can then write:
+
+```eel
+import collections.list.{ cons, nil, length }
+
+let xs = cons(1, cons(2, nil()))
+length(xs).
+// 2
+```
+
+Module names are unquoted and omit the `.eel` extension. The first name is
+resolved relative to the file containing `import`, or to the working directory
+in the REPL. `import list` looks for `list.eel` or `list/mod.eel`; it is
+ambiguous if both exist. Dotted import paths only follow exposed submodule
+namespaces. `std` is reserved for the bundled standard library.
+
+Imports are resolved before the importing file runs. A module sees its own
+imports, built-ins, and prelude, not the caller's bindings. Explicit imports
+and local bindings can shadow the prelude, and prelude bindings are not
+automatically re-exported. Importing or accessing a symbol does not run the
+module's final expression. After any imports, a module must have an expression
+as its body, just like a function.
+Write `unit` explicitly if the module only imports or defines bindings.
+Use `list.` to evaluate the body of an imported namespace explicitly.
+
+Each file is loaded once per run or REPL session, so constructors match
+across imports. `import std.io` and the prelude use the same module. Circular
+imports are an error.
+
+Try `cargo run -- examples/imports/main.eel` for a runnable example.
+
+## Tuples
+
+Tuples are positional values. `(x, y)` is a pair, `(x,)` is a one-element
+tuple, `(x)` just groups `x`, and `()` is another spelling of `unit`. A
+trailing comma is allowed. `f(x, y)` passes two arguments, while `f((x, y))`
+passes one tuple. Tuple elements are evaluated left to right, but a struct
+stored in a tuple is not forced.
+
+Tuple literals construct `std.tuple.Tuple` values. Use `t @ tuple.Tuple()`
+to match the constructor, or import `std.tuple.Tuple` and use `t @ Tuple()`.
+Calling `tuple.Tuple()` directly constructs an empty tuple, distinct from `unit`.
+
+`t.get(n).` takes a zero-based `int` or `uint` index and returns
+`Option(Some(item))` if present, or `Option(None())` if out of bounds.
+It does not force the item.
+
+```eel
+import std.tuple.Tuple
+
+let t @ Tuple() = (20, 22)
+t.get(1)..unwrap().
+// 22
+```
+
+```text
+let point = (20, (22,))
+case point {
+    (x, (y,)) => { x + y }
+    _ => 0
+}
+// 42
+```
+
+Tuple patterns match by position and, unless they contain `..`, require the same number of elements.
+You can use any `case` pattern on the left of `let`, including in standalone
+REPL declarations:
+
+```text
+let (x, (y,)) = (20, (22,))
+x + y
+// 42
+```
+
+If the value doesn't match, Eel reports a runtime error at the pattern.
+None of the names or operator declarations from a failed match take effect.
+
+Function parameters use the same patterns. `fn((x, y)) { x + y }` takes one
+pair, while `fn(x, y) { x + y }` takes two arguments. Arguments must match
+when the function is applied, even if you never force its body with `.`.
+The resulting struct still stores the original arguments by position.
+
+As with calls elsewhere in Eel, whitespace before `(` does not separate
+expressions. If a tuple starts the body of a `let`, use a block, as in
+`let x = 1 { (x,) }`. In a `case`, a tuple pattern following an arm body
+can look like a call on that body. Put the tuple arm first when possible,
+or use a nested `case` to separate the arms.
+
+## Monad operations
+
+A monadic value is a struct with a unary `bind` field. `action.bind(next).`
+gets that field, applies it to the continuation `next`, and evaluates the
+call. `let x <- action rest` is shorthand for `action.bind(fn(x) { rest }).`.
+
+```text
+let Identity = fn(value) {
+    let bind = fn(next) next(value).
+    unit
+}
+
+let result = {
+    let x <- Identity(41)
+    Identity(x + 1)
+}
+result.value
+// 42
+```
+
+As with `let x = ...`, parenthesize an infix expression on the right of `<-`.
+The left side can be any pattern, including `(x, y)` or `_`. If `bind`
+doesn't call the continuation, the pattern is not matched.
+
+## Optional values and results
+
+Import `std.opt.{ Option, Some, None }` for values that may be absent.
+Construct them with `Option(Some(value))` or `Option(None())`, or import
+`std.opt.{ some, none }` and use the shorthand `some(value).` or `none().`.
+
+Import `std.res.{ Result, Ok, Err }` for computations that can fail with a reason.
+Construct them with `Result(Ok(value))` or `Result(Err(reason))`, or import
+`std.res.{ ok, err }` and use the shorthand `ok(value).` or `err(reason).`.
+Both modules require an explicit import.
+
+```eel
+import std.opt.{ Option, Some, None, some }
+
+let number = some(21).
+let doubled = number.map(fn(n) { n * 2 }).
+case doubled {
+    Option(Some(n)) => n
+    Option(None()) => 0
+}
+// 42
+```
+
+Both wrappers provide `map`, `and_then`, `or_else`, `unwrap`, `unwrap_or`,
+and `unwrap_or_else`. `map` transforms a `Some` or `Ok` payload. `and_then`
+also takes a payload but expects the callback to return the same kind of
+wrapper. `bind` is an alias for `and_then`, so `let ... <- ...` skips the
+rest of the expression on `None` or `Err` and returns that value unchanged.
+
+`or_else` runs a fallback that returns a wrapper, while `unwrap_or_else`
+runs one that returns a plain value. These callbacks take no arguments for
+`Option` and receive the error reason for `Result`. Use `unwrap_or` if you
+already have a default value. `unwrap` raises an error on `None` or `Err`.
+
+`Option` also has `is_some`, `is_none`, and `filter`. `Result` also has
+`is_ok`, `is_err`, `map_err` to transform an error reason, and `unwrap_err`
+to extract the reason or raise an error on `Ok`.
+
+Run [the Option example](examples/option.eel) with
+`cargo run -- examples/option.eel`, and [the Result example](examples/result.eel)
+with `cargo run -- examples/result.eel`.
+
+## Strings
+
+Use `str.Str()` or `str.new().` to construct an empty string. The trailing dot
+evaluates `new` and returns `str.Str()`. The prelude provides the `str`
+namespace; import `std.str.{ Str, new }` to use the names directly. A `Str` is
+an ordinary Eel struct backed by a Rust `String`, not a primitive.
+
+Double-quoted literals construct a `Str` directly, without an import.
+They accept Unicode text and the escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t`,
+and `\0`.
+
+You can match the constructor through the prelude namespace:
+
+```eel
+case "Alice" { a @ str.Str() => a.len(). x => x }
+// 5u
+```
+
+A string literal pattern matches the entire contents exactly:
+
+```eel
+case "hi".append('!'). {
+    "hi!" => 1
+    _ => 0
+}
+```
+
+`text.len().` returns the number of Unicode scalar values as a `uint`, not
+the number of bytes or grapheme clusters. `text.append(c).` returns a new
+string with `c` appended. `text.pop().` returns `(Option, Str)`:
+`(Option(Some(c)), remaining)` for a nonempty string, or
+`(Option(None()), empty)` otherwise. Neither operation changes `text`.
+
+```eel
+let text = str.Str().append('🦀').
+let (last, rest) = text.pop().
+{ (last.unwrap()., text.len()., rest.len().) }
+// ('🦀', 1u, 0u)
+```
+
+## I/O actions
+
+`io.print(x).` builds an `Io` action to print `x`. Return the action as the
+result of a file or REPL expression to run it. No extra wrapper is needed:
+
+```text
+io.print(6).
+// Prints 6 and returns unit.
+```
+
+`io.return(x).` builds an action that yields `x` without doing I/O.
+`io.print(x).` and `io.eprint(x).` write to standard output and standard
+error, respectively, and yield `unit`.
+
+`first.bind(next).` builds an action that runs `first`, passes its result to
+the unary function `next`, then runs the `Io` action that `next` returns.
+For example, `io.return(6)..bind(io.print).` prints `6`. The first dot
+after `return(6)` evaluates that call, and the second accesses `bind`.
+
+Use `let x <- action` to name the result for the rest of the expression:
+
+```text
+let x <- io.return(20).
+let y <- io.return(x + 2).
+let _ <- io.print(y).
+io.return(x + y).
+// Prints 22 and returns 42.
+```
+
+`Io` accepts only the bundled `Return`, `Print`, `Eprint`, and `Bind` plans.
+`Bind(first, next)` requires `first` to be an `Io` action. These patterns
+are checked when the constructors are applied, even if the actions are
+never run. Aliases match, but user-defined constructors with the same
+names do not. The runner checks that `next` is unary and returns an `Io`
+action when run.
+
+The runner leaves `Io` structs inside other values or in standalone REPL
+bindings alone. When a plan runs, its result becomes the file's exit code
+or the REPL's `it`. If the plan returns another `Io` struct, the REPL prints
+it as a value and the file runner rejects it as an invalid exit code.
+
+## Operators
+
+`let opl 1 sub = fn(a, b) { a - b }` declares a left-associative operator at
+precedence `1`. `10 sub 3 sub 2` groups as `(10 sub 3) sub 2` and gives `5`.
+With `opr`, it groups as `10 sub (3 sub 2)` and gives `9`.
+
+Infix notation applies the function and evaluates its body in one step.
+In call notation, the same operation takes a dot: `sub(10, 3).`.
+
+Higher precedence numbers bind more tightly. Function application, the
+trailing dot, and field access bind more tightly than infix operators.
+Use parentheses to override the grouping.
+
+`std.ops` defines the standard operators as functions that call a member on
+the left operand. For example, `a + b` calls `a.add(b).`, and `not(a).`
+calls `a.not().`. Both operands of a binary operator are evaluated before
+the member is called. A missing or non-callable member raises a runtime
+error.
+
+Define a member on a struct to use the corresponding operator:
+
+```eel
+let Counter = fn(value) {
+    let add = fn(amount) Counter(value.add(amount).)
+    unit
+}
+(Counter(40) + 2).value
+// 42
+```
+
+The standard operators and custom operators without a declaration are left-associative:
+
+| Precedence | Operators | Members |
+| --- | --- | --- |
+| 80 | `*`, `/`, `%` | `mul`, `div`, `mod` |
+| 70 | `+`, `-` | `add`, `sub` |
+| 60 | `<<`, `>>` | `shl`, `shr` |
+| 50 | `&` | `bit_and` |
+| 40 | `^` | `bit_xor` |
+| 30 | `\|` | `bit_or` |
+| 20 | `<`, `<=`, `>`, `>=` | `lt`, `le`, `gt`, `ge` |
+| 10 | `==`, `!=` | `eq`, `ne` |
+| 0 | Custom operators without `opl` or `opr` | |
+| -10 | `&&` | `and` |
+| -20 | `\|\|` | `or` |
+
+Custom operators can use the numbers between these levels. For example,
+precedence `75` binds more tightly than `+` but less tightly than `*`.
+
+When two operators have the same precedence, the second operator's
+associativity decides the grouping. Precedence and associativity follow the
+binding's scope, including in recursive function bodies. A new binding
+without `opl` or `opr` gets the default fixity.
+
+You can put the same spec before a function parameter, a variable in a case
+pattern, or a name bound by `<-`. For example, both expressions return `9`:
+
+```eel
+let apply = fn(opr 1 sub) { 10 sub 3 sub 2 }
+apply(-).
+```
+
+```eel
+case (-, 10) { (opr 1 sub, x) => { x sub 3 sub 2 } }
+```
+
+An annotated name must receive a function with exactly two parameters.
+
+### Integer arithmetic
+
+Eel supports signed and unsigned 64-bit integers. It does not implicitly
+mix signed integers, unsigned integers, or floats. Out-of-range literals,
+overflow in `+`, `-`, `*`, `/`, or `%`, unsigned subtraction below zero,
+and integer division or remainder by zero are Eel errors in both debug
+and release builds. The overflow rule includes both
+`-9223372036854775808 / -1` and `-9223372036854775808 % -1`.
+
+### Bitwise operators
+
+`&`, `|`, and `^` compute AND, OR, and XOR on two integers of the same
+type or two booleans. They evaluate both operands and return a value of
+the same type. For example, `6 & 3` gives `2`, and `true ^ true` gives
+`false`.
+
+`<<` and `>>` shift a signed or unsigned integer. The count can be signed
+or unsigned and must be in `0..=63`, or Eel reports an error. The result
+keeps the left operand's type. Left shifts discard bits that fall off the
+top. Right shifts fill with the sign bit for signed integers and with
+zeros for unsigned integers. For example, `-8 >> 2u` gives `-2`.
+
+`x.complement().` flips all 64 bits of a signed or unsigned integer and
+keeps its type. For example, `0.complement().` gives `-1`, and
+`0u.complement().` gives `18446744073709551615u`. On booleans, it behaves
+like `not`. The `complement(x).` function from `std.ops` calls this member.
+
+### Comparisons and booleans
+
+Comparisons return `true` or `false`, not `1` or `0`. `==` and `!=` compare
+two values of the same primitive type. `<`, `<=`, `>`, and `>=` compare
+two values of the same numeric type, or two characters by Unicode code point.
+
+Use `a && b`, `a || b`, and `not(a).` with booleans. `&&` binds more tightly
+than `||`. Both binary operators evaluate both operands, even if the left
+operand already determines the result.
+
+Use `if` to evaluate only one branch. The condition must evaluate to a
+boolean, and both branches must be enclosed in braces.
+
+```eel
+if 2 < 3 { 42 } else { 0 }
+// 42
+```
+
+## Recursive function groups
+
+Use `let { ... }` when functions need to call each other. Each member can
+call itself or any other member, regardless of declaration order.
+
+```text
+let {
+    odd = fn(n) { case n { 0 => 0 _ => even(n - 1). } }
+    even = fn(n) { case n { 0 => 1 _ => odd(n - 1). } }
+}
+even(4).
+// 1
+```
+
+A group contains one or more `fn` definitions. Use distinct names within
+the group, with no separators between members. The names can shadow outer
+bindings, and a function parameter can shadow a group member in its own
+body. A member's `opl` or `opr` declaration applies throughout the group
+and in the expression that follows it.
+
+See [`fib.eel`](examples/fib.eel) and the other files in [examples/](examples/).
+

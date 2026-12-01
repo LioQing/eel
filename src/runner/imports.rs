@@ -118,14 +118,15 @@ impl<'src> Imports<'src> {
     pub fn initial_scope(
         &mut self,
         sources: &mut SourceMap<'src>,
+        prelude_at: Option<Span>,
     ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
         let mut env = builtin::env();
         let mut specs = Vec::new();
         if self.options.std_enabled && self.options.prelude_enabled {
-            let io = self.load_bundled(sources, STD_IO, None)?;
+            let io = self.load_bundled(sources, STD_IO, prelude_at)?;
             env.insert_mut("io", io.value());
 
-            let ops = self.load_bundled(sources, STD_OPS, None)?;
+            let ops = self.load_bundled(sources, STD_OPS, prelude_at)?;
             let bindings = ops.bindings()?;
             for (&name, &fixity) in &ops.exports {
                 env.insert_mut(name, Rc::clone(&bindings[name]));
@@ -335,7 +336,7 @@ impl<'src> Imports<'src> {
 
         if !self.loading.insert(origin.clone()) {
             return Err(Diagnostic::new(
-                imported_at.expect("a cycle closes at an explicit import"),
+                imported_at.expect("a cycle closes at an explicit or implicit import"),
                 format!("Circular module import of `{name}`"),
             ));
         }
@@ -344,7 +345,14 @@ impl<'src> Imports<'src> {
             let source = sources.add(name, origin.clone(), text);
             let unit = parse_module(source)?;
 
-            let mut scope = self.import_scope(sources, unit.imports, builtin::env(), vec![])?;
+            let (env, specs) = match origin {
+                SourceOrigin::Bundled(path) if path == STD_IO.path || path == STD_OPS.path => {
+                    (builtin::env(), vec![])
+                }
+                _ => self.initial_scope(sources, Some(unit.body.span))?,
+            };
+
+            let mut scope = self.import_scope(sources, unit.imports, env, specs)?;
             let mut body = fixity::resolve(unit.body, &scope.specs);
             if origin == SourceOrigin::Bundled(STD_OPS.path) {
                 // Report forwarding failures at the operator use, not inside std.ops.

@@ -39,10 +39,12 @@ enter an expression or declaration across multiple lines, put `:{` and `:}`
 on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
 
-Files run directly and the REPL start with `io` bound to `std.io` and the
-operators from `std.ops` bound by name. There is no automatic `ops`
-namespace. Pass `--no-prelude` to skip these bindings while still allowing
-explicit imports. Pass `--no-std` to also disable bundled imports:
+Files run directly, imported modules, and the REPL start with `io` bound to
+`std.io` and the operators from `std.ops` bound by name. There is no automatic
+`ops` namespace. The two modules that provide the prelude, `std.io` and
+`std.ops`, do not load it themselves. Pass `--no-prelude` to skip these bindings
+everywhere while still allowing explicit imports. Pass `--no-std` to also
+disable bundled imports:
 
 ```bash
 cargo run -- --no-prelude
@@ -239,11 +241,11 @@ ambiguous if both exist. Dotted import paths only follow exposed submodule
 namespaces. `std` is reserved for the bundled standard library.
 
 Imports are resolved before the importing file runs. A module sees its own
-imports and built-ins, not the caller's bindings or prelude. To use standard
-operators in an imported module, import them explicitly, for example
-`import std.ops.{ +, * }`. Importing or accessing a symbol does not run the
-module's final expression. After any imports, a module must have an
-expression as its body, just like a function.
+imports, built-ins, and prelude, not the caller's bindings. Explicit imports
+and local bindings can shadow the prelude, and prelude bindings are not
+automatically re-exported. Importing or accessing a symbol does not run the
+module's final expression. After any imports, a module must have an expression
+as its body, just like a function.
 Write `unit` explicitly if the module only imports or defines bindings.
 Use `list.` to evaluate the body of an imported namespace explicitly.
 

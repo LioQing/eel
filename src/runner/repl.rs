@@ -131,7 +131,7 @@ impl<'src> Session<'src> {
     ) -> io::Result<Self> {
         let mut sources = SourceMap::new(arena);
         let mut imports = Imports::new(options);
-        let (env, specs) = match imports.initial_scope(&mut sources) {
+        let (env, specs) = match imports.initial_scope(&mut sources, None) {
             Ok(scope) => scope,
             Err(error) => {
                 sources.write_diagnostics([error], diagnostics)?;

@@ -1,5 +1,3 @@
-import std.ops.+
-
 let nil = fn() unit
 let cons = fn(x, xs) unit
 

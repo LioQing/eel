@@ -84,6 +84,59 @@ fn prelude_imports_operators_but_not_the_ops_namespace() {
 }
 
 #[test]
+fn imported_modules_have_their_own_private_prelude() {
+    let project = Project::new();
+    project.write("library/mod.eel", "import producer\nunit");
+    project.write(
+        "library/producer.eel",
+        "let plan = io.print(2 + 4 * 10).\nunit",
+    );
+    project.write("main.eel", "import library.producer.plan\nplan");
+    assert_success(&project.run("main.eel"), "42\n", "");
+    assert_success(
+        &project.repl("let io = 0\nimport library.producer.plan\nplan\n"),
+        "42\nunit\n",
+        "",
+    );
+
+    for flag in ["--no-prelude", "--no-std"] {
+        assert_failure(
+            &project.run_with_args("main.eel", &[flag]),
+            "Variable `io` not found",
+        );
+    }
+
+    project.write("main.eel", "import library.producer.io\nunit");
+    assert_failure(&project.run("main.eel"), "Module does not export `io`");
+    project.write("main.eel", "import library.producer\nproducer.io");
+    assert_failure(&project.run("main.eel"), "Struct has no field `io`");
+
+    project.write(
+        "library/producer.eel",
+        "import std.io\nimport std.ops.{ +, * }\nlet plan = io.print(2 + 4 * 10).\nunit",
+    );
+    project.write("main.eel", "import library.producer.plan\nplan");
+    assert_success(
+        &project.run_with_args("main.eel", &["--no-prelude"]),
+        "42\n",
+        "",
+    );
+}
+
+#[test]
+fn explicit_imports_shadow_prelude_bindings_and_fixity_in_modules() {
+    let project = Project::new();
+    project.write("io.eel", "let two = 2\nunit");
+    project.write("custom.eel", "let { opl 90 + = fn(a, b) a.add(b). }\nunit");
+    project.write(
+        "library.eel",
+        "import io\nimport custom.+\nlet result = (io.two + 4 * 7)\nunit",
+    );
+    project.write("main.eel", "import library.result\nresult");
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
 fn operators_can_be_imported_without_the_prelude() {
     let project = Project::new();
     let flags = ["--no-prelude"];

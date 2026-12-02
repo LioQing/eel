@@ -145,9 +145,10 @@ as an argument and uses `f(x).` to compute each new element.
   and members together (`A(first, ..) { x, .. }`), or omit the constructor
   name (`_ { x, .. }` or `_(..) { x, .. }`).
 - `_(..)` matches any struct or primitive without naming a constructor or
-  evaluating a body. It does not match functions or nonempty tuples. Only `..`
-  is allowed inside the parentheses: use `x @ _(..)` to bind the whole value,
-  or name a struct's constructor to destructure its arguments.
+  evaluating a body. It does not match functions or nonempty tuples. A wildcard
+  constructor takes the same argument patterns as a named one: `_(A(x), ..)`
+  matches `A(x)` against the first argument and ignores the rest. `_(x)` matches
+  a struct with exactly one argument. Use `value @ _(..)` to bind the whole value.
 - `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
   two. `fn(List(_))` inspects the declared parameter pattern, so a function
   declared as `fn(x) x` does not match it.

@@ -278,7 +278,7 @@ mod parse {
 
         #[derive(Debug, Clone, PartialEq)]
         pub struct StructPatt<'src> {
-            pub path: PattPath<'src>,
+            pub path: Option<PattPath<'src>>,
             pub args: Spanned<Vec<Spanned<Patt<'src>>>>,
             pub members: Option<MemberPatts<'src>>,
         }
@@ -355,7 +355,6 @@ mod parse {
             Str(Rc<String>),
             Tuple(Vec<Spanned<Self>>),
             Struct(StructPatt<'src>),
-            StructWildcard(Option<MemberPatts<'src>>),
             Or(Vec<Spanned<Self>>),
             Alias(AliasPatt<'src>),
         }
@@ -380,11 +379,9 @@ mod parse {
                         return;
                     }
                     Self::Tuple(elements) => elements.as_slice(),
-                    Self::Struct(StructPatt { members, .. }) | Self::StructWildcard(members) => {
-                        if let Self::Struct(patt) = self {
-                            for arg in &patt.args.value {
-                                arg.value.visit_binders(visit);
-                            }
+                    Self::Struct(StructPatt { args, members, .. }) => {
+                        for arg in &args.value {
+                            arg.value.visit_binders(visit);
                         }
                         if let Some(members) = members {
                             for (_, patt) in &members.fields {
@@ -438,23 +435,20 @@ mod parse {
                         args,
                         members,
                     }) => {
+                        if let Some(path) = path {
+                            write!(f, "{path}")?;
+                        } else {
+                            write!(f, "_")?;
+                        }
                         write!(
                             f,
-                            "{}({})",
-                            path,
+                            "({})",
                             args.value
                                 .iter()
                                 .map(|p| p.value.to_string())
                                 .collect::<Vec<_>>()
                                 .join(", "),
                         )?;
-                        if let Some(members) = members {
-                            write!(f, "{members}")?;
-                        }
-                        Ok(())
-                    }
-                    Patt::StructWildcard(members) => {
-                        write!(f, "_(..)")?;
                         if let Some(members) = members {
                             write!(f, "{members}")?;
                         }
@@ -492,7 +486,6 @@ mod parse {
                     (Patt::Str(l), Patt::Str(r)) => l == r,
                     (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                     (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
-                    (Patt::StructWildcard(l), Patt::StructWildcard(r)) => l.spanless_eq(r),
                     (Patt::Or(l), Patt::Or(r)) => l.spanless_eq(r),
                     (Patt::Alias(l), Patt::Alias(r)) => l.spanless_eq(r),
                     _ => false,

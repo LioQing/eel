@@ -87,15 +87,8 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_patt_span(element, span);
                 }
             }
-            Patt::Struct(_) | Patt::StructWildcard(_) => {
-                let members = match &mut patt.value {
-                    Patt::Struct(p) => {
-                        set_param_spans(&mut p.args, span);
-                        &mut p.members
-                    }
-                    Patt::StructWildcard(members) => members,
-                    _ => unreachable!(),
-                };
+            Patt::Struct(StructPatt { args, members, .. }) => {
+                set_param_spans(args, span);
                 if let Some(members) = members {
                     for (_, patt) in &mut members.fields {
                         set_patt_span(patt, span);
@@ -280,12 +273,12 @@ mod tests {
             let patt = |value| Spanned::new(value, span);
             let tail = patt(Patt::Struct(StructPatt {
                 members: None,
-                path: "tail".into(),
+                path: None,
                 args: Spanned::new(vec![patt(Patt::Var("rest".into()))], span),
             }));
             let pair = patt(Patt::Struct(StructPatt {
                 members: None,
-                path: "pair".into(),
+                path: Some("pair".into()),
                 args: Spanned::new(
                     vec![
                         patt(Patt::Tuple(vec![patt(Patt::Var("head".into()))])),

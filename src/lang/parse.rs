@@ -330,7 +330,7 @@ pub fn expr_and_item_parsers<
             .then_ignore(just(Token::Comma))
             .repeated()
             .collect::<Vec<_>>()
-            .then(member.map(Some).or(rest.clone().to(None)).or_not())
+            .then(member.map(Some).or(rest.to(None)).or_not())
             .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
             .try_map(|(mut entries, last), _| {
                 let rest = matches!(last, Some(None));
@@ -350,10 +350,12 @@ pub fn expr_and_item_parsers<
             })
             .boxed();
         let r#struct = path
+            .map(Some)
+            .or(just(Token::Wildcard).to(None))
             .then(
                 fields
                     .then(members.clone().or_not())
-                    .or(members.clone().map_with(|members, e| {
+                    .or(members.map_with(|members, e| {
                         let span: Span = e.span();
                         (
                             Spanned::new(vec![Spanned::new(Patt::Rest, span)], span),
@@ -373,15 +375,7 @@ pub fn expr_and_item_parsers<
             .clone()
             .map(|binder| Patt::Var(binder.value))
             .labelled("variable pattern");
-        let wildcard = just(Token::Wildcard)
-            .ignore_then(
-                rest.delimited_by(just(Token::OpenParen), just(Token::CloseParen))
-                    .ignore_then(members.clone().or_not())
-                    .or(members.map(Some))
-                    .map(Patt::StructWildcard)
-                    .or_not(),
-            )
-            .map(|patt| patt.unwrap_or(Patt::Wildcard));
+        let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
         let lit = value
             .map(Patt::Lit)
             .or(string.map(Patt::Str))
@@ -811,7 +805,7 @@ mod tests {
     fn struct_patt<'src>(name: &'src str, args: Vec<Spanned<Patt<'src>>>) -> Patt<'src> {
         Patt::Struct(StructPatt {
             members: None,
-            path: name.into(),
+            path: Some(name.into()),
             args: spanned(args),
         })
     }

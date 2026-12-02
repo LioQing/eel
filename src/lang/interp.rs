@@ -313,12 +313,13 @@ fn match_signature<'src>(
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
             match_signature_fields(q, d, env, scope)?
         }
-        (
-            Patt::StructWildcard(q),
-            Patt::Struct(StructPatt { members: d, .. }) | Patt::StructWildcard(d),
-        ) => members_match(q, d)?,
         (Patt::Struct(q), Patt::Struct(d)) => {
-            same_definition(&q.path, &d.path, constructor_id)?
+            let same_ctor = match (&q.path, &d.path) {
+                (None, _) => true,
+                (Some(q), Some(d)) => same_definition(q, d, constructor_id)?,
+                (Some(_), None) => false,
+            };
+            same_ctor
                 && match_signature_fields(&q.args.value, &d.args.value, env, scope)?
                 && members_match(&q.members, &d.members)?
         }
@@ -377,22 +378,22 @@ fn match_patt<'src>(
             match_fields(patterns, builtin::tuple::contents(applied)?, |v| v, env)
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
-        (Patt::StructWildcard(members), Value::Struct(value))
-            if builtin::tuple::contents(value).is_none() =>
-        {
-            match_members(members, Some(value), env)
-        }
-        (Patt::StructWildcard(members), Value::Prim(_)) => match_members(members, None, env),
         (Patt::Struct(patt), value) => {
             let (ctor, args, applied) = match value {
-                Value::Struct(applied) => (applied.ctor, applied.args.as_ref(), Some(applied)),
+                Value::Struct(applied)
+                    if patt.path.is_some() || builtin::tuple::contents(applied).is_none() =>
+                {
+                    (applied.ctor, applied.args.as_ref(), Some(applied))
+                }
                 Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..], None),
                 _ => return None,
             };
-            match path_definition_id(&patt.path, env, constructor_id) {
-                Ok(id) if id == Some(ctor) => {}
-                Ok(_) => return None,
-                Err(err) => return Some(Err(err)),
+            if let Some(path) = &patt.path {
+                match path_definition_id(path, env, constructor_id) {
+                    Ok(id) if id == Some(ctor) => {}
+                    Ok(_) => return None,
+                    Err(err) => return Some(Err(err)),
+                }
             }
 
             let args = match_fields(&patt.args.value, args, |arg| &arg.value, env)?;
@@ -850,7 +851,7 @@ mod tests {
     ) -> Spanned<Patt<'src>> {
         spanned(Patt::Struct(StructPatt {
             members: None,
-            path: name.into(),
+            path: Some(name.into()),
             args: spanned(args),
         }))
     }

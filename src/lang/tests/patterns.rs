@@ -193,7 +193,15 @@ fn test_rest_matches_zero_or_more_fields() {
         42,
     );
     assert_returned("case () { (..) => 42 }", 42);
-    for patt in ["..", "(.., ..)", "S(x @ ..)", "fn(.., _, ..)", "(. .,)"] {
+    for patt in [
+        "..",
+        "(.., ..)",
+        "S(x @ ..)",
+        "fn(.., _, ..)",
+        "(. .,)",
+        "_(. .)",
+        "_(A(..), .., ..)",
+    ] {
         let source = format!("case 0 {{ _ => 42 {patt} => 0 }}");
         assert!(parse_expr(&source).is_err(), "{source}");
     }
@@ -205,7 +213,7 @@ fn test_struct_wildcard_matches_structs_and_primitives_without_forcing() {
         "let Empty = fn() missing
          let anonymous = (fn(value) missing)(40)
          case (Empty(), anonymous, 2, unit) {
-             (_(..), x @ _(..), n @ _(..), _(..)) => { x.value + n }
+             (_(..), x @ _(..), n @ _(), _(..,)) => { x.value + n }
              _ => 0
          }",
         42,
@@ -226,19 +234,27 @@ fn test_struct_wildcard_does_not_match_other_values() {
 }
 
 #[test]
-fn test_struct_wildcard_requires_exactly_a_rest_pattern() {
-    for patt in [
-        "_()",
-        "_(_)",
-        "_(arg)",
-        "_(1)",
-        "_(.., arg)",
-        "_(..,)",
-        "_(. .)",
-    ] {
-        let source = format!("case 0 {{ x @ {patt} => 0 _ => 42 }}");
-        assert!(parse_expr(&source).is_err(), "{source}");
-    }
+fn test_struct_wildcard_destructures_arguments_and_members() {
+    assert_returned(
+        "let A = fn(value) missing
+         let B = fn(head, ignored, tail) { let extra = 2 missing }
+         case B(A(40), 0, 2) {
+             _() => 0
+             _(_, _) => 0
+             _(B(..), ..) => 0
+             _(A(0), ..) => 0
+             _(A(x), .., y) { extra = 2, .. } => { x + y }
+             _ => 0
+         }",
+        42,
+    );
+    assert_returned(
+        "let A = fn(value) missing
+         let B = fn(left, right) missing
+         let B(_(x), y) = B(A(40), 2)
+         x + y",
+        42,
+    );
 }
 
 #[test]
@@ -255,6 +271,31 @@ fn test_struct_wildcard_in_parameter_and_signature_patterns() {
              _ => 0
          }",
         42,
+    );
+}
+
+#[test]
+fn test_struct_wildcard_in_signatures_checks_argument_patterns() {
+    assert_returned(
+        "let A = fn(value) missing
+         let B = fn(first, last) missing
+         let named = fn(B(A(_), _)) missing
+         let unnamed = fn(_(A(_), _)) missing
+         case (named, unnamed) {
+             (fn(_(A(_))), _) => 0
+             (_, fn(B(A(_), _))) => 0
+             (fn(_(B(..), ..)), _) => 0
+             (fn(_(A(..), ..)), fn(_(A(_), _))) => 42
+             _ => 0
+         }",
+        42,
+    );
+    let errors = parse_expr("case 0 { fn(_(x)) => 42 }")
+        .unwrap_err()
+        .join("\n");
+    assert!(
+        errors.contains("Cannot bind to parameter inside a function signature pattern"),
+        "{errors}"
     );
 }
 

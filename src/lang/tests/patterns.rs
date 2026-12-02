@@ -317,6 +317,79 @@ fn test_alternative_separator_is_contextual() {
 fn test_case_arm_arrow_is_contextual() {
     assert_returned("let => = + case (1 => 2) { 3 => (40 => 2) }", 42);
     assert_returned("case 42 { => => => }", 42);
+    assert_returned("let => = == case 42 { n if (n => 42) => n }", 42);
+}
+
+#[test]
+fn test_case_arm_guards_use_pattern_bindings() {
+    assert_returned(
+        "let Arg = fn(n) missing
+         let Struct = fn(arg, extra) missing
+         case Struct(Arg(100), unit) {
+             Struct(Arg(n), ..) if n == 99 => missing
+             Struct(Arg(n), ..) if n == 100 => { n - 58 }
+             _ => missing
+         }",
+        42,
+    );
+}
+
+#[test]
+fn test_case_arm_guards_run_only_after_a_match_and_do_not_leak_bindings() {
+    assert_returned(
+        "let n = 42
+         case 0 {
+             1 if missing => missing
+             n if false => missing
+             _ => n
+         }",
+        42,
+    );
+    assert_error("case 42 { _ if false => missing }", "No pattern matched");
+}
+
+#[test]
+fn test_case_arm_guards_use_the_patterns_operator_fixities() {
+    assert_returned(
+        "case (1, -, 10) {
+             (0, opr 30 sub, n) | (1, opr 30 sub, n) if n sub 3 sub 2 == 9 => 42
+             _ => 0
+         }",
+        42,
+    );
+}
+
+#[test]
+fn test_case_arm_guards_use_the_first_matching_alternative() {
+    assert_returned(
+        "case (0, 42) {
+             (n, _) | (_, n) if n == 42 => 0
+             (_, n) => n
+         }",
+        42,
+    );
+}
+
+#[test]
+fn test_case_arm_guards_report_evaluation_errors_and_require_boolean_values() {
+    let source = "case 42 { n if n + 1 => 0 _ => 1 }";
+    let error = assert_error(source, "Expected a boolean guard, but got 43");
+    assert_eq!(&source[error.primary_span.into_range()], "n + 1");
+    assert_error(
+        "case 42 { _ if missing => 0 _ => 42 }",
+        "Variable `missing` not found",
+    );
+}
+
+#[test]
+fn test_case_arm_guards_are_not_part_of_patterns_elsewhere() {
+    for source in [
+        "case 42 { n if => n }",
+        "let n if true = 42 n",
+        "fn(n if true) n",
+    ] {
+        assert!(parse_expr(source).is_err(), "{source}");
+    }
 }
 
 #[test]

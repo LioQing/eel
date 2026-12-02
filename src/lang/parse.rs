@@ -518,11 +518,57 @@ pub fn expr_and_item_parsers<
 
     let let_patt = just(Token::Let).ignore_then(patt.clone());
     let let_head = let_patt.clone().then_ignore(just(Token::Assign));
+
+    let before_else = nested_delimiters(
+        Token::OpenBrace,
+        Token::CloseBrace,
+        [(Token::OpenParen, Token::CloseParen)],
+        |_| (),
+    )
+    .then_ignore(just(Token::Else));
+
+    let op_atom = unbraced_atom.or(before_else.not().ignore_then(block));
+    let op_chain = |in_guard: bool| {
+        inline
+            .clone()
+            .then(
+                op_atom
+                    .clone()
+                    .filter(move |op| {
+                        !in_guard || !matches!(op.value, SyntaxExpr::Atom(Expr::Var("=>")))
+                    })
+                    .then(inline.clone())
+                    .map(|(op, rhs)| OpStep { op, rhs })
+                    .repeated()
+                    .collect::<Vec<_>>(),
+            )
+            .map_with(|(first, rest), e| {
+                if rest.is_empty() {
+                    first
+                } else {
+                    Spanned::new(
+                        SyntaxExpr::Ops(Ops {
+                            first: Box::new(first),
+                            rest,
+                        }),
+                        e.span(),
+                    )
+                }
+            })
+    };
+    op.define(op_chain(false));
+
+    let guard = just(Token::If)
+        .ignore_then(op_chain(true))
+        .map(Box::new)
+        .labelled("case arm guard");
     let case_arm = patt
+        .then(guard.or_not())
         .then_ignore(just(Token::Ident("=>")))
         .then(inline.clone())
-        .map(|(patt, body)| CaseArm {
+        .map(|((patt, guard), body)| CaseArm {
             patt,
+            guard,
             body: Box::new(body),
         })
         .labelled("case expression arm");
@@ -571,40 +617,6 @@ pub fn expr_and_item_parsers<
         ))
     });
     inline.define(choice((misplaced_import, postfix, r#fn, case, r#if)));
-
-    let before_else = nested_delimiters(
-        Token::OpenBrace,
-        Token::CloseBrace,
-        [(Token::OpenParen, Token::CloseParen)],
-        |_| (),
-    )
-    .then_ignore(just(Token::Else));
-
-    let op_atom = unbraced_atom.or(before_else.not().ignore_then(block));
-    op.define(
-        inline
-            .clone()
-            .then(
-                op_atom
-                    .then(inline.clone())
-                    .map(|(op, rhs)| OpStep { op, rhs })
-                    .repeated()
-                    .collect::<Vec<_>>(),
-            )
-            .map_with(|(first, rest), e| {
-                if rest.is_empty() {
-                    first
-                } else {
-                    Spanned::new(
-                        SyntaxExpr::Ops(Ops {
-                            first: Box::new(first),
-                            rest,
-                        }),
-                        e.span(),
-                    )
-                }
-            }),
-    );
 
     let r#let = let_head
         .clone()
@@ -795,6 +807,7 @@ mod tests {
                 arms.into_iter()
                     .map(|(patt, body)| CaseArm {
                         patt: spanned(patt),
+                        guard: None,
                         body: Box::new(body),
                     })
                     .collect(),

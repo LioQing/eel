@@ -174,8 +174,29 @@ Only a standalone `|` token between patterns separates alternatives. In
 expressions, `|` is still the bitwise OR operator. `or` is an ordinary
 identifier, and `@` is reserved for patterns.
 
-In a `case` arm, `=>` separates the pattern from its body. In expressions
-it can be bound and used like any other operator.
+### Pattern guards
+
+A `case` arm can put an `if` guard between its pattern and `=>`:
+
+```eel
+let Arg = fn(n) unit
+let Struct = fn(arg, extra) unit
+
+case Struct(Arg(100), unit) {
+    Struct(Arg(n), ..) if n == 100 => n
+    _ => 0
+}
+// 100
+```
+
+The guard runs only after the pattern matches and can use the names it
+binds. It must return a boolean. If it returns `false`, `case` moves on to
+the next arm. For a pattern with alternatives, the first matching alternative
+supplies the bindings for the guard.
+
+In a `case` arm, `=>` introduces the body. It can still be bound and used as
+an operator in expressions. Parenthesize an infix use of `=>` in a guard
+to distinguish it from the arm separator.
 
 ### Field access
 

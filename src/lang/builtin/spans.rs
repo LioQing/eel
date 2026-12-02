@@ -49,8 +49,11 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             Expr::Case(Case { scrutinee, arms }) => {
                 set_expr_span(scrutinee, span);
                 arms.span = span;
-                for CaseArm { patt, body } in &mut arms.value {
+                for CaseArm { patt, guard, body } in &mut arms.value {
                     set_patt_span(patt, span);
+                    if let Some(guard) = guard {
+                        set_expr_span(guard, span);
+                    }
                     set_expr_span(body, span);
                 }
             }
@@ -143,6 +146,7 @@ mod tests {
     ) -> CaseArm<'src, Expr<'src>> {
         CaseArm {
             patt,
+            guard: None,
             body: Box::new(body),
         }
     }

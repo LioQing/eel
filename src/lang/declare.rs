@@ -603,12 +603,25 @@ mod parse {
         #[derive(Debug, Clone, PartialEq)]
         pub struct CaseArm<'src, E> {
             pub patt: Spanned<Patt<'src>>,
+            pub guard: Option<Box<Spanned<E>>>,
             pub body: Box<Spanned<E>>,
+        }
+
+        impl<E: fmt::Display> fmt::Display for CaseArm<'_, E> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "{}", self.patt.value)?;
+                if let Some(guard) = &self.guard {
+                    write!(f, " if {}", guard.value)?;
+                }
+                write!(f, " => {}", self.body.value)
+            }
         }
 
         impl<E: SpanlessPartialEq> SpanlessPartialEq for CaseArm<'_, E> {
             fn spanless_eq(&self, other: &Self) -> bool {
-                self.patt.spanless_eq(&other.patt) && self.body.spanless_eq(&other.body)
+                self.patt.spanless_eq(&other.patt)
+                    && self.guard.spanless_eq(&other.guard)
+                    && self.body.spanless_eq(&other.body)
             }
         }
 
@@ -616,6 +629,19 @@ mod parse {
         pub struct Case<'src, E> {
             pub scrutinee: Box<Spanned<E>>,
             pub arms: Spanned<Vec<CaseArm<'src, E>>>,
+        }
+
+        impl<E: fmt::Display> fmt::Display for Case<'_, E> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "case {} {{ ", self.scrutinee.value)?;
+                for (i, arm) in self.arms.value.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{arm}")?;
+                }
+                write!(f, " }}")
+            }
         }
 
         impl<E: SpanlessPartialEq> SpanlessPartialEq for Case<'_, E> {
@@ -839,21 +865,7 @@ mod parse {
                         )
                     }
                     SyntaxExpr::If(expr) => write!(f, "{expr}"),
-                    SyntaxExpr::Case(Case { scrutinee, arms }) => {
-                        write!(
-                            f,
-                            "case {} {{ {} }}",
-                            scrutinee.value,
-                            arms.value
-                                .iter()
-                                .map(|CaseArm { patt, body }| format!(
-                                    "{} => {}",
-                                    patt.value, body.value
-                                ))
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                        )
-                    }
+                    SyntaxExpr::Case(expr) => write!(f, "{expr}"),
                     SyntaxExpr::Ops(Ops { first, rest }) => {
                         let mut result = first.value.to_string();
                         for OpStep { op, rhs } in rest {
@@ -1188,21 +1200,7 @@ mod fixity {
                     }
                 }
                 Expr::If(expr) => write!(f, "{expr}"),
-                Expr::Case(Case { scrutinee, arms }) => {
-                    write!(
-                        f,
-                        "case {} {{ {} }}",
-                        scrutinee.value,
-                        arms.value
-                            .iter()
-                            .map(|CaseArm { patt, body }| format!(
-                                "{} => {}",
-                                patt.value, body.value
-                            ))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    )
-                }
+                Expr::Case(expr) => write!(f, "{expr}"),
                 Expr::Let(Let { patt, init, body }) => {
                     write!(f, "let {} = {} {}", patt.value, init.value, body.value)
                 }

@@ -679,23 +679,35 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
         Expr::Case(Case { scrutinee, arms }) => {
             let v = Rc::new(eval(scrutinee, env.clone())?);
 
-            let (patt_bindings, body) = arms
-                .value
-                .iter()
-                .find_map(|CaseArm { patt, body }| {
-                    match_patt(patt, &v, &env).map(|bindings| (bindings, body))
-                })
-                .ok_or_else(|| {
-                    Diagnostic::new(expr.span, format!("No pattern matched for value {v}"))
-                })?;
+            for CaseArm { patt, guard, body } in &arms.value {
+                let Some(bindings) = match_patt(patt, &v, &env) else {
+                    continue;
+                };
 
-            let bindings = patt_bindings
-                .map_err(|error| error.with_related(scrutinee.span, "Value matched here"))?;
+                let bindings = bindings
+                    .map_err(|error| error.with_related(scrutinee.span, "Value matched here"))?;
 
-            let mut new_env = env;
-            insert_bindings(&mut new_env, bindings);
+                let mut arm_env = env.clone();
+                insert_bindings(&mut arm_env, bindings);
+                if let Some(guard) = guard {
+                    match eval(guard, arm_env.clone())? {
+                        Value::Prim(Prim::Bool(true)) => {}
+                        Value::Prim(Prim::Bool(false)) => continue,
+                        v => {
+                            return Err(Diagnostic::new(
+                                guard.span,
+                                format!("Expected a boolean guard, but got {v}"),
+                            ));
+                        }
+                    }
+                }
+                return eval(body, arm_env);
+            }
 
-            eval(body, new_env)?
+            return Err(Diagnostic::new(
+                expr.span,
+                format!("No pattern matched for value {v}"),
+            ));
         }
         Expr::Let(Let { patt, init, body }) => {
             let mut new_env = env;
@@ -807,6 +819,7 @@ mod tests {
                 arms.into_iter()
                     .map(|(patt, body)| CaseArm {
                         patt,
+                        guard: None,
                         body: Box::new(body),
                     })
                     .collect(),

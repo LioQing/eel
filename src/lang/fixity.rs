@@ -165,11 +165,12 @@ pub fn resolve<'src>(
             scrutinee: Box::new(resolve(*scrutinee, specs)),
             arms: arms.map(|arms| {
                 arms.into_iter()
-                    .map(|CaseArm { patt, body }| {
+                    .map(|CaseArm { patt, guard, body }| {
                         let mut scoped_specs = specs.to_vec();
                         shadow_patt(&patt.value, &mut scoped_specs);
                         CaseArm {
                             patt,
+                            guard: guard.map(|guard| Box::new(resolve(*guard, &scoped_specs))),
                             body: Box::new(resolve(*body, &scoped_specs)),
                         }
                     })
@@ -326,6 +327,7 @@ mod tests {
                 arms.into_iter()
                     .map(|(patt, body)| CaseArm {
                         patt,
+                        guard: None,
                         body: Box::new(body),
                     })
                     .collect(),
@@ -401,6 +403,7 @@ mod tests {
                 arms.into_iter()
                     .map(|(patt, body)| CaseArm {
                         patt,
+                        guard: None,
                         body: Box::new(body),
                     })
                     .collect(),

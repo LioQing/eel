@@ -47,18 +47,15 @@ fn prepare_closure_call<'src, T>(
     let mut applied_env = closure.group.env.clone();
     insert_recursive_bindings(&mut applied_env, &closure.group);
 
-    // Every constructor in the parameter list refers to the definition scope,
-    // even when an earlier parameter binds the same name.
-    let pattern_env = applied_env.clone();
-
     let mut param_names = Vec::new();
     let args = params
         .iter()
         .zip(args)
         .map(|(patt, arg)| {
+            // Evaluate in the caller's scope, then match with earlier parameters in scope.
             let (value, span) = evaluate(arg)?;
             let bindings =
-                require_match(patt, &value, &pattern_env).map_err(|error| match span {
+                require_match(patt, &value, &applied_env).map_err(|error| match span {
                     Some(span) => error.with_related(span, "Argument passed here"),
                     None => error,
                 })?;
@@ -85,20 +82,20 @@ fn prepare_closure_call<'src, T>(
     })
 }
 
-fn align_fields<'a, 'src, T>(
+fn align_fields<'a, 'src>(
     patterns: &'a [Spanned<Patt<'src>>],
-    values: &'a [T],
-) -> Option<impl Iterator<Item = (&'a Spanned<Patt<'src>>, &'a T)>> {
+    len: usize,
+) -> Option<impl Iterator<Item = (&'a Spanned<Patt<'src>>, usize)>> {
     let (prefix, suffix) = match patterns.iter().position(|p| matches!(p.value, Patt::Rest)) {
-        Some(i) if patterns.len() - 1 <= values.len() => (&patterns[..i], &patterns[i + 1..]),
-        None if patterns.len() == values.len() => (patterns, &patterns[..0]),
+        Some(i) if patterns.len() - 1 <= len => (&patterns[..i], &patterns[i + 1..]),
+        None if patterns.len() == len => (patterns, &patterns[..0]),
         _ => return None,
     };
     Some(
         prefix
             .iter()
-            .zip(values)
-            .chain(suffix.iter().zip(&values[values.len() - suffix.len()..])),
+            .zip(0..prefix.len())
+            .chain(suffix.iter().zip(len - suffix.len()..len)),
     )
 }
 
@@ -150,8 +147,8 @@ fn match_fields<'a, 'src: 'a, T>(
     // A structural mismatch rules out this arm, even if an earlier field
     // would be invalid as an operator. Report errors only for a matched arm.
     let mut bindings = Ok(vec![]);
-    for (patt, value) in align_fields(patterns, values)? {
-        let field = match_patt(patt, value_of(value), env)?;
+    for (patt, index) in align_fields(patterns, values.len())? {
+        let field = match_patt(patt, value_of(&values[index]), env)?;
         bindings = bindings.and_then(|mut bindings| {
             bindings.extend(field?);
             Ok(bindings)
@@ -248,14 +245,47 @@ fn match_signature_fields<'src>(
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> Result<bool, Diagnostic> {
-    let Some(fields) = align_fields(query, declared) else {
+    let Some(fields) = align_fields(query, declared.len()) else {
         return Ok(false);
     };
-    for (q, d) in fields {
-        if !match_signature(&q.value, &d.value, env, scope)? {
+
+    for (q, i) in fields {
+        if !match_signature(&q.value, &declared[i].value, env, scope)? {
             return Ok(false);
         }
     }
+
+    Ok(true)
+}
+
+fn match_closure_signature<'src>(
+    query: &[Spanned<Patt<'src>>],
+    closure: &Closure<'src>,
+    env: &Env<'src>,
+) -> Result<bool, Diagnostic> {
+    let params = &closure.definition().params;
+    let Some(fields) = align_fields(query, params.len()) else {
+        return Ok(false);
+    };
+
+    let mut scope = closure.group.env.clone();
+    insert_recursive_bindings(&mut scope, &closure.group);
+
+    let mut start = 0;
+    for (q, i) in fields {
+        for param in &params[start..i] {
+            param.value.visit_binders(&mut |binder| {
+                scope.remove_mut(binder.name);
+            });
+        }
+
+        if !match_signature(&q.value, &params[i].value, env, &scope)? {
+            return Ok(false);
+        }
+
+        start = i;
+    }
+
     Ok(true)
 }
 
@@ -327,10 +357,8 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
-        (Patt::FnSignature(query), Value::Closure(f)) => {
-            let mut scope = f.group.env.clone();
-            insert_recursive_bindings(&mut scope, &f.group);
-            match match_signature_fields(query, &f.definition().params, env, &scope) {
+        (Patt::FnSignature(query), Value::Closure(closure)) => {
+            match match_closure_signature(query, closure, env) {
                 Ok(true) => Some(Ok(vec![])),
                 Ok(false) => None,
                 Err(err) => Some(Err(err)),

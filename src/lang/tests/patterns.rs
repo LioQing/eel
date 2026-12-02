@@ -184,6 +184,19 @@ fn test_signature_patterns() {
 }
 
 #[test]
+fn test_signature_patterns_do_not_resolve_shadowed_constructors() {
+    assert_returned(
+        "let T = fn(value) unit
+         let f = fn((T,), T(..)) unit
+         case f {
+             fn(.., T(..)) => 0
+             fn(_, _) => 42
+         }",
+        42,
+    );
+}
+
+#[test]
 fn test_rest_matches_zero_or_more_fields() {
     assert_returned(
         "let S = fn(a, b, c) missing
@@ -553,10 +566,43 @@ fn test_parameter_constructor_lookup_uses_definition_scope() {
     assert_returned(
         "let Box = fn(x) missing
          let old = Box(22)
-         let f = fn(Box, Box(x)) { Box + x }
+         let f = fn(n, Box(x)) { n + x }
          let Box = fn(x) missing
          f(20, old).",
         42,
+    );
+}
+
+#[test]
+fn test_later_parameter_patterns_see_earlier_bindings() {
+    let source = "let Point = fn(T, x @ T(..), y @ T(..)) unit
+                  let Box = fn(value) unit
+                  let Other = fn(value) unit";
+    assert_returned(
+        &format!("{source} let p = Point(Box, Box(20), Box(22)) p.x.value + p.y.value"),
+        42,
+    );
+    assert_error(
+        &format!("{source} Point(Box, Box(20), Other(22))"),
+        "Pattern y @ T(..) did not match value Other(value=22)",
+    );
+}
+
+#[test]
+fn test_earlier_parameters_shadow_constructors_only_in_patterns() {
+    assert_returned(
+        "let T = fn(value) unit
+         let f = fn(T, T(x), n) { x + n }
+         let Other = fn(value) unit
+         let T = 2
+         f(Other, Other(40), T).",
+        42,
+    );
+    assert_error(
+        "let T = fn(value) unit
+         let f = fn(T, T(x)) x
+         f(20, T(42)).",
+        "Pattern T(x) did not match value T(value=42)",
     );
 }
 

@@ -152,7 +152,8 @@ as an argument and uses `f(x).` to compute each new element.
 - `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
   two. `fn(List(_))` inspects the declared parameter pattern, so a function
   declared as `fn(x) x` does not match it. Use `f @ fn(_)` to bind the matched
-  function to `f`.
+  function to `f`. A named constructor in a signature pattern cannot match a
+  constructor supplied by an earlier parameter, whose value is not yet known.
 - `p | q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.
@@ -341,6 +342,20 @@ Function parameters use the same patterns. `fn((x, y)) { x + y }` takes one
 pair, while `fn(x, y) { x + y }` takes two arguments. Arguments must match
 when the function is applied, even if you never force its body with `.`.
 The resulting struct still stores the original arguments by position.
+
+Arguments are evaluated and matched from left to right. Each argument
+expression uses the caller's scope. Each parameter pattern uses the function's
+definition scope plus bindings from earlier parameters. For example:
+
+```eel
+let Point = fn(T, x @ T(..), y @ T(..)) unit
+let Box = fn(value) unit
+let p = Point(Box, Box(20), Box(22))
+p.x.value + p.y.value
+// 42
+```
+
+Both `x` and `y` must be values built by the constructor passed as `T`.
 
 As with calls elsewhere in Eel, whitespace before `(` does not separate
 expressions. If a tuple starts the body of a `let`, use a block, as in

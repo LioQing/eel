@@ -76,6 +76,12 @@ fn test_call_accepts_a_recursive_let_group_as_an_argument() {
 }
 
 #[test]
+fn test_later_arguments_still_use_caller_scope() {
+    assert_returned("let f = fn(x, y) y let x = 99 f(20, x).", 99);
+    assert_error("let f = fn(x, y) y f(20, x).", "Variable `x` not found");
+}
+
+#[test]
 fn test_dot_evaluates_a_struct() {
     assert_returned("let f = fn() { 42 } let value = f() value.", 42);
     assert_returned("let f = fn(x) { fn() { x } } f(42).().", 42);

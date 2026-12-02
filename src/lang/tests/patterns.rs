@@ -29,10 +29,10 @@ fn qualified_constructor_patterns_use_visible_fields_and_definition_identity() {
          let ns_alias = ns
          let ns = unit
          let ns_alias.inner.Tag(answer) = Tag(42)
-         case (Tag(answer), read, Tag) {
-             (ns_alias.Other(_), _, _) => 0
-             (ns_alias.Tag(_), _, _) => 0
-             (ns_alias.inner.Tag(x), fn(ns_alias.inner.Tag(_)), fn ns_alias.inner.Tag) => read(Tag(x)).
+         case (Tag(answer), read) {
+             (ns_alias.Other(_), _) => 0
+             (ns_alias.Tag(_), _) => 0
+             (ns_alias.inner.Tag(x), fn(ns_alias.inner.Tag(_))) => read(Tag(x)).
          }",
         42,
     );
@@ -167,9 +167,8 @@ fn test_primitive_constructors_are_not_callable() {
 #[test]
 fn test_signature_patterns() {
     assert_returned(
-        "let M = fn(x) x let alias = M
-         let M = fn(x) missing
-         case alias { fn M => 0 fn(_, _) => 0 m @ fn alias => m(42). }",
+        "let f = fn(x) x
+         case f { fn(_, _) => 0 matched @ fn(_) => matched(42). }",
         42,
     );
     assert_returned(

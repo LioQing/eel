@@ -300,21 +300,19 @@ pub fn expr_and_item_parsers<
                     .collect::<Vec<_>>(),
             )
             .map(|(root, fields)| PattPath { root, fields });
-        let signature = just(Token::Fn).ignore_then(path.clone().map(Patt::FnNamed).or(
-            fields.clone().try_map(|params, _| {
-                if let Some(p) = params
-                    .value
-                    .iter()
-                    .find(|p| !sorted_binders(&p.value).is_empty())
-                {
-                    return Err(Rich::custom(
-                        p.span,
-                        "Cannot bind to parameter inside a function signature pattern",
-                    ));
-                }
-                Ok(Patt::FnSignature(params.value))
-            }),
-        ));
+        let signature = just(Token::Fn).ignore_then(fields.clone().try_map(|params, _| {
+            if let Some(p) = params
+                .value
+                .iter()
+                .find(|p| !sorted_binders(&p.value).is_empty())
+            {
+                return Err(Rich::custom(
+                    p.span,
+                    "Cannot bind to parameter inside a function signature pattern",
+                ));
+            }
+            Ok(Patt::FnSignature(params.value))
+        }));
         let member = ident
             .map_with(|name, e| Spanned::new(name, e.span()))
             .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
@@ -1452,6 +1450,17 @@ mod tests {
             assert!(parse_repl_item(tuple).is_err(), "{tuple}");
             let case = format!("case x {{ {tuple} => x }}");
             assert!(parse_repl_item(&case).is_err(), "{case}");
+        }
+    }
+
+    #[test]
+    fn test_rejects_function_name_patterns() {
+        for src in [
+            "case f { fn f => 1 }",
+            "case f { fn ns.f => 1 }",
+            "case f { fn(fn f) => 1 }",
+        ] {
+            assert!(parse_repl_item(src).is_err(), "{src}");
         }
     }
 

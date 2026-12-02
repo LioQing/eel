@@ -221,10 +221,9 @@ fn constructor_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
     }
 }
 
-fn path_definition_id<'src>(
+fn path_constructor_id<'src>(
     path: &PattPath<'src>,
     env: &Env<'src>,
-    id_of: fn(&Value<'src>) -> Option<DefinitionId<'src>>,
 ) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
     let Some(mut value) = env.get(path.root).cloned() else {
         return Ok(None);
@@ -240,7 +239,7 @@ fn path_definition_id<'src>(
         value = member;
     }
 
-    Ok(id_of(&value))
+    Ok(constructor_id(&value))
 }
 
 fn match_signature_fields<'src>(
@@ -266,14 +265,6 @@ fn match_signature<'src>(
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> Result<bool, Diagnostic> {
-    let same_definition =
-        |q: &PattPath<'src>, d: &PattPath<'src>, id_of| -> Result<bool, Diagnostic> {
-            let Some(id) = path_definition_id(q, env, id_of)? else {
-                return Ok(false);
-            };
-            Ok(Some(id) == path_definition_id(d, scope, id_of)?)
-        };
-
     let members_match = |q: &Option<MemberPatts<'src>>,
                          d: &Option<MemberPatts<'src>>|
      -> Result<bool, Diagnostic> {
@@ -309,14 +300,16 @@ fn match_signature<'src>(
         }
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
-        (Patt::FnNamed(q), Patt::FnNamed(d)) => same_definition(q, d, closure_id)?,
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
             match_signature_fields(q, d, env, scope)?
         }
         (Patt::Struct(q), Patt::Struct(d)) => {
             let same_ctor = match (&q.path, &d.path) {
                 (None, _) => true,
-                (Some(q), Some(d)) => same_definition(q, d, constructor_id)?,
+                (Some(q), Some(d)) => match path_constructor_id(q, env)? {
+                    Some(id) => Some(id) == path_constructor_id(d, scope)?,
+                    None => false,
+                },
                 (Some(_), None) => false,
             };
             same_ctor
@@ -334,12 +327,6 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
-        (Patt::FnNamed(path), Value::Closure(f)) => match path_definition_id(path, env, closure_id)
-        {
-            Ok(id) if id == Some(f.definition().id) => Some(Ok(vec![])),
-            Ok(_) => None,
-            Err(err) => Some(Err(err)),
-        },
         (Patt::FnSignature(query), Value::Closure(f)) => {
             let mut scope = f.group.env.clone();
             insert_recursive_bindings(&mut scope, &f.group);
@@ -389,7 +376,7 @@ fn match_patt<'src>(
                 _ => return None,
             };
             if let Some(path) = &patt.path {
-                match path_definition_id(path, env, constructor_id) {
+                match path_constructor_id(path, env) {
                     Ok(id) if id == Some(ctor) => {}
                     Ok(_) => return None,
                     Err(err) => return Some(Err(err)),

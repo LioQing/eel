@@ -151,9 +151,8 @@ as an argument and uses `f(x).` to compute each new element.
   a struct with exactly one argument. Use `value @ _(..)` to bind the whole value.
 - `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
   two. `fn(List(_))` inspects the declared parameter pattern, so a function
-  declared as `fn(x) x` does not match it.
-- `fn M` matches the function that `M` refers to, including aliases of that
-  definition. Use `m @ fn M` to bind the matched function to `m`.
+  declared as `fn(x) x` does not match it. Use `f @ fn(_)` to bind the matched
+  function to `f`.
 - `p | q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.

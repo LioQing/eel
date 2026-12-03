@@ -1090,6 +1090,9 @@ mod fixity {
                     Ok(())
                 }
                 Value::Struct(applied) => {
+                    if let Some(text) = crate::lang::builtin::str::contents(applied) {
+                        return write!(f, "{text:?}");
+                    }
                     if let Some(elements) = crate::lang::builtin::tuple::contents(applied) {
                         return if elements.is_empty() {
                             f.write_str("Tuple()")

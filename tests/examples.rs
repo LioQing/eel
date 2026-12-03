@@ -50,7 +50,7 @@ fn test_option_example_prints_found_and_default_scores() {
 
 #[test]
 fn test_result_example_prints_a_quotient_and_a_short_circuited_error() {
-    assert_example("examples/result.eel", 0, "42\n'Z'\n");
+    assert_example("examples/result.eel", 0, "42\n\"Cannot divide by zero\"\n");
 }
 
 #[test]

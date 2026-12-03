@@ -21,6 +21,17 @@ fn literals_construct_str_and_match_exact_contents() {
 }
 
 #[test]
+fn prints_string_contents_with_quotes_and_escapes() {
+    let source = SourceFile::new(
+        r#"
+        let Str = fn() unit
+        io.print(("🦀\"".append('\n')., str.new()., Str())).
+        "#,
+    );
+    assert_exit(&source.run(), 0, "(\"🦀\\\"\\n\", \"\", Str())\n", "");
+}
+
+#[test]
 fn str_counts_and_pops_unicode_scalars_without_mutating() {
     let source = SourceFile::new(
         "

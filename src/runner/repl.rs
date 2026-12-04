@@ -298,10 +298,10 @@ mod tests {
     #[test]
     fn test_templates_as_expressions_and_bindings() {
         let (output, diagnostics) = run_with_input(
-            "let identity = @_ @ Int()\nidentity\nit(42)\n(@ _)(43)\n",
+            "let identity = @(x) x @ Int()\nidentity\nit(42)\n(@(x) x)(43)\n",
             false,
         );
-        assert_eq!(output, "@ _ @ Int()\n42\n43\n");
+        assert_eq!(output, "@(x) x @ Int()\n42\n43\n");
         assert!(diagnostics.is_empty(), "{diagnostics}");
     }
 

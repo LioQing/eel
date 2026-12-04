@@ -58,43 +58,35 @@ an infix expression in the initializer. If you need that grouping, use
 
 ### Templates
 
-Prefix a template literal with `@` and use `_` for each hole. Templates are
-expressions: you can bind them, pass them as arguments, or return them from
-functions. Calling a template fills its holes from left to right. A constrained
-hole, `_ @ pattern`, takes one argument and requires it to match the pattern.
+Write a template as `@(parameters) pattern`. Parameters are identifiers. Each
+must occur exactly once as a hole in the pattern, and each alternative must
+expose the same names. Calls fill holes by name. Matching extracts their
+values in parameter order, regardless of their order in the pattern.
 
 ```eel
-let B = fn(a, b, c) unit
-let C = fn(x) unit
-let D = fn(x) unit
-let A = @ B(C(_), _ @ D(..), 3)
-
-let value = A(40, D(2))  // B(C(40), D(2), 3)
-let A(x, D(y)) = value   // matches B(C(x), D(y), 3)
-x + y                   // 42
+let Pair = fn(a, b) unit
+let Swapped = @(x, y) Pair(y, x)
+let value = Swapped(2, 40)       // Pair(40, 2)
+let Swapped(first, second) = value
+first + second                  // 42
 ```
 
-`@ Outer(Inner(_))` is one template, while `Outer(@ Inner(_))` calls `Outer`
-with a template as its argument. You can also call a template literal directly:
-`@ Outer(Inner(_))(42)` constructs `Outer(Inner(42))`.
+Templates are expressions: you can store, pass, return, or call them directly.
+`(@(x) x)(43)` returns `43`. A template with no holes still needs a parameter
+list: `@() Pair(1, 2)`. Constructor paths resolve where the template is defined.
+A constrained hole such as `@(x) x @ Int()` checks its argument when called
+and checks the same constraint when matching. The argument supplies the whole
+value, so the constraint can be any pattern that binds no names. For example,
+`@(x) x @ (1, _, ..)` returns its argument unchanged if it is a tuple starting
+with `1` and containing at least two elements.
 
-Using a template in a pattern also matches values built directly with the
-original constructor. Its fixed parts and hole constraints must all match.
-`A(..)` checks the whole pattern without binding its holes. `A(x, D(y))`
-checks the two holes individually. Member patterns are not supported on `A`.
-Constructor paths in the template resolve where it was defined.
-
-Bare names are local pattern bindings. For example, `@ (tag, _)` accepts
-any pair and exposes only its second element, even if `tag` is already in scope.
-This template is **match-only**: calling it would leave the first element
-unspecified. Rest patterns, alternatives, anonymous constructors, member tests
-and function signature tests can likewise be used for matching. Alternative
-branches must expose the same number of holes.
-
-A constraint tests a supplied hole as a whole: `@ _ @ B(..)` accepts and
-returns any `B` unchanged. A fully specified template needs no arguments:
-with `let A = @ B(42)`, `A()` constructs `B(42)`. `@ _(43)` describes an
-anonymous constructor pattern; use `(@ _)(43)` to call the identity template.
+Outside a hole constraint, `_` ignores a value and `..` ignores a run of fields. Either makes the template
+**match-only**: `@(x) Pair(_, x)` extracts the second field, but cannot build a
+pair. Alternatives, anonymous constructors, member tests and function signature
+tests are also match-only outside constraints. A constraint that binds another
+parameter, such as `@(x, y) x @ (y, ..)`, is match-only: it extracts both the
+whole tuple and its first element. `Swapped(..)` checks the template without extracting
+its holes. Member tests on `Swapped` itself are not supported.
 
 ## Primitive literals
 

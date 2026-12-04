@@ -496,12 +496,18 @@ mod parse {
 
         pub type Params<'src> = Spanned<Vec<Spanned<Patt<'src>>>>;
 
-        /// A reusable pattern. The anonymous `_` bindings expose its positional holes.
+        /// A reusable pattern whose named holes are exposed in parameter order.
         #[derive(Debug, Clone, PartialEq)]
         pub struct Template<'src> {
             pub pattern: Spanned<Patt<'src>>,
-            pub params: Vec<Spanned<Patt<'src>>>,
+            pub params: Vec<&'src str>,
             pub constructible: bool,
+        }
+
+        impl SpanlessPartialEq for Template<'_> {
+            fn spanless_eq(&self, other: &Self) -> bool {
+                self.pattern.spanless_eq(&other.pattern) && self.params == other.params
+            }
         }
 
         #[derive(Debug, Clone, PartialEq)]
@@ -1085,7 +1091,12 @@ mod fixity {
                 Value::Prim(prim) => write!(f, "{prim}"),
                 Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
                 Value::Native(_) => f.write_str("<native value>"),
-                Value::Template(value) => write!(f, "@ {}", value.template.pattern.value),
+                Value::Template(value) => write!(
+                    f,
+                    "@({}) {}",
+                    value.template.params.join(", "),
+                    value.template.pattern.value
+                ),
                 Value::Closure(closure) => {
                     let ClosureDef {
                         rec_name,
@@ -1183,7 +1194,12 @@ mod fixity {
                 Expr::Lit(value) => write!(f, "{value}"),
                 Expr::Str(text) => write!(f, "{text:?}"),
                 Expr::Var(ident) => write!(f, "{ident}"),
-                Expr::Template(template) => write!(f, "@ {}", template.pattern.value),
+                Expr::Template(template) => write!(
+                    f,
+                    "@({}) {}",
+                    template.params.join(", "),
+                    template.pattern.value
+                ),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Expr::Call(Call { callee, args, .. }) => write!(
                     f,
@@ -1265,7 +1281,7 @@ mod fixity {
                 (Expr::Lit(l), Expr::Lit(r)) => l.spanless_eq(r),
                 (Expr::Str(l), Expr::Str(r)) => l == r,
                 (Expr::Var(l), Expr::Var(r)) => l == r,
-                (Expr::Template(l), Expr::Template(r)) => l.pattern.spanless_eq(&r.pattern),
+                (Expr::Template(l), Expr::Template(r)) => l.spanless_eq(r),
                 (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
                 (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
                 (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),

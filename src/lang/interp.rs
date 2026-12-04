@@ -372,11 +372,16 @@ fn match_patt<'src>(
                 template,
                 env: scope,
             }),
-        ) => match match_signature_fields(query, &template.params, env, scope) {
-            Ok(true) => Some(Ok(vec![])),
-            Ok(false) => None,
-            Err(err) => Some(Err(err)),
-        },
+        ) => {
+            for (q, _) in align_fields(query, template.params.len())? {
+                match match_signature(&q.value, &Patt::Wildcard, env, scope) {
+                    Ok(true) => (),
+                    Ok(false) => return None,
+                    Err(err) => return Some(Err(err)),
+                }
+            }
+            Some(Ok(vec![]))
+        }
         (Patt::FnSignature(query), Value::Closure(closure)) => {
             match match_closure_signature(query, closure, env) {
                 Ok(true) => Some(Ok(vec![])),
@@ -437,13 +442,16 @@ fn match_patt<'src>(
                     return None;
                 }
 
-                let mut holes = match match_patt(&template.pattern, value, scope)? {
+                let bindings = match match_patt(&template.pattern, value, scope)? {
                     Ok(holes) => holes,
                     Err(err) => return Some(Err(err)),
                 };
 
-                holes.retain(|binding| binding.name == "_");
-                return match_fields(&patt.args.value, &holes, |hole| &hole.value, env);
+                let mut holes = Env::new();
+                insert_bindings(&mut holes, bindings);
+
+                let ordered: Vec<_> = template.params.iter().map(|name| &holes[name]).collect();
+                return match_fields(&patt.args.value, &ordered, |v| *v, env);
             } else {
                 let (ctor, args) = match value.as_ref() {
                     Value::Struct(s)
@@ -541,11 +549,20 @@ fn force<'src>(value: Value<'src>, span: Span) -> Result<Value<'src>, Diagnostic
 /// have already been evaluated in the caller's scope and checked exactly once.
 fn fill_template<'src>(
     part: &Spanned<Patt<'src>>,
-    holes: &mut std::vec::IntoIter<Rc<Value<'src>>>,
+    holes: &Env<'src>,
     env: &Env<'src>,
 ) -> Result<Value<'src>, Diagnostic> {
     Ok(match &part.value {
-        Patt::Var(_) | Patt::Alias(_) => holes.next().expect("template hole").as_ref().clone(),
+        Patt::Var(binder) => {
+            let value = &holes[&binder.name];
+            validated_binding(*binder, Rc::clone(value), part.span)?;
+            value.as_ref().clone()
+        }
+        Patt::Alias(alias) => {
+            let value = &holes[&alias.binder.value.name];
+            require_match(part, value, env)?;
+            value.as_ref().clone()
+        }
         Patt::Lit(v) => v.clone(),
         Patt::Str(text) => builtin::str::literal::create(Rc::clone(text), env, part.span)?,
         Patt::Tuple(parts) => {
@@ -628,17 +645,12 @@ fn apply_function<'src, T>(
                 ));
             }
 
-            let mut values = Vec::with_capacity(args.len());
-            for (param, arg) in template.params.iter().zip(args) {
-                let (value, span) = evaluate(arg)?;
-                require_match(param, &value, env).map_err(|err| match span {
-                    Some(span) => err.with_related(span, "Argument passed here"),
-                    None => err,
-                })?;
-                values.push(value);
+            let mut holes = Env::new();
+            for (name, arg) in template.params.iter().zip(args) {
+                holes.insert_mut(*name, evaluate(arg)?.0);
             }
 
-            fill_template(&template.pattern, &mut values.into_iter(), env)
+            fill_template(&template.pattern, &holes, env)
         }
         Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
             Err(Diagnostic::new(

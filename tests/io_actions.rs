@@ -101,7 +101,7 @@ fn test_bind_accepts_an_io_function_as_the_continuation() {
 
 #[test]
 fn test_bind_accepts_a_template_as_the_continuation() {
-    let output = SourceFile::new("io.return(42)..bind(@ io.print(_ @ Int())).").run();
+    let output = SourceFile::new("io.return(42)..bind(@(x) io.print(x @ Int())).").run();
     assert_success(&output, "42\n", "");
 }
 

@@ -134,6 +134,71 @@ where
         .map(|(imports, body)| WithImports { imports, body })
 }
 
+/// Turn exposed wildcards into anonymous bindings so ordinary pattern matching
+/// extracts the holes. Wildcards inside a hole constraint remain wildcards.
+fn template_holes<'src>(
+    part: &mut Spanned<Patt<'src>>,
+    params: &mut Vec<Spanned<Patt<'src>>>,
+) -> Result<bool, Rich<'src, Token<'src>, Span>> {
+    Ok(match &mut part.value {
+        Patt::Wildcard => {
+            params.push(part.clone());
+            part.value = Patt::Var("_".into());
+            true
+        }
+        Patt::Alias(alias) if alias.binder.value.name == "_" => {
+            if let Some(binder) = sorted_binders(&alias.patt.value).first() {
+                return Err(Rich::custom(
+                    alias.patt.span,
+                    format!("Cannot bind `{binder}` in a hole constraint"),
+                ));
+            }
+            params.push((*alias.patt).clone());
+            true
+        }
+        Patt::Alias(alias) => {
+            template_holes(&mut alias.patt, params)?;
+            false
+        }
+        Patt::Or(branches) => {
+            let mut arity = None;
+            for branch in branches {
+                let mut holes = vec![];
+                template_holes(branch, &mut holes)?;
+                if arity.replace(holes.len()).is_some_and(|n| n != holes.len()) {
+                    return Err(Rich::custom(
+                        branch.span,
+                        "Template alternatives must have the same number of holes",
+                    ));
+                }
+            }
+            params.extend((0..arity.unwrap_or(0)).map(|_| Spanned::new(Patt::Wildcard, part.span)));
+            false
+        }
+        Patt::Struct(s) => {
+            let mut constructible = s.path.is_some() && s.members.is_none();
+            for arg in &mut s.args.value {
+                constructible &= template_holes(arg, params)?;
+            }
+            if let Some(members) = &mut s.members {
+                for (_, field) in &mut members.fields {
+                    template_holes(field, params)?;
+                }
+            }
+            constructible
+        }
+        Patt::Tuple(parts) => {
+            let mut constructible = true;
+            for p in parts {
+                constructible &= template_holes(p, params)?;
+            }
+            constructible
+        }
+        Patt::Lit(_) | Patt::Str(_) => true,
+        Patt::Rest | Patt::Var(_) | Patt::FnSignature(_) => false,
+    })
+}
+
 /// Builds the expression and REPL item parsers from the same grammar.
 pub fn expr_and_item_parsers<
     'toks,
@@ -214,12 +279,6 @@ pub fn expr_and_item_parsers<
         )))
         .labelled("parenthesized expression");
 
-    let unbraced_atom = lit
-        .or(var)
-        .map_with(|expr, e| Spanned::new(expr, e.span()))
-        .or(paren);
-    let atom = unbraced_atom.clone().or(block.clone());
-
     let dot = just(Token::Dot).map_with(|_, e| e.span());
     let dot_field = dot
         .clone()
@@ -227,13 +286,284 @@ pub fn expr_and_item_parsers<
         // Must have no space between dot and field name to avoid ambiguity with operators.
         .filter(|(dot, field): &(Span, Spanned<&str>)| dot.end == field.span.start)
         .map(|(_, field)| field);
+
+    let path = ident
+        .then(
+            dot_field
+                .clone()
+                .map(|field| field.value)
+                .repeated()
+                .collect(),
+        )
+        .map(|(root, fields)| PattPath { root, fields });
+
+    let patt_lit = value.map(Patt::Lit).or(string.map(Patt::Str));
+
+    let pattern_parser = |template: bool| {
+        recursive(|case_patt| {
+            fn check_rest<'src>(
+                fields: &[Spanned<Patt<'src>>],
+            ) -> Result<(), Rich<'src, Token<'src>, Span>> {
+                if let Some(duplicate) = fields
+                    .iter()
+                    .filter(|p| matches!(p.value, Patt::Rest))
+                    .nth(1)
+                {
+                    return Err(Rich::custom(
+                        duplicate.span,
+                        "`..` can only appear once per pattern list",
+                    ));
+                }
+                Ok(())
+            }
+
+            let rest = dot
+                .clone()
+                .then(dot.clone())
+                .filter(|(a, b)| a.end == b.start)
+                .map_with(|_, e| Spanned::new(Patt::Rest, e.span()));
+            let field = rest.clone().or(case_patt.clone()).boxed();
+            let fields = field
+                .clone()
+                .separated_by(just(Token::Comma))
+                .allow_trailing()
+                .collect::<Vec<_>>()
+                .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
+                .try_map(|p, span| {
+                    check_rest(&p)?;
+                    Ok(Spanned::new(p, span))
+                })
+                .boxed();
+            let signature = just(Token::Fn).ignore_then(fields.clone().try_map(|params, _| {
+                if let Some(p) = params
+                    .value
+                    .iter()
+                    .find(|p| !sorted_binders(&p.value).is_empty())
+                {
+                    return Err(Rich::custom(
+                        p.span,
+                        "Cannot bind to parameter inside a function signature pattern",
+                    ));
+                }
+                Ok(Patt::FnSignature(params.value))
+            }));
+            let member = ident
+                .map_with(|name, e| Spanned::new(name, e.span()))
+                .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
+                .map(|(name, patt)| {
+                    (
+                        name,
+                        patt.unwrap_or_else(|| {
+                            Spanned::new(Patt::Var(name.value.into()), name.span)
+                        }),
+                    )
+                })
+                .boxed();
+            let members = member
+                .clone()
+                .then_ignore(just(Token::Comma))
+                .repeated()
+                .collect::<Vec<_>>()
+                .then(member.map(Some).or(rest.to(None)).or_not())
+                .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+                .try_map(|(mut entries, last), _| {
+                    let rest = matches!(last, Some(None));
+                    entries.extend(last.flatten());
+
+                    let mut seen = std::collections::HashSet::new();
+                    let mut fields = Vec::new();
+
+                    for (name, patt) in entries {
+                        if !seen.insert(name.value) {
+                            return Err(Rich::custom(name.span, "Duplicate struct member"));
+                        }
+                        fields.push((name.value, patt));
+                    }
+
+                    Ok(MemberPatts { fields, rest })
+                })
+                .boxed();
+            let r#struct =
+                path.clone()
+                    .map(Some)
+                    .or(just(Token::Wildcard).to(None))
+                    .then(fields.then(members.clone().or_not()).or(members.map_with(
+                        |members, e| {
+                            let span: Span = e.span();
+                            (
+                                Spanned::new(vec![Spanned::new(Patt::Rest, span)], span),
+                                Some(members),
+                            )
+                        },
+                    )))
+                    .map(|(path, (args, members))| {
+                        Patt::Struct(StructPatt {
+                            path,
+                            args,
+                            members,
+                        })
+                    })
+                    .labelled("struct pattern");
+            let var = binder
+                .clone()
+                .map(|binder| Patt::Var(binder.value))
+                .labelled("variable pattern");
+            let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
+            let lit = patt_lit.clone().labelled("literal pattern");
+            let paren = parenthesized(field)
+                .try_map(|paren, span| {
+                    Ok(match paren {
+                        Parenthesized::Empty => {
+                            Spanned::new(Patt::Lit(Value::Prim(Prim::Unit)), span)
+                        }
+                        Parenthesized::Group(patt) if matches!(patt.value, Patt::Rest) => {
+                            Spanned::new(Patt::Tuple(vec![patt]), span)
+                        }
+                        Parenthesized::Group(patt) => patt,
+                        Parenthesized::Tuple(elements) => {
+                            check_rest(&elements)?;
+                            Spanned::new(Patt::Tuple(elements), span)
+                        }
+                    })
+                })
+                .labelled("parenthesized pattern");
+
+            let atom = choice((signature, r#struct, var, wildcard, lit))
+                .map_with(|patt, e| Spanned::new(patt, e.span()))
+                .or(paren);
+
+            let alternative = binder
+                .clone()
+                .or(just(Token::Wildcard)
+                    .filter(move |_| template)
+                    .map_with(|_, e| Spanned::new(Binder::from("_"), e.span())))
+                .then_ignore(just(Token::At))
+                .map_with(|binder, e| {
+                    let span: Span = e.span();
+                    (binder, span.start)
+                })
+                .repeated()
+                .collect::<Vec<_>>()
+                .then(atom)
+                .map_with(|(aliases, patt), e| {
+                    let span: Span = e.span();
+                    aliases.into_iter().rfold(patt, |patt, (binder, start)| {
+                        Spanned::new(
+                            Patt::Alias(AliasPatt {
+                                binder,
+                                patt: Box::new(patt),
+                            }),
+                            start..span.end,
+                        )
+                    })
+                });
+
+            alternative
+                .separated_by(just(Token::Ident("|")))
+                .at_least(1)
+                .collect::<Vec<_>>()
+                .validate(move |mut alternatives, e, emitter| {
+                    if alternatives.len() == 1 {
+                        return alternatives.pop().unwrap();
+                    }
+
+                    let expected = sorted_binders(&alternatives[0].value);
+                    for alternative in alternatives[1..].iter().filter(|_| !template) {
+                        let actual = sorted_binders(&alternative.value);
+                        if expected
+                            .iter()
+                            .map(|b| b.name)
+                            .ne(actual.iter().map(|b| b.name))
+                        {
+                            let message = if expected.len() != actual.len() {
+                                format!(
+                                    "Expected {} names to bind to, but got {}",
+                                    expected.len(),
+                                    actual.len()
+                                )
+                            } else {
+                                let differences = expected
+                                    .iter()
+                                    .zip(actual)
+                                    .filter(|(expected, actual)| expected.name != actual.name)
+                                    .map(|(expected, actual)| {
+                                        format!(
+                                            "expected {}, but got {}",
+                                            expected.name, actual.name
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("; ");
+                                format!("Expected matching bind names: {differences}")
+                            };
+
+                            emitter.emit(Rich::custom(alternative.span, message));
+                        } else if expected != actual {
+                            let describe = |binder: &Binder<'_>| match binder.fixity {
+                                Some(_) => format!("`{binder}`"),
+                                None => format!("unannotated `{binder}`"),
+                            };
+
+                            let differences = expected
+                                .iter()
+                                .zip(actual)
+                                .filter(|(expected, actual)| expected.fixity != actual.fixity)
+                                .map(|(expected, actual)| {
+                                    format!(
+                                        "expected {}, but got {}",
+                                        describe(&expected),
+                                        describe(&actual)
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                                .join("; ");
+
+                            emitter.emit(Rich::custom(
+                                alternative.span,
+                                format!("Expected matching bind annotations: {differences}",),
+                            ));
+                        }
+                    }
+
+                    Spanned::new(Patt::Or(alternatives), e.span())
+                })
+                .labelled("pattern")
+        })
+        .boxed()
+    };
+    let patt = pattern_parser(false);
+
+    let template = just(Token::At)
+        .ignore_then(pattern_parser(true))
+        .try_map(|mut pattern, span| {
+            let mut params = vec![];
+            let constructible = template_holes(&mut pattern, &mut params)?;
+            let template = Template {
+                pattern,
+                params,
+                constructible,
+            };
+            Ok(Spanned::new(
+                SyntaxExpr::Atom(Expr::Template(template.into())),
+                span,
+            ))
+        })
+        .labelled("template expression")
+        .boxed();
+
+    let unbraced_atom = lit
+        .or(var)
+        .map_with(|expr, e| Spanned::new(expr, e.span()))
+        .or(template)
+        .or(paren);
+
+    let atom = unbraced_atom.clone().or(block.clone());
+
     let dot_suffix = dot_field
-        .clone()
         .map(|field| Postfix::Eval(Some(field)))
-        .or(dot.clone().to(Postfix::Eval(None)));
+        .or(dot.to(Postfix::Eval(None)));
 
     let postfix = atom
-        .clone()
         .foldl_with(
             expr.clone()
                 .separated_by(just(Token::Comma))
@@ -256,239 +586,6 @@ pub fn expr_and_item_parsers<
             },
         )
         .labelled("postfix expression");
-
-    let patt = recursive(|case_patt| {
-        fn check_rest<'src>(
-            fields: &[Spanned<Patt<'src>>],
-        ) -> Result<(), Rich<'src, Token<'src>, Span>> {
-            if let Some(duplicate) = fields
-                .iter()
-                .filter(|p| matches!(p.value, Patt::Rest))
-                .nth(1)
-            {
-                return Err(Rich::custom(
-                    duplicate.span,
-                    "`..` can only appear once per pattern list",
-                ));
-            }
-            Ok(())
-        }
-
-        let rest = dot
-            .clone()
-            .then(dot.clone())
-            .filter(|(a, b)| a.end == b.start)
-            .map_with(|_, e| Spanned::new(Patt::Rest, e.span()));
-        let field = rest.clone().or(case_patt.clone()).boxed();
-        let fields = field
-            .clone()
-            .separated_by(just(Token::Comma))
-            .allow_trailing()
-            .collect::<Vec<_>>()
-            .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
-            .try_map(|p, span| {
-                check_rest(&p)?;
-                Ok(Spanned::new(p, span))
-            })
-            .boxed();
-        let path = ident
-            .then(
-                dot_field
-                    .clone()
-                    .map(|field| field.value)
-                    .repeated()
-                    .collect::<Vec<_>>(),
-            )
-            .map(|(root, fields)| PattPath { root, fields });
-        let signature = just(Token::Fn).ignore_then(fields.clone().try_map(|params, _| {
-            if let Some(p) = params
-                .value
-                .iter()
-                .find(|p| !sorted_binders(&p.value).is_empty())
-            {
-                return Err(Rich::custom(
-                    p.span,
-                    "Cannot bind to parameter inside a function signature pattern",
-                ));
-            }
-            Ok(Patt::FnSignature(params.value))
-        }));
-        let member = ident
-            .map_with(|name, e| Spanned::new(name, e.span()))
-            .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
-            .map(|(name, patt)| {
-                (
-                    name,
-                    patt.unwrap_or_else(|| Spanned::new(Patt::Var(name.value.into()), name.span)),
-                )
-            })
-            .boxed();
-        let members = member
-            .clone()
-            .then_ignore(just(Token::Comma))
-            .repeated()
-            .collect::<Vec<_>>()
-            .then(member.map(Some).or(rest.to(None)).or_not())
-            .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
-            .try_map(|(mut entries, last), _| {
-                let rest = matches!(last, Some(None));
-                entries.extend(last.flatten());
-
-                let mut seen = std::collections::HashSet::new();
-                let mut fields = Vec::new();
-
-                for (name, patt) in entries {
-                    if !seen.insert(name.value) {
-                        return Err(Rich::custom(name.span, "Duplicate struct member"));
-                    }
-                    fields.push((name.value, patt));
-                }
-
-                Ok(MemberPatts { fields, rest })
-            })
-            .boxed();
-        let r#struct = path
-            .map(Some)
-            .or(just(Token::Wildcard).to(None))
-            .then(
-                fields
-                    .then(members.clone().or_not())
-                    .or(members.map_with(|members, e| {
-                        let span: Span = e.span();
-                        (
-                            Spanned::new(vec![Spanned::new(Patt::Rest, span)], span),
-                            Some(members),
-                        )
-                    })),
-            )
-            .map(|(path, (args, members))| {
-                Patt::Struct(StructPatt {
-                    path,
-                    args,
-                    members,
-                })
-            })
-            .labelled("struct pattern");
-        let var = binder
-            .clone()
-            .map(|binder| Patt::Var(binder.value))
-            .labelled("variable pattern");
-        let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
-        let lit = value
-            .map(Patt::Lit)
-            .or(string.map(Patt::Str))
-            .labelled("literal pattern");
-        let paren = parenthesized(field)
-            .try_map(|paren, span| {
-                Ok(match paren {
-                    Parenthesized::Empty => Spanned::new(Patt::Lit(Value::Prim(Prim::Unit)), span),
-                    Parenthesized::Group(patt) if matches!(patt.value, Patt::Rest) => {
-                        Spanned::new(Patt::Tuple(vec![patt]), span)
-                    }
-                    Parenthesized::Group(patt) => patt,
-                    Parenthesized::Tuple(elements) => {
-                        check_rest(&elements)?;
-                        Spanned::new(Patt::Tuple(elements), span)
-                    }
-                })
-            })
-            .labelled("parenthesized pattern");
-
-        let atom = choice((signature, r#struct, var, wildcard, lit))
-            .map_with(|patt, e| Spanned::new(patt, e.span()))
-            .or(paren);
-
-        let alternative = binder
-            .clone()
-            .then_ignore(just(Token::At))
-            .map_with(|binder, e| {
-                let span: Span = e.span();
-                (binder, span.start)
-            })
-            .repeated()
-            .collect::<Vec<_>>()
-            .then(atom)
-            .map_with(|(aliases, patt), e| {
-                let span: Span = e.span();
-                aliases.into_iter().rfold(patt, |patt, (binder, start)| {
-                    Spanned::new(
-                        Patt::Alias(AliasPatt {
-                            binder,
-                            patt: Box::new(patt),
-                        }),
-                        start..span.end,
-                    )
-                })
-            });
-
-        alternative
-            .separated_by(just(Token::Ident("|")))
-            .at_least(1)
-            .collect::<Vec<_>>()
-            .validate(|mut alternatives, e, emitter| {
-                if alternatives.len() == 1 {
-                    return alternatives.pop().unwrap();
-                }
-
-                let expected = sorted_binders(&alternatives[0].value);
-                for alternative in &alternatives[1..] {
-                    let actual = sorted_binders(&alternative.value);
-                    if expected
-                        .iter()
-                        .map(|b| b.name)
-                        .ne(actual.iter().map(|b| b.name))
-                    {
-                        let message = if expected.len() != actual.len() {
-                            format!(
-                                "Expected {} names to bind to, but got {}",
-                                expected.len(),
-                                actual.len()
-                            )
-                        } else {
-                            let differences = expected
-                                .iter()
-                                .zip(actual)
-                                .filter(|(expected, actual)| expected.name != actual.name)
-                                .map(|(expected, actual)| {
-                                    format!("expected {}, but got {}", expected.name, actual.name)
-                                })
-                                .collect::<Vec<_>>()
-                                .join("; ");
-                            format!("Expected matching bind names: {differences}")
-                        };
-
-                        emitter.emit(Rich::custom(alternative.span, message));
-                    } else if expected != actual {
-                        let describe = |binder: &Binder<'_>| match binder.fixity {
-                            Some(_) => format!("`{binder}`"),
-                            None => format!("unannotated `{binder}`"),
-                        };
-
-                        let differences = expected
-                            .iter()
-                            .zip(actual)
-                            .filter(|(expected, actual)| expected.fixity != actual.fixity)
-                            .map(|(expected, actual)| {
-                                format!(
-                                    "expected {}, but got {}",
-                                    describe(&expected),
-                                    describe(&actual)
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join("; ");
-
-                        emitter.emit(Rich::custom(
-                            alternative.span,
-                            format!("Expected matching bind annotations: {differences}",),
-                        ));
-                    }
-                }
-
-                Spanned::new(Patt::Or(alternatives), e.span())
-            })
-            .labelled("pattern")
-    });
 
     let fn_parts = just(Token::Fn)
         .ignore_then(
@@ -1588,6 +1685,7 @@ mod tests {
             ("1 + 2", "(1 + 2)"),
             ("f(1).field", "f(1).field"),
             ("let t = (1, (2,),)", "let t = (1, (2,))"),
+            ("let t = @Pair(_, 2)", "let t = @ Pair(_, 2)"),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
             (
                 "case x { tag@(0 | 1)| tag@_ => tag }",

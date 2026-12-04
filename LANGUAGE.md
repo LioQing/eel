@@ -4,7 +4,7 @@ For a first program, start with the [README](README.md).
 
 - **Running Eel:** [files and the REPL](#files-and-the-repl), [modules and imports](#modules-and-imports).
 - **Functions:** [definition and application](#defining-and-calling-functions), [field access](#field-access), [recursive groups](#recursive-function-groups).
-- **Values and expressions:** [primitive literals](#primitive-literals), [patterns](#structs-and-pattern-matching), [tuples](#tuples), [strings](#strings), [operators](#operators).
+- **Values and expressions:** [templates](#templates), [primitive literals](#primitive-literals), [patterns](#structs-and-pattern-matching), [tuples](#tuples), [strings](#strings), [operators](#operators).
 - **Working with actions and results:** [monadic binding](#monad-operations), [optional values and results](#optional-values-and-results), [I/O](#io-actions).
 
 ## Files and the REPL
@@ -55,6 +55,46 @@ as in `fn(f) { f(21). }`. In a single REPL submission, use `double(21).`
 rather than `(double)(21).` after the binding. The latter can be read as
 an infix expression in the initializer. If you need that grouping, use
 `{ (double)(21). }` as the continuation.
+
+### Templates
+
+Prefix a template literal with `@` and use `_` for each hole. Templates are
+expressions: you can bind them, pass them as arguments, or return them from
+functions. Calling a template fills its holes from left to right. A constrained
+hole, `_ @ pattern`, takes one argument and requires it to match the pattern.
+
+```eel
+let B = fn(a, b, c) unit
+let C = fn(x) unit
+let D = fn(x) unit
+let A = @ B(C(_), _ @ D(..), 3)
+
+let value = A(40, D(2))  // B(C(40), D(2), 3)
+let A(x, D(y)) = value   // matches B(C(x), D(y), 3)
+x + y                   // 42
+```
+
+`@ Outer(Inner(_))` is one template, while `Outer(@ Inner(_))` calls `Outer`
+with a template as its argument. You can also call a template literal directly:
+`@ Outer(Inner(_))(42)` constructs `Outer(Inner(42))`.
+
+Using a template in a pattern also matches values built directly with the
+original constructor. Its fixed parts and hole constraints must all match.
+`A(..)` checks the whole pattern without binding its holes. `A(x, D(y))`
+checks the two holes individually. Member patterns are not supported on `A`.
+Constructor paths in the template resolve where it was defined.
+
+Bare names are local pattern bindings. For example, `@ (tag, _)` accepts
+any pair and exposes only its second element, even if `tag` is already in scope.
+This template is **match-only**: calling it would leave the first element
+unspecified. Rest patterns, alternatives, anonymous constructors, member tests
+and function signature tests can likewise be used for matching. Alternative
+branches must expose the same number of holes.
+
+A constraint tests a supplied hole as a whole: `@ _ @ B(..)` accepts and
+returns any `B` unchanged. A fully specified template needs no arguments:
+with `let A = @ B(42)`, `A()` constructs `B(42)`. `@ _(43)` describes an
+anonymous constructor pattern; use `(@ _)(43)` to call the identity template.
 
 ## Primitive literals
 

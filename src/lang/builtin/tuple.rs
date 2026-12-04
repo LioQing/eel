@@ -82,11 +82,11 @@ pub fn install(env: &mut Env<'_>) {
                     return interp::eval(&fallback.body, fallback.applied_env);
                 };
 
-                let Some(Value::Closure(some)) = env.get("some").map(Rc::as_ref) else {
+                let Some(some) = env.get("some").filter(|v| v.arity() == Some(1)) else {
                     return Err(Diagnostic::new(expr.span, "Expected an Option wrapper"));
                 };
 
-                interp::eval_unary_closure(some, Rc::clone(element), expr.span)
+                interp::eval_unary_function(some, Rc::clone(element), expr.span)
             }),
         ),
     );

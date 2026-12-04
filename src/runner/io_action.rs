@@ -108,17 +108,16 @@ fn run_result<'src>(
                 Rc::new(Value::Prim(Prim::Unit))
             }
             (id, [first, next]) if id == constructors.bind => {
-                let next = match next.value.as_ref() {
-                    Value::Closure(next) if next.definition().params.len() == 1 => next,
-                    _ => {
-                        return Err(ActionError::Diagnostic(Diagnostic::new(
-                            span,
-                            "Expected a unary function in `Bind(first, next)`",
-                        )));
-                    }
-                };
-                pending.push(next.clone());
+                if next.value.arity() != Some(1) {
+                    return Err(ActionError::Diagnostic(Diagnostic::new(
+                        span,
+                        "Expected a unary function in `Bind(first, next)`",
+                    )));
+                }
+
+                pending.push(Rc::clone(&next.value));
                 current = Rc::clone(&first.value);
+
                 continue;
             }
             _ => {
@@ -134,7 +133,7 @@ fn run_result<'src>(
         };
 
         current = Rc::new(
-            interp::eval_unary_closure(&next, value, span).map_err(ActionError::Diagnostic)?,
+            interp::eval_unary_function(&next, value, span).map_err(ActionError::Diagnostic)?,
         );
     }
 }

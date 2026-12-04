@@ -7,6 +7,7 @@ mod operators;
 mod patterns;
 mod primitive_members;
 mod recursive_groups;
+mod templates;
 mod tuples;
 
 pub(super) fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<String>> {

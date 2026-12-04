@@ -496,6 +496,14 @@ mod parse {
 
         pub type Params<'src> = Spanned<Vec<Spanned<Patt<'src>>>>;
 
+        /// A reusable pattern. The anonymous `_` bindings expose its positional holes.
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct Template<'src> {
+            pub pattern: Spanned<Patt<'src>>,
+            pub params: Vec<Spanned<Patt<'src>>>,
+            pub constructible: bool,
+        }
+
         #[derive(Debug, Clone, PartialEq)]
         pub struct Call<E> {
             pub origin: CallOrigin,
@@ -947,6 +955,12 @@ mod fixity {
     }
 
     #[derive(Debug, Clone, PartialEq)]
+    pub struct TemplateValue<'src> {
+        pub template: Rc<Template<'src>>,
+        pub env: Env<'src>,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
     pub struct Struct<'src> {
         pub ctor: DefinitionId<'src>,
         pub name: Option<&'src str>,
@@ -1050,8 +1064,19 @@ mod fixity {
         Prim(Prim),
         PrimCtor(PrimType),
         Closure(Closure<'src>),
+        Template(TemplateValue<'src>),
         Struct(Struct<'src>),
         Native(NativeValue<'src>),
+    }
+
+    impl Value<'_> {
+        pub fn arity(&self) -> Option<usize> {
+            match self {
+                Self::Closure(closure) => Some(closure.definition().params.len()),
+                Self::Template(value) => Some(value.template.params.len()),
+                _ => None,
+            }
+        }
     }
 
     impl<'src> fmt::Display for Value<'src> {
@@ -1060,6 +1085,7 @@ mod fixity {
                 Value::Prim(prim) => write!(f, "{prim}"),
                 Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
                 Value::Native(_) => f.write_str("<native value>"),
+                Value::Template(value) => write!(f, "@ {}", value.template.pattern.value),
                 Value::Closure(closure) => {
                     let ClosureDef {
                         rec_name,
@@ -1137,6 +1163,7 @@ mod fixity {
         Lit(Value<'src>),
         Str(Rc<String>),
         Var(&'src str),
+        Template(Rc<Template<'src>>),
         Tuple(Vec<Spanned<Self>>),
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
@@ -1156,6 +1183,7 @@ mod fixity {
                 Expr::Lit(value) => write!(f, "{value}"),
                 Expr::Str(text) => write!(f, "{text:?}"),
                 Expr::Var(ident) => write!(f, "{ident}"),
+                Expr::Template(template) => write!(f, "@ {}", template.pattern.value),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Expr::Call(Call { callee, args, .. }) => write!(
                     f,
@@ -1237,6 +1265,7 @@ mod fixity {
                 (Expr::Lit(l), Expr::Lit(r)) => l.spanless_eq(r),
                 (Expr::Str(l), Expr::Str(r)) => l == r,
                 (Expr::Var(l), Expr::Var(r)) => l == r,
+                (Expr::Template(l), Expr::Template(r)) => l.pattern.spanless_eq(&r.pattern),
                 (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
                 (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
                 (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),

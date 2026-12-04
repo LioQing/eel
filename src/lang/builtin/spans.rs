@@ -15,6 +15,13 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
     fn set_expr_span(expr: &mut Spanned<Expr<'_>>, span: Span) {
         expr.span = span;
         match &mut expr.value {
+            Expr::Template(template) => {
+                let template = Rc::make_mut(template);
+                set_patt_span(&mut template.pattern, span);
+                for param in &mut template.params {
+                    set_patt_span(param, span);
+                }
+            }
             Expr::Tuple(elements) => {
                 for element in elements {
                     set_expr_span(element, span);

@@ -218,10 +218,10 @@ fn constructor_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
     }
 }
 
-fn path_constructor_id<'src>(
+fn resolve_path<'src>(
     path: &PattPath<'src>,
     env: &Env<'src>,
-) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
+) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
     let Some(mut value) = env.get(path.root).cloned() else {
         return Ok(None);
     };
@@ -236,7 +236,16 @@ fn path_constructor_id<'src>(
         value = member;
     }
 
-    Ok(constructor_id(&value))
+    Ok(Some(value))
+}
+
+fn same_constructor<'src>(left: &Value<'src>, right: &Value<'src>) -> bool {
+    match (left, right) {
+        (Value::Template(l), Value::Template(r)) => {
+            Rc::ptr_eq(&l.template, &r.template) && l.env.ptr_eq(&r.env)
+        }
+        _ => constructor_id(left).is_some_and(|id| Some(id) == constructor_id(right)),
+    }
 }
 
 fn match_signature_fields<'src>(
@@ -336,8 +345,8 @@ fn match_signature<'src>(
         (Patt::Struct(q), Patt::Struct(d)) => {
             let same_ctor = match (&q.path, &d.path) {
                 (None, _) => true,
-                (Some(q), Some(d)) => match path_constructor_id(q, env)? {
-                    Some(id) => Some(id) == path_constructor_id(d, scope)?,
+                (Some(q), Some(d)) => match resolve_path(q, env)? {
+                    Some(q) => resolve_path(d, scope)?.is_some_and(|d| same_constructor(&q, &d)),
                     None => false,
                 },
                 (Some(_), None) => false,
@@ -357,6 +366,17 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
+        (
+            Patt::FnSignature(query),
+            Value::Template(TemplateValue {
+                template,
+                env: scope,
+            }),
+        ) => match match_signature_fields(query, &template.params, env, scope) {
+            Ok(true) => Some(Ok(vec![])),
+            Ok(false) => None,
+            Err(err) => Some(Err(err)),
+        },
         (Patt::FnSignature(query), Value::Closure(closure)) => {
             match match_closure_signature(query, closure, env) {
                 Ok(true) => Some(Ok(vec![])),
@@ -393,25 +413,57 @@ fn match_patt<'src>(
             match_fields(patterns, builtin::tuple::contents(applied)?, |v| v, env)
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
-        (Patt::Struct(patt), value) => {
-            let (ctor, args, applied) = match value {
-                Value::Struct(applied)
-                    if patt.path.is_some() || builtin::tuple::contents(applied).is_none() =>
-                {
-                    (applied.ctor, applied.args.as_ref(), Some(applied))
-                }
-                Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..], None),
-                _ => return None,
-            };
-            if let Some(path) = &patt.path {
-                match path_constructor_id(path, env) {
-                    Ok(id) if id == Some(ctor) => {}
-                    Ok(_) => return None,
+        (Patt::Struct(patt), _) => {
+            let callee = if let Some(path) = &patt.path {
+                match resolve_path(path, env) {
+                    Ok(value) => Some(value?),
                     Err(err) => return Some(Err(err)),
                 }
-            }
+            } else {
+                None
+            };
 
-            let args = match_fields(&patt.args.value, args, |arg| &arg.value, env)?;
+            let applied = match value.as_ref() {
+                Value::Struct(s) => Some(s),
+                _ => None,
+            };
+
+            let args = if let Some(Value::Template(TemplateValue {
+                template,
+                env: scope,
+            })) = callee.as_deref()
+            {
+                if patt.members.is_some() {
+                    return None;
+                }
+
+                let mut holes = match match_patt(&template.pattern, value, scope)? {
+                    Ok(holes) => holes,
+                    Err(err) => return Some(Err(err)),
+                };
+
+                holes.retain(|binding| binding.name == "_");
+                return match_fields(&patt.args.value, &holes, |hole| &hole.value, env);
+            } else {
+                let (ctor, args) = match value.as_ref() {
+                    Value::Struct(s)
+                        if patt.path.is_some() || builtin::tuple::contents(s).is_none() =>
+                    {
+                        (s.ctor, s.args.as_ref())
+                    }
+                    Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..]),
+                    _ => return None,
+                };
+
+                if let Some(callee) = callee
+                    && constructor_id(&callee) != Some(ctor)
+                {
+                    return None;
+                }
+
+                match_fields(&patt.args.value, args, |arg| &arg.value, env)?
+            };
+
             let members = match_members(&patt.members, applied, env)?;
 
             Some(args.and_then(|mut args| {
@@ -457,7 +509,7 @@ fn validated_binding<'src>(
     span: Span,
 ) -> Result<Binding<'src>, Diagnostic> {
     if binder.fixity.is_some() {
-        let Value::Closure(closure) = value.as_ref() else {
+        let Some(arity) = value.arity() else {
             return Err(Diagnostic::new(
                 span,
                 format!(
@@ -466,13 +518,139 @@ fn validated_binding<'src>(
             ));
         };
 
-        validate_operator_arity(Some(binder.name), closure.definition().params.len(), span)?;
+        validate_operator_arity(Some(binder.name), arity, span)?;
     }
 
     Ok(Binding {
         name: binder.name,
         value,
     })
+}
+
+fn force<'src>(value: Value<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
+    match value {
+        Value::Struct(s) if builtin::tuple::contents(&s).is_none() => eval(&s.body, s.applied_env),
+        v => Err(Diagnostic::new(
+            span,
+            format!("Expected a struct, but got {v}"),
+        )),
+    }
+}
+
+/// Construct the same tree that `match_patt` takes apart. Hole arguments
+/// have already been evaluated in the caller's scope and checked exactly once.
+fn fill_template<'src>(
+    part: &Spanned<Patt<'src>>,
+    holes: &mut std::vec::IntoIter<Rc<Value<'src>>>,
+    env: &Env<'src>,
+) -> Result<Value<'src>, Diagnostic> {
+    Ok(match &part.value {
+        Patt::Var(_) | Patt::Alias(_) => holes.next().expect("template hole").as_ref().clone(),
+        Patt::Lit(v) => v.clone(),
+        Patt::Str(text) => builtin::str::literal::create(Rc::clone(text), env, part.span)?,
+        Patt::Tuple(parts) => {
+            let values = parts
+                .iter()
+                .map(|p| fill_template(p, holes, env).map(Rc::new))
+                .collect::<Result<_, _>>()?;
+
+            builtin::tuple::literal::create(values, env, part.span)?
+        }
+        Patt::Struct(StructPatt {
+            path: Some(path),
+            args,
+            ..
+        }) => {
+            let callee = resolve_path(path, env)?.ok_or_else(|| {
+                Diagnostic::new(part.span, format!("Constructor `{path}` not found"))
+            })?;
+
+            apply_function(
+                &callee,
+                args.value.iter(),
+                |p| fill_template(p, holes, env).map(|v| (Rc::new(v), Some(p.span))),
+                CallOrigin::Ordinary,
+                part.span,
+                part.span,
+            )?
+        }
+        _ => unreachable!("non-constructible template"),
+    })
+}
+
+fn apply_function<'src, T>(
+    callee: &Value<'src>,
+    args: impl ExactSizeIterator<Item = T>,
+    mut evaluate: impl FnMut(T) -> Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>,
+    origin: CallOrigin,
+    call_span: Span,
+    callee_span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    if origin == CallOrigin::Infix {
+        let arity = callee.arity().ok_or_else(|| {
+            Diagnostic::new(
+                callee_span,
+                format!("Expected an operator, but got {callee}"),
+            )
+        })?;
+
+        let name = match callee {
+            Value::Closure(c) => c.name,
+            _ => None,
+        };
+
+        validate_operator_arity(name, arity, callee_span)?;
+    }
+
+    match callee {
+        Value::Closure(closure) => Ok(Value::Struct(prepare_closure_call(
+            closure,
+            args,
+            evaluate,
+            call_span,
+            callee_span,
+        )?)),
+        Value::Template(TemplateValue { template, env }) => {
+            if !template.constructible {
+                return Err(Diagnostic::new(
+                    call_span,
+                    "Cannot construct a value with a match-only template",
+                ));
+            }
+            if args.len() != template.params.len() {
+                return Err(Diagnostic::new(
+                    call_span,
+                    format!(
+                        "Expected {} arguments for template, but got {}",
+                        template.params.len(),
+                        args.len()
+                    ),
+                ));
+            }
+
+            let mut values = Vec::with_capacity(args.len());
+            for (param, arg) in template.params.iter().zip(args) {
+                let (value, span) = evaluate(arg)?;
+                require_match(param, &value, env).map_err(|err| match span {
+                    Some(span) => err.with_related(span, "Argument passed here"),
+                    None => err,
+                })?;
+                values.push(value);
+            }
+
+            fill_template(&template.pattern, &mut values.into_iter(), env)
+        }
+        Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
+            Err(Diagnostic::new(
+                call_span,
+                format!("Expected a function, but got {callee}. Use `.` to evaluate it"),
+            ))
+        }
+        _ => Err(Diagnostic::new(
+            call_span,
+            format!("Expected a function, but got {callee}"),
+        )),
+    }
 }
 
 /// Matches the initializer in the old environment, installing bindings only on success.
@@ -561,21 +739,22 @@ pub fn apply_nullary_closure<'src>(
     prepare_closure_call(closure, std::iter::empty(), Ok, span, span)
 }
 
-/// Applies and evaluates a unary closure using an already evaluated argument.
-pub fn eval_unary_closure<'src>(
-    closure: &Closure<'src>,
+/// The equivalent of `f(arg).` for a native caller with an evaluated argument.
+pub fn eval_unary_function<'src>(
+    function: &Value<'src>,
     arg: Rc<Value<'src>>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
-    // The runner supplies an evaluated value, not a source-level argument.
-    let applied = prepare_closure_call(
-        closure,
+    let applied = apply_function(
+        function,
         std::iter::once(arg),
         |arg| Ok((arg, None)),
+        CallOrigin::Ordinary,
         span,
         span,
     )?;
-    eval(&applied.body, applied.applied_env)
+
+    force(applied, span)
 }
 
 pub fn eval_field<'src>(
@@ -594,6 +773,10 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
     Ok(match &expr.value {
         Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
         Expr::Lit(v) => v.clone(),
+        Expr::Template(template) => Value::Template(TemplateValue {
+            template: Rc::clone(template),
+            env,
+        }),
         Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
         Expr::Var(x) => env
             .get(*x)
@@ -610,57 +793,20 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
             callee,
             args,
             origin,
-        }) => match eval(callee, env.clone())? {
-            Value::Closure(closure) => {
-                if *origin == CallOrigin::Infix {
-                    validate_operator_arity(
-                        closure.name,
-                        closure.definition().params.len(),
-                        callee.span,
-                    )?;
-                }
-                Value::Struct(prepare_closure_call(
-                    &closure,
-                    args.value.iter(),
-                    |arg| eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span))),
-                    expr.span,
-                    callee.span,
-                )?)
-            }
-            v if *origin == CallOrigin::Infix => {
-                return Err(Diagnostic::new(
-                    callee.span,
-                    format!("Expected an operator, but got {v}"),
-                ));
-            }
-            ref v @ Value::Struct(ref applied) if builtin::tuple::contents(applied).is_none() => {
-                return Err(Diagnostic::new(
-                    expr.span,
-                    format!("Expected a function, but got {v}. Use `.` to evaluate it"),
-                ));
-            }
-            v => {
-                return Err(Diagnostic::new(
-                    expr.span,
-                    format!("Expected a function, but got {v}"),
-                ));
-            }
-        },
+        }) => apply_function(
+            &eval(callee, env.clone())?,
+            args.value.iter(),
+            |arg| eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span))),
+            *origin,
+            expr.span,
+            callee.span,
+        )?,
         Expr::Eval(Eval { operand, field }) => match eval(operand, env)? {
             Value::Prim(receiver) if let Some(field) = field => {
                 builtin::eval_primitive_field(receiver, *field)?
             }
             Value::Struct(applied) if let Some(field) = field => eval_field(&applied, *field)?,
-            // A dot on a tuple still requires a member name.
-            Value::Struct(applied) if builtin::tuple::contents(&applied).is_none() => {
-                eval(&applied.body, applied.applied_env)?
-            }
-            v => {
-                return Err(Diagnostic::new(
-                    expr.span,
-                    format!("Expected a struct, but got {v}"),
-                ));
-            }
+            v => force(v, expr.span)?,
         },
         Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
             name: None,

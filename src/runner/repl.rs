@@ -295,6 +295,16 @@ mod tests {
         assert_eq!(diagnostics, "2\n");
     }
 
+    #[test]
+    fn test_templates_as_expressions_and_bindings() {
+        let (output, diagnostics) = run_with_input(
+            "let identity = @_ @ Int()\nidentity\nit(42)\n(@ _)(43)\n",
+            false,
+        );
+        assert_eq!(output, "@ _ @ Int()\n42\n43\n");
+        assert!(diagnostics.is_empty(), "{diagnostics}");
+    }
+
     fn assert_result(session: &mut Session<'_>, input: &str, expected: i64) {
         let result = submit(session, input).unwrap();
         assert_eq!(result.as_deref(), Some(&Value::Prim(Prim::Int(expected))));

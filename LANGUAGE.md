@@ -181,6 +181,12 @@ as an argument and uses `f(x).` to compute each new element.
   constructor takes the same argument patterns as a named one: `_(A(x), ..)`
   matches `A(x)` against the first argument and ignores the rest. `_(x)` matches
   a struct with exactly one argument. Use `value @ _(..)` to bind the whole value.
+- `fn Name` matches the constructor itself by identity, so aliases match too.
+  The name can be a path, such as `fn str.Str` or `fn ns.inner.Tag`, using
+  the same field lookup as a struct pattern.
+  For example, `fn Int` matches `Int`, while `Int()` matches integers. In a
+  template, `fn Name` binds no hole and supplies the constructor from the
+  template's definition scope when building a value.
 - `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
   two. `fn(List(_))` inspects the declared parameter pattern, so a function
   declared as `fn(x) x` does not match it. Use `f @ fn(_)` to bind the matched

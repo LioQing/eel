@@ -304,6 +304,12 @@ fn match_signature<'src>(
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> Result<bool, Diagnostic> {
+    let paths_match = |q: &PattPath<'src>, d: &PattPath<'src>| -> Result<bool, Diagnostic> {
+        let Some(q) = resolve_path(q, env)? else {
+            return Ok(false);
+        };
+        Ok(resolve_path(d, scope)?.is_some_and(|d| same_constructor(&q, &d)))
+    };
     let members_match = |q: &Option<MemberPatts<'src>>,
                          d: &Option<MemberPatts<'src>>|
      -> Result<bool, Diagnostic> {
@@ -339,16 +345,14 @@ fn match_signature<'src>(
         }
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
+        (Patt::FnName(q), Patt::FnName(d)) => paths_match(q, d)?,
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
             match_signature_fields(q, d, env, scope)?
         }
         (Patt::Struct(q), Patt::Struct(d)) => {
             let same_ctor = match (&q.path, &d.path) {
                 (None, _) => true,
-                (Some(q), Some(d)) => match resolve_path(q, env)? {
-                    Some(q) => resolve_path(d, scope)?.is_some_and(|d| same_constructor(&q, &d)),
-                    None => false,
-                },
+                (Some(q), Some(d)) => paths_match(q, d)?,
                 (Some(_), None) => false,
             };
             same_ctor
@@ -366,6 +370,14 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
+        (Patt::FnName(path), v) => {
+            let constructor = resolve_path(path, env).transpose()?;
+            Some(match constructor {
+                Ok(ctor) if same_constructor(&ctor, v) => Ok(vec![]),
+                Ok(_) => return None,
+                Err(err) => Err(err),
+            })
+        }
         (
             Patt::FnSignature(query),
             Value::Template(TemplateValue {
@@ -564,6 +576,20 @@ fn fill_template<'src>(
             value.as_ref().clone()
         }
         Patt::Lit(v) => v.clone(),
+        Patt::FnName(path) => {
+            let constructor = resolve_path(path, env)?.ok_or_else(|| {
+                Diagnostic::new(part.span, format!("Constructor `{path}` not found"))
+            })?;
+            if !matches!(constructor.as_ref(), Value::Template(_))
+                && constructor_id(&constructor).is_none()
+            {
+                return Err(Diagnostic::new(
+                    part.span,
+                    format!("`{path}` is not a constructor"),
+                ));
+            }
+            constructor.as_ref().clone()
+        }
         Patt::Str(text) => builtin::str::literal::create(Rc::clone(text), env, part.span)?,
         Patt::Tuple(parts) => {
             let values = parts

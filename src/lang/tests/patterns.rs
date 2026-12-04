@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn constructor_value_paths_resolve_in_their_own_scopes() {
+    assert_returned(
+        "let Tag = fn() unit
+         let Inner = fn(Tag) unit
+         let Outer = fn(inner) unit
+         let ns = Outer(Inner(Tag))
+         let alias = ns.inner
+         let tagged = @(x) (fn ns.inner.Tag, x)
+         let f = fn(fn ns.inner.Tag) unit
+         let ns = Outer(Inner(Int))
+         let pair = tagged(42)
+         let tagged(x) = pair
+         case (pair, f) {
+             ((fn ns.inner.Tag, _), _) => 0
+             ((fn alias.Tag, _), fn(fn alias.Tag)) => x
+         }",
+        42,
+    );
+}
+
+#[test]
+fn named_constructor_patterns_use_definition_scope_in_templates() {
+    assert_returned(
+        "let Point = fn(T, x @ T(..), y @ T(..)) unit
+         let IntPoint = @(x, y) Point(fn Int, x, y)
+         let Integer = Int
+         let Int = fn() unit
+         let p = IntPoint(1, 2)
+         let Point(fn Integer, _, _) = p
+         let IntPoint(a, b) = p
+         case Point(Int, Int(), Int()) { IntPoint(_, _) => 0 _ => { a + b } }",
+        3,
+    );
+}
+
+#[test]
+fn named_constructor_patterns_distinguish_constructors_and_instances() {
+    assert_returned(
+        "let A = fn() unit
+         let Alias = A
+         let f = fn(fn A) unit
+         let A = fn() unit
+         case (Alias, Alias(), f) {
+             (fn A, _, _) | (_, fn Alias, _) | (_, _, fn(fn A)) => 0
+             (fn Alias, Alias(), fn(fn Alias)) => 42
+         }",
+        42,
+    );
+}
+
+#[test]
 fn member_patterns_use_visible_fields_and_compose_with_arguments() {
     assert_returned(
         "let captured = 50

@@ -136,7 +136,7 @@ where
 
 fn template_constructible(patt: &Patt<'_>) -> bool {
     match patt {
-        Patt::Var(_) | Patt::Lit(_) | Patt::Str(_) => true,
+        Patt::Var(_) | Patt::FnName(_) | Patt::Lit(_) | Patt::Str(_) => true,
         Patt::Tuple(parts) => parts.iter().all(|p| template_constructible(&p.value)),
         Patt::Struct(s) => {
             s.path.is_some()
@@ -286,7 +286,7 @@ pub fn expr_and_item_parsers<
                 Ok(Spanned::new(p, span))
             })
             .boxed();
-        let signature = just(Token::Fn).ignore_then(fields.clone().try_map(|params, _| {
+        let signature = fields.clone().try_map(|params, _| {
             if let Some(p) = params
                 .value
                 .iter()
@@ -298,7 +298,8 @@ pub fn expr_and_item_parsers<
                 ));
             }
             Ok(Patt::FnSignature(params.value))
-        }));
+        });
+        let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
         let member = ident
             .map_with(|name, e| Spanned::new(name, e.span()))
             .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
@@ -378,7 +379,7 @@ pub fn expr_and_item_parsers<
             })
             .labelled("parenthesized pattern");
 
-        let atom = choice((signature, r#struct, var, wildcard, lit))
+        let atom = choice((fn_pattern, r#struct, var, wildcard, lit))
             .map_with(|patt, e| Spanned::new(patt, e.span()))
             .or(paren);
 
@@ -1526,17 +1527,6 @@ mod tests {
             assert!(parse_repl_item(tuple).is_err(), "{tuple}");
             let case = format!("case x {{ {tuple} => x }}");
             assert!(parse_repl_item(&case).is_err(), "{case}");
-        }
-    }
-
-    #[test]
-    fn test_rejects_function_name_patterns() {
-        for src in [
-            "case f { fn f => 1 }",
-            "case f { fn ns.f => 1 }",
-            "case f { fn(fn f) => 1 }",
-        ] {
-            assert!(parse_repl_item(src).is_err(), "{src}");
         }
     }
 

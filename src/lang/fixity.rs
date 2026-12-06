@@ -96,6 +96,19 @@ pub fn resolve<'src>(
 ) -> Spanned<Expr<'src>> {
     let expr = match expr {
         SyntaxExpr::Atom(expr) => expr,
+        SyntaxExpr::Template(template) => {
+            let guard = template.guard.map(|guard| {
+                let mut scoped_specs = specs.to_vec();
+                shadow_patt(&template.pattern.value, &mut scoped_specs);
+                Box::new(resolve(*guard, &scoped_specs))
+            });
+            Expr::Template(Rc::new(Template {
+                pattern: template.pattern,
+                params: template.params,
+                constructible: template.constructible,
+                guard,
+            }))
+        }
         SyntaxExpr::Block(inner) | SyntaxExpr::Group(inner) => {
             let inner = resolve(*inner, specs);
 

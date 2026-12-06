@@ -483,10 +483,25 @@ pub fn expr_and_item_parsers<
         .collect::<Vec<_>>()
         .delimited_by(just(Token::OpenParen), just(Token::CloseParen));
 
+    let before_else = nested_delimiters(
+        Token::OpenBrace,
+        Token::CloseBrace,
+        [(Token::OpenParen, Token::CloseParen)],
+        |_| (),
+    )
+    .then_ignore(just(Token::Else));
+
+    // Leave `if {condition} {then} else {otherwise}` for the next expression.
+    let template_guard = just(Token::If)
+        .ignore_then(braced_expr.clone())
+        .then_ignore(before_else.clone().not())
+        .map(Box::new)
+        .labelled("template guard");
     let template = just(Token::At)
         .ignore_then(template_params)
         .then(patt.clone())
-        .try_map(|(params, pattern), span| {
+        .then(template_guard.or_not())
+        .try_map(|((params, pattern), guard), span| {
             let mut unused = std::collections::BTreeSet::new();
 
             for param in &params {
@@ -522,11 +537,9 @@ pub fn expr_and_item_parsers<
                 pattern,
                 params,
                 constructible,
+                guard,
             };
-            Ok(Spanned::new(
-                SyntaxExpr::Atom(Expr::Template(template.into())),
-                span,
-            ))
+            Ok(Spanned::new(SyntaxExpr::Template(template.into()), span))
         })
         .labelled("template expression")
         .boxed();
@@ -593,14 +606,6 @@ pub fn expr_and_item_parsers<
 
     let let_patt = just(Token::Let).ignore_then(patt.clone());
     let let_head = let_patt.clone().then_ignore(just(Token::Assign));
-
-    let before_else = nested_delimiters(
-        Token::OpenBrace,
-        Token::CloseBrace,
-        [(Token::OpenParen, Token::CloseParen)],
-        |_| (),
-    )
-    .then_ignore(just(Token::Else));
 
     let op_atom = unbraced_atom.or(before_else.not().ignore_then(block));
     let op_chain = |in_guard: bool| {

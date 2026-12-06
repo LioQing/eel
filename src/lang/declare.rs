@@ -502,15 +502,28 @@ mod parse {
 
         /// A reusable pattern whose named holes are exposed in parameter order.
         #[derive(Debug, Clone, PartialEq)]
-        pub struct Template<'src> {
+        pub struct Template<'src, E> {
             pub pattern: Spanned<Patt<'src>>,
             pub params: Vec<&'src str>,
             pub constructible: bool,
+            pub guard: Option<Box<Spanned<E>>>,
         }
 
-        impl SpanlessPartialEq for Template<'_> {
+        impl<E: fmt::Display> fmt::Display for Template<'_, E> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "@({}) {}", self.params.join(", "), self.pattern.value)?;
+                if let Some(guard) = &self.guard {
+                    write!(f, " if {{ {} }}", guard.value)?;
+                }
+                Ok(())
+            }
+        }
+
+        impl<E: SpanlessPartialEq> SpanlessPartialEq for Template<'_, E> {
             fn spanless_eq(&self, other: &Self) -> bool {
-                self.pattern.spanless_eq(&other.pattern) && self.params == other.params
+                self.pattern.spanless_eq(&other.pattern)
+                    && self.params == other.params
+                    && self.guard.spanless_eq(&other.guard)
             }
         }
 
@@ -833,6 +846,7 @@ mod parse {
         #[derive(Debug, Clone, PartialEq)]
         pub enum SyntaxExpr<'src> {
             Atom(Expr<'src>),
+            Template(Box<Template<'src, Self>>),
             Block(Box<Spanned<Self>>),
             Group(Box<Spanned<Self>>),
             Tuple(Vec<Spanned<Self>>),
@@ -851,6 +865,7 @@ mod parse {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match self {
                     SyntaxExpr::Atom(expr) => write!(f, "{expr}"),
+                    SyntaxExpr::Template(template) => write!(f, "{template}"),
                     SyntaxExpr::Block(expr) => write!(f, "{{ {} }}", expr.value),
                     SyntaxExpr::Group(expr) => write!(f, "({})", expr.value),
                     SyntaxExpr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
@@ -907,6 +922,7 @@ mod parse {
             fn spanless_eq(&self, other: &Self) -> bool {
                 match (self, other) {
                     (SyntaxExpr::Atom(l), SyntaxExpr::Atom(r)) => l.spanless_eq(r),
+                    (SyntaxExpr::Template(l), SyntaxExpr::Template(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Block(l), SyntaxExpr::Block(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Group(l), SyntaxExpr::Group(r)) => l.spanless_eq(r),
                     (SyntaxExpr::Tuple(l), SyntaxExpr::Tuple(r)) => l.spanless_eq(r),
@@ -966,7 +982,7 @@ mod fixity {
 
     #[derive(Debug, Clone, PartialEq)]
     pub struct TemplateValue<'src> {
-        pub template: Rc<Template<'src>>,
+        pub template: Rc<Template<'src, Expr<'src>>>,
         pub env: Env<'src>,
     }
 
@@ -1095,12 +1111,7 @@ mod fixity {
                 Value::Prim(prim) => write!(f, "{prim}"),
                 Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
                 Value::Native(_) => f.write_str("<native value>"),
-                Value::Template(value) => write!(
-                    f,
-                    "@({}) {}",
-                    value.template.params.join(", "),
-                    value.template.pattern.value
-                ),
+                Value::Template(value) => write!(f, "{}", value.template),
                 Value::Closure(closure) => {
                     let ClosureDef {
                         rec_name,
@@ -1178,7 +1189,7 @@ mod fixity {
         Lit(Value<'src>),
         Str(Rc<String>),
         Var(&'src str),
-        Template(Rc<Template<'src>>),
+        Template(Rc<Template<'src, Self>>),
         Tuple(Vec<Spanned<Self>>),
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
@@ -1198,12 +1209,7 @@ mod fixity {
                 Expr::Lit(value) => write!(f, "{value}"),
                 Expr::Str(text) => write!(f, "{text:?}"),
                 Expr::Var(ident) => write!(f, "{ident}"),
-                Expr::Template(template) => write!(
-                    f,
-                    "@({}) {}",
-                    template.params.join(", "),
-                    template.pattern.value
-                ),
+                Expr::Template(template) => write!(f, "{template}"),
                 Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Expr::Call(Call { callee, args, .. }) => write!(
                     f,

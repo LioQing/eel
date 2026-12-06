@@ -1,6 +1,55 @@
 use super::*;
 
 #[test]
+fn guard_uses_definition_scope_and_holes_in_both_directions() {
+    let defs = "let n = 100 let limit = 40
+                let Above = @(n) (0, n) if { n > limit }
+                let limit = 50";
+    assert_returned(&format!("{defs} let Above(result) = Above(42) result"), 42);
+    assert_returned(
+        &format!("{defs} case (0, 40) {{ Above(..) => 0 _ => 42 }}"),
+        42,
+    );
+    let source = format!("{defs} Above(40)");
+    let error = assert_error(&source, "Template guard was false");
+    assert_eq!(&source[error.primary_span.into_range()], "n > limit");
+}
+
+#[test]
+fn guard_errors_require_a_structural_match() {
+    let defs = "let T = @(x) (0, x) if { missing }";
+    assert_returned(
+        &format!("{defs} case (1, 42) {{ T(x) => 0 (_, x) => x }}"),
+        42,
+    );
+    assert_error(
+        &format!("{defs} case (0, 42) {{ T(..) => 0 _ => 42 }}"),
+        "Variable `missing` not found",
+    );
+    for expr in ["T(42)", "case 42 { T(..) => 1 _ => 0 }"] {
+        assert_error(
+            &format!("let T = @(x) x if {{ x }} {expr}"),
+            "Expected a boolean guard, but got 42",
+        );
+    }
+}
+
+#[test]
+fn guard_uses_hole_fixities_even_on_match_only_templates() {
+    assert_returned(
+        "let T = @(sub, n) (_, opr 30 sub, n) if { n sub 3 sub 2 == 9 }
+         case (unit, -, 10) { T(..) => 42 _ => 0 }",
+        42,
+    );
+}
+
+#[test]
+fn guard_requires_braces_and_leaves_a_following_conditional_alone() {
+    assert!(parse_expr("@(x) x if x > 0").is_err());
+    assert_returned("let T = @(x) x if { true } { T(42) } else { 0 }", 42);
+}
+
+#[test]
 fn template_call_preserves_nesting_and_constructor_identity() {
     assert_returned(
         "let B = fn(a, b, c) unit

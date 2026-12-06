@@ -459,8 +459,16 @@ fn match_patt<'src>(
                     Err(err) => return Some(Err(err)),
                 };
 
-                let mut holes = Env::new();
+                let mut holes = scope.clone();
                 insert_bindings(&mut holes, bindings);
+
+                if let Some(guard) = &template.guard {
+                    match eval_guard(guard, holes.clone()) {
+                        Ok(true) => (),
+                        Ok(false) => return None,
+                        Err(err) => return Some(Err(err)),
+                    }
+                }
 
                 let ordered: Vec<_> = template.params.iter().map(|name| &holes[name]).collect();
                 return match_fields(&patt.args.value, &ordered, |v| *v, env);
@@ -492,6 +500,16 @@ fn match_patt<'src>(
             }))
         }
         _ => None,
+    }
+}
+
+fn eval_guard<'src>(guard: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<bool, Diagnostic> {
+    match eval(guard, env)? {
+        Value::Prim(Prim::Bool(b)) => Ok(b),
+        v => Err(Diagnostic::new(
+            guard.span,
+            format!("Expected a boolean guard, but got {v}"),
+        )),
     }
 }
 
@@ -671,12 +689,19 @@ fn apply_function<'src, T>(
                 ));
             }
 
-            let mut holes = Env::new();
+            let mut holes = env.clone();
             for (name, arg) in template.params.iter().zip(args) {
                 holes.insert_mut(*name, evaluate(arg)?.0);
             }
 
-            fill_template(&template.pattern, &holes, env)
+            let value = fill_template(&template.pattern, &holes, env)?;
+            if let Some(guard) = &template.guard
+                && !eval_guard(guard, holes)?
+            {
+                return Err(Diagnostic::new(guard.span, "Template guard was false")
+                    .with_related(call_span, "Construction attempted here"));
+            }
+            Ok(value)
         }
         Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
             Err(Diagnostic::new(
@@ -888,17 +913,10 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
 
                 let mut arm_env = env.clone();
                 insert_bindings(&mut arm_env, bindings);
-                if let Some(guard) = guard {
-                    match eval(guard, arm_env.clone())? {
-                        Value::Prim(Prim::Bool(true)) => {}
-                        Value::Prim(Prim::Bool(false)) => continue,
-                        v => {
-                            return Err(Diagnostic::new(
-                                guard.span,
-                                format!("Expected a boolean guard, but got {v}"),
-                            ));
-                        }
-                    }
+                if let Some(guard) = guard
+                    && !eval_guard(guard, arm_env.clone())?
+                {
+                    continue;
                 }
                 return eval(body, arm_env);
             }

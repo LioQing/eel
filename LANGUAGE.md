@@ -80,6 +80,13 @@ value, so the constraint can be any pattern that binds no names. For example,
 `@(x) x @ (1, _, ..)` returns its argument unchanged if it is a tuple starting
 with `1` and containing at least two elements.
 
+A template can end with a guard: `let Positive = @(x) x @ Int() if { x > 0 }`.
+The braces are required. The guard can use the holes and names in scope where
+the template was defined. When matching, it runs only after the template
+pattern matches. A false guard makes the match fail, so a `case` can try the
+next arm. When constructing, `Positive(42)` returns `42`, but `Positive(0)`
+reports an error. In either use the guard must return a boolean.
+
 Outside a hole constraint, `_` ignores a value and `..` ignores a run of fields. Either makes the template
 **match-only**: `@(x) Pair(_, x)` extracts the second field, but cannot build a
 pair. Alternatives, anonymous constructors, member tests and function signature

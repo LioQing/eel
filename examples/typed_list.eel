@@ -1,9 +1,9 @@
-// List(@T) matches either variant with element template T.
+// List(#T) matches either variant with element template T.
 let {
-    List = @(T) (Nil(T) | Cons(T, ..))
+    List = #(T) (Nil(T) | Cons(T, ..))
     Nil = fn(T) unit
-    // T(..) checks the head; List(@T) checks the tail's element template.
-    Cons = fn(T, head @ T(..), tail @ List(@T)) unit
+    // T(..) checks the head; List(#T) checks the tail's element template.
+    Cons = fn(T, head @ T(..), tail @ List(#T)) unit
 }
 
 let length = fn(xs @ List(..)) case xs {
@@ -11,11 +11,11 @@ let length = fn(xs @ List(..)) case xs {
     Cons(_, _, tail) => { 1 + length(tail). }
 }
 
-let Integer = @(x) x @ Int()
-let AlsoInteger = @(n) n @ Int()
-let Boolean = @(x) x @ Bool()
+let Integer = #{Int()}
+let AlsoInteger = #(n) n @ Int()
+let Boolean = #{Bool()}
 
-// Integer and AlsoInteger match even though their hole names differ.
+// Integer and AlsoInteger match even though only one names its hole.
 let integers = Cons(Integer, 1, Cons(AlsoInteger, 2, Nil(Integer)))
 let booleans = Cons(Boolean, true, Nil(Boolean))
 

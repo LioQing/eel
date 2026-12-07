@@ -27,7 +27,7 @@ pub fn lexer<'src>()
     };
 
     let ident_char = any().filter(|c: &char| {
-        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@' | '"')
+        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@' | '#' | '"')
     });
 
     let int = just('-')
@@ -89,6 +89,7 @@ pub fn lexer<'src>()
         just(',').to(Token::Comma),
         just('.').to(Token::Dot),
         just('@').to(Token::At),
+        just('#').to(Token::Hash),
     ));
 
     let ident = ident_char
@@ -438,6 +439,25 @@ mod tests {
             Token::Ident("_name"),
             Token::Comma,
             Token::CloseParen,
+        );
+    }
+
+    #[test]
+    fn test_template_tokens_without_spaces() {
+        assert_lex!(
+            "tag@#tags.T #{Int()}",
+            Token::Ident("tag"),
+            Token::At,
+            Token::Hash,
+            Token::Ident("tags"),
+            Token::Dot,
+            Token::Ident("T"),
+            Token::Hash,
+            Token::OpenBrace,
+            Token::Ident("Int"),
+            Token::OpenParen,
+            Token::CloseParen,
+            Token::CloseBrace,
         );
     }
 }

@@ -219,7 +219,7 @@ mod patt {
                 Patt::Var(ident) => write!(f, "{ident}"),
                 Patt::Wildcard => write!(f, "_"),
                 Patt::Rest => write!(f, ".."),
-                Patt::TemplateTag(path) => write!(f, "@{path}"),
+                Patt::TemplateTag(path) => write!(f, "#{path}"),
                 Patt::FnName(name) => write!(f, "fn {name}"),
                 Patt::FnSignature(params) => {
                     write!(
@@ -271,6 +271,11 @@ mod patt {
                     }
                     Ok(())
                 }
+                Patt::Alias(AliasPatt { binder, patt })
+                    if binder.value.name == IMPLICIT_TEMPLATE_HOLE =>
+                {
+                    write!(f, "{}", patt.value)
+                }
                 Patt::Alias(AliasPatt { binder, patt }) => match &patt.value {
                     inner @ Patt::Or(_) => write!(f, "{} @ ({inner})", binder.value),
                     inner => write!(f, "{} @ {inner}", binder.value),
@@ -305,6 +310,9 @@ mod r#fn {
 
     pub type Params<'src> = Spanned<Vec<Spanned<Patt<'src>>>>;
 
+    // `#` cannot occur in a source identifier, so the implicit hole cannot capture a name.
+    pub(crate) const IMPLICIT_TEMPLATE_HOLE: &str = "#hole";
+
     /// A reusable pattern whose named holes are exposed in parameter order.
     #[derive(Debug, Clone, PartialEq)]
     pub struct Template<'src, E> {
@@ -316,7 +324,13 @@ mod r#fn {
 
     impl<E: fmt::Display> fmt::Display for Template<'_, E> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "@({}) {}", self.params.join(", "), self.pattern.value)?;
+            if let [IMPLICIT_TEMPLATE_HOLE] = self.params.as_slice()
+                && let Patt::Alias(alias) = &self.pattern.value
+            {
+                write!(f, "#{{{}}}", alias.patt.value)?;
+            } else {
+                write!(f, "#({}) {}", self.params.join(", "), self.pattern.value)?;
+            }
             if let Some(guard) = &self.guard {
                 write!(f, " if {{ {} }}", guard.value)?;
             }

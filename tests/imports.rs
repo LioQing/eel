@@ -244,16 +244,16 @@ fn dotted_imports_traverse_only_exposed_submodules() {
 #[test]
 fn qualified_template_tags_use_ordinary_namespace_lookup() {
     let project = Project::new();
-    project.write("tags.eel", "let Tag = @(x) x @ Int() missing");
+    project.write("tags.eel", "let Tag = #(x) x @ Int() missing");
     project.write(
         "main.eel",
-        "import tags\nlet T = @(y) y @ Int() case T { @tags.Tag => 42 }",
+        "import tags\nlet T = #(y) y @ Int() case T { #tags.Tag => 42 }",
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 
-    let compare = "let T = @(y) y @ Int()
-                   let A = @() @tags.Tag let B = @() @T
-                   case A { @B => 42 }";
+    let compare = "let T = #(y) y @ Int()
+                   let A = #() #tags.Tag let B = #() #T
+                   case A { #B => 42 }";
     project.write("main.eel", &format!("import tags\n{compare}"));
     assert_exit(&project.run("main.eel"), 42, "", "");
 }

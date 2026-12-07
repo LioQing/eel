@@ -1,7 +1,7 @@
 import opt.{ none, some }
 
 let (Array, new) = {
-    let ElementTag = @(tag) tag if { __array_is_template(tag). }
+    let ElementTag = #(tag) tag if { __array_is_template(tag). }
 
     let Array = fn(T @ ElementTag(..)) {
         let len = fn() __array_len(__array_data).

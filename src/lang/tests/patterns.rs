@@ -8,7 +8,7 @@ fn constructor_value_paths_resolve_in_their_own_scopes() {
          let Outer = fn(inner) unit
          let ns = Outer(Inner(Tag))
          let alias = ns.inner
-         let tagged = @(x) (fn ns.inner.Tag, x)
+         let tagged = #(x) (fn ns.inner.Tag, x)
          let f = fn(fn ns.inner.Tag) unit
          let ns = Outer(Inner(Int))
          let pair = tagged(42)
@@ -25,7 +25,7 @@ fn constructor_value_paths_resolve_in_their_own_scopes() {
 fn named_constructor_patterns_use_definition_scope_in_templates() {
     assert_returned(
         "let Point = fn(T, x @ T(..), y @ T(..)) unit
-         let IntPoint = @(x, y) Point(fn Int, x, y)
+         let IntPoint = #(x, y) Point(fn Int, x, y)
          let Integer = Int
          let Int = fn() unit
          let p = IntPoint(1, 2)

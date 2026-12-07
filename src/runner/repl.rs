@@ -298,10 +298,10 @@ mod tests {
     #[test]
     fn test_templates_as_expressions_and_bindings() {
         let (output, diagnostics) = run_with_input(
-            "let identity = @(x) x @ Int()\nidentity\nit(42)\n(@(x) x)(43)\n",
+            "let identity = #{Int()}\nidentity\nit(42)\n(#(x) x)(43)\n",
             false,
         );
-        assert_eq!(output, "@(x) x @ Int()\n42\n43\n");
+        assert_eq!(output, "#{Int()}\n42\n43\n");
         assert!(diagnostics.is_empty(), "{diagnostics}");
     }
 
@@ -395,7 +395,7 @@ mod tests {
 
         let group = "let {
             first = fn() { 10 sub 3 sub 2 }
-            T = @(n) n if { n == first(). }
+            T = #(n) n if { n == first(). }
             opr 2 sub = fn(a, b) { a - b }
         }";
         assert!(submit(&mut session, group).unwrap().is_none());
@@ -415,7 +415,7 @@ mod tests {
         for group in [
             "let { opl 2 sub = fn(a, b) { a + b } fresh = fn() 0 sub = fn() 0 }",
             "let { opl 2 sub = fn(a, b) { a + b } fresh = fn() 0 bad = 0 }",
-            "let { opl 2 sub = fn(a, b) { a + b } fresh = @(x) x opl 2 bad = @(x) x }",
+            "let { opl 2 sub = fn(a, b) { a + b } fresh = #(x) x opl 2 bad = #(x) x }",
         ] {
             expect_diagnostics(&mut session, group);
         }

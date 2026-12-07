@@ -77,7 +77,7 @@ fn test_recursive_closures_use_later_operators_with_independent_fixities() {
 
 #[test]
 fn test_template_and_function_can_reference_each_other_in_either_order() {
-    let template = "Make = @(n) Box(n) if { accepts(n). }";
+    let template = "Make = #(n) Box(n) if { accepts(n). }";
     let function = "accepts = fn(n) {
         case n { 0 => true _ => case Box(n - 1) { Make(_) => true _ => false } }
     }";
@@ -96,10 +96,10 @@ fn test_template_and_function_can_reference_each_other_in_either_order() {
 fn test_escaped_templates_keep_peers_for_construction_and_matching() {
     assert_returned(
         "let T = {
-             let { T = @(x) (1, Peer(x)) Peer = @(x) (0, x) }
+             let { T = #(x) (1, Peer(x)) Peer = #(x) (0, x) }
              T
          }
-         let Peer = @(x) (2, x)
+         let Peer = #(x) (2, x)
          let T(x) = (1, (0, 40))
          let (1, (0, y)) = T(2)
          x + y",
@@ -110,7 +110,7 @@ fn test_escaped_templates_keep_peers_for_construction_and_matching() {
 #[test]
 fn test_recursive_template_can_match_finite_nested_values() {
     assert_returned(
-        "let { Nested = @(x) ((0, x) | (1, Nested(x))) }
+        "let { Nested = #(x) ((0, x) | (1, Nested(x))) }
          let Nested(x) = (1, (1, (0, 42))) x",
         42,
     );
@@ -119,8 +119,8 @@ fn test_recursive_template_can_match_finite_nested_values() {
 #[test]
 fn test_template_tag_comparison_terminates_on_recursive_references() {
     assert_returned(
-        "let { A = @() (@A, 1) B = @() (@B, 1) C = @() (@C, 2) }
-         case A { @C => 0 @B => 42 }",
+        "let { A = #() (#A, 1) B = #() (#B, 1) C = #() (#C, 2) }
+         case A { #C => 0 #B => 42 }",
         42,
     );
 }
@@ -129,10 +129,10 @@ fn test_template_tag_comparison_terminates_on_recursive_references() {
 fn test_templates_use_and_provide_group_fixities() {
     assert_returned(
         "let {
-             Check = @(n) n if { n sub 3 sub 2 == 9 }
+             Check = #(n) n if { n sub 3 sub 2 == 9 }
              make = fn() { Check(10) join 11 * 2 }
              opr 30 sub = fn(a, b) { a - b }
-             opl 90 join = @(a, b) Pair(a, b)
+             opl 90 join = #(a, b) Pair(a, b)
              Pair = fn(a, b) { a + b }
          }
          make().",

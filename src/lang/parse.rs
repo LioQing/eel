@@ -302,7 +302,7 @@ pub fn expr_and_item_parsers<
             Ok(Patt::FnSignature(params.value))
         });
         let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
-        let template_tag = just(Token::At)
+        let template_tag = just(Token::Hash)
             .ignore_then(path.clone())
             .map(Patt::TemplateTag);
         let member = ident
@@ -488,6 +488,25 @@ pub fn expr_and_item_parsers<
         .collect::<Vec<_>>()
         .delimited_by(just(Token::OpenParen), just(Token::CloseParen));
 
+    let checked_template = patt
+        .clone()
+        .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+        .try_map(|pattern, span: Span| {
+            if !sorted_binders(&pattern.value).is_empty() {
+                return Err(Rich::custom(
+                    pattern.span,
+                    "A checked template pattern must not bind names",
+                ));
+            }
+
+            let param = Spanned::new(IMPLICIT_TEMPLATE_HOLE, span.start..span.start);
+            let alias = Patt::Alias(AliasPatt {
+                binder: Spanned::new(param.value.into(), param.span),
+                patt: Box::new(pattern),
+            });
+            Ok((vec![param], Spanned::new(alias, span)))
+        });
+
     let before_else = nested_delimiters(
         Token::OpenBrace,
         Token::CloseBrace,
@@ -502,9 +521,8 @@ pub fn expr_and_item_parsers<
         .then_ignore(before_else.clone().not())
         .map(Box::new)
         .labelled("template guard");
-    let template = just(Token::At)
-        .ignore_then(template_params)
-        .then(patt.clone())
+    let template = just(Token::Hash)
+        .ignore_then(template_params.then(patt.clone()).or(checked_template))
         .then(template_guard.or_not())
         .try_map(|((params, pattern), guard), span| {
             let mut unused = std::collections::BTreeSet::new();
@@ -1472,7 +1490,7 @@ mod tests {
             "let {} unit",
             "let { f = 42 } unit",
             "let { f = other } unit",
-            "let { T = @(x) (x, 0)(42) } unit",
+            "let { T = #(x) (x, 0)(42) } unit",
             "let { f = fn() unit, g = fn() unit } unit",
             "let { f = fn() unit }",
         ] {
@@ -1491,8 +1509,8 @@ mod tests {
 
     #[test]
     fn test_recursive_let_reports_duplicate_at_second_name() {
-        let src = "let { f = fn() unit opr 2 f = @(a, b) (a, b) } unit";
-        let duplicate = src.find("f = @").unwrap();
+        let src = "let { f = fn() unit opr 2 f = #(a, b) (a, b) } unit";
+        let duplicate = src.find("f = #").unwrap();
         let toks = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
         let errors = expr
@@ -1631,7 +1649,7 @@ mod tests {
 
     #[test]
     fn test_repl_distinguishes_recursive_declarations_from_expressions() {
-        let declaration = "let { T = @(x) x f = fn() { let x = 42 T(x) } }";
+        let declaration = "let { T = #(x) x f = fn() { let x = 42 T(x) } }";
         let item = parse_repl_item(declaration).unwrap();
         let ReplItem::LetRec(bindings) = item else {
             panic!("Expected recursive let declaration, got {item:?}");
@@ -1663,12 +1681,53 @@ mod tests {
     }
 
     #[test]
+    fn test_checked_template_desugars_to_an_alias() {
+        assert_parse!(
+            "#{Int()}",
+            spanned(SyntaxExpr::Template(Box::new(Template {
+                pattern: spanned(Patt::Alias(AliasPatt {
+                    binder: spanned(IMPLICIT_TEMPLATE_HOLE.into()),
+                    patt: Box::new(spanned(struct_patt("Int", vec![]))),
+                })),
+                params: vec![IMPLICIT_TEMPLATE_HOLE],
+                constructible: true,
+                guard: None,
+            }))),
+        );
+    }
+
+    #[test]
+    fn test_checked_template_rejects_bindings() {
+        for src in ["#{x}", "#{x @ Int()}", "#{(1, x)}"] {
+            let errors = parse_repl_item(src).unwrap_err();
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| error == "A checked template pattern must not bind names"),
+                "{src}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_templates_require_hash() {
+        for src in ["@(x) x", "case tag { @T => 42 }"] {
+            assert!(parse_repl_item(src).is_err(), "{src}");
+        }
+    }
+
+    #[test]
     fn test_repl_item_display() {
         for (src, expected) in [
             ("1 + 2", "(1 + 2)"),
             ("f(1).field", "f(1).field"),
             ("let t = (1, (2,),)", "let t = (1, (2,))"),
-            ("let t = @(x)Pair(x, 2)", "let t = @(x) Pair(x, 2)"),
+            ("let t = #(x)Pair(x, 2)", "let t = #(x) Pair(x, 2)"),
+            ("#{ (1, ..) | (2, ..) }", "#{(1, ..) | (2, ..)}"),
+            (
+                "case value { tag@#tags.T => tag }",
+                "case value { tag @ #tags.T => tag }",
+            ),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
             (
                 "case x { tag@(0 | 1)| tag@_ => tag }",
@@ -1684,8 +1743,8 @@ mod tests {
                 "let { f = fn() { 42 } opl 2 g = fn(x) { x } }",
             ),
             (
-                "let {T = @(x)Pair(x,2) Pair = fn(a,b){a}}",
-                "let { T = @(x) Pair(x, 2) Pair = fn(a, b) { a } }",
+                "let {T = #(x)Pair(x,2) Pair = fn(a,b){a}}",
+                "let { T = #(x) Pair(x, 2) Pair = fn(a, b) { a } }",
             ),
         ] {
             assert_eq!(parse_repl_item(src).unwrap().to_string(), expected, "{src}");

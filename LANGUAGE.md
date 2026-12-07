@@ -58,55 +58,62 @@ an infix expression in the initializer. If you need that grouping, use
 
 ### Templates
 
-Write a template as `@(parameters) pattern`. Parameters are identifiers. Each
+Write a template as `#(parameters) pattern`. Parameters are identifiers. Each
 must occur exactly once as a hole in the pattern, and each alternative must
 expose the same names. Calls fill holes by name. Matching extracts their
 values in parameter order, regardless of their order in the pattern.
 
 ```eel
 let Pair = fn(a, b) unit
-let Swapped = @(x, y) Pair(y, x)
+let Swapped = #(x, y) Pair(y, x)
 let value = Swapped(2, 40)       // Pair(40, 2)
 let Swapped(first, second) = value
 first + second                  // 42
 ```
 
 Templates are expressions: you can store, pass, return, or call them directly.
-`(@(x) x)(43)` returns `43`. A template with no holes still needs a parameter
-list: `@() Pair(1, 2)`. Constructor paths resolve where the template is defined.
-A constrained hole such as `@(x) x @ Int()` checks its argument when called
+`(#(x) x)(43)` returns `43`. A template with no holes still needs a parameter
+list: `#() Pair(1, 2)`. Constructor paths resolve where the template is defined.
+A constrained hole such as `#(x) x @ Int()` checks its argument when called
 and checks the same constraint when matching. The argument supplies the whole
 value, so the constraint can be any pattern that binds no names. For example,
-`@(x) x @ (1, _, ..)` returns its argument unchanged if it is a tuple starting
+`#(x) x @ (1, _, ..)` returns its argument unchanged if it is a tuple starting
 with `1` and containing at least two elements.
 
-A template can end with a guard: `let Positive = @(x) x @ Int() if { x > 0 }`.
+Use `#{pattern}` as shorthand for one constrained hole. For example,
+`#{Int()}` works like `#(x) x @ Int()`, but does not introduce a name you can
+refer to. The pattern must bind no names. The braces also accept alternatives,
+as in `#{Int() | Uint()}`.
+
+A template can end with a guard: `let Positive = #(x) x @ Int() if { x > 0 }`.
 The braces are required. The guard can use the holes and names in scope where
 the template was defined. When matching, it runs only after the template
 pattern matches. A false guard makes the match fail, so a `case` can try the
 next arm. When constructing, `Positive(42)` returns `42`, but `Positive(0)`
 reports an error. In either use the guard must return a boolean.
+Use the explicit form if the guard needs to refer to the hole.
 
 Outside a hole constraint, `_` ignores a value and `..` ignores a run of fields. Either makes the template
-**match-only**: `@(x) Pair(_, x)` extracts the second field, but cannot build a
+**match-only**: `#(x) Pair(_, x)` extracts the second field, but cannot build a
 pair. Alternatives, anonymous constructors, member tests and function signature
 tests are also match-only outside constraints. A constraint that binds another
-parameter, such as `@(x, y) x @ (y, ..)`, is match-only: it extracts both the
+parameter, such as `#(x, y) x @ (y, ..)`, is match-only: it extracts both the
 whole tuple and its first element. `Swapped(..)` checks the template without extracting
 its holes. Member tests on `Swapped` itself are not supported.
 
-Use `@T` in a pattern to match a **template value** by its pattern and guard.
-For example, these two tags have different holes but the same structure:
+Use `#T` in a pattern to match a **template value** by its pattern and guard.
+For example, these two tags have the same structure even though only one names
+its hole:
 
 ```eel
 let Box = fn(T, value @ T(..)) unit
-let unbox_as = fn(T, Box(@T, value)) value
-let Number = @(x) x @ Int()
-let Integer = @(n) n @ Int()
+let unbox_as = fn(T, Box(#T, value)) value
+let Number = #{Int()}
+let Integer = #(n) n @ Int()
 unbox_as(Number, Box(Integer, 42)).   // 42
 ```
 
-`@tags.Number` looks up `tags.Number` the same way as `tags.Number(..)` or
+`#tags.Number` looks up `tags.Number` the same way as `tags.Number(..)` or
 `fn tags.Number`. Qualified references inside a template's pattern or guard
 also use ordinary field lookup, which can evaluate field declarations.
 The comparison itself does not run the guards or apply the templates.
@@ -116,11 +123,11 @@ constructor paths and free names are resolved where each template was defined.
 Captured functions match by closure identity, and captured structs match by
 constructor and stored arguments. A missing free name reports a lookup error.
 
-Use `tag @ @T` or `tag @ (@A | @B)` to keep the actual matched value. A bare
-`@T` in a template is match-only, since it does not supply a value to construct.
+Use `tag @ #T` or `tag @ (#A | #B)` to keep the actual matched value. A bare
+`#T` in a template is match-only, since it does not supply a value to construct.
 
 The [typed list example](examples/typed_list.eel) uses `T(..)` to check each
-new element and `@T` to check that the tail carries a matching element
+new element and `#T` to check that the tail carries a matching element
 template. Both checks happen at construction time, without forcing the list.
 
 ## Primitive literals
@@ -245,7 +252,8 @@ case (1, 42) {
 These patterns also work in `let`, function parameters, and `let ... <- ...`.
 Only a standalone `|` token between patterns separates alternatives. In
 expressions, `|` is still the bitwise OR operator. `or` is an ordinary
-identifier, and `@` is reserved for patterns.
+identifier, `@` is reserved for alias patterns, and `#` is reserved for
+template expressions and tag patterns.
 
 ### Pattern guards
 
@@ -559,17 +567,17 @@ unchanged. `items.len().` returns the element count as a `uint`.
 ```eel
 import std.array.Array
 
-let Integer = @(x) x @ Int()
+let Integer = #{Int()}
 let numbers = Array(Integer).append(1)..append(2).
 let (last, rest) = numbers.pop().
 case rest {
-    Array(@Integer) => (last.unwrap()., rest.len()., numbers.len().)
+    Array(#Integer) => (last.unwrap()., rest.len()., numbers.len().)
     _ => unit
 }
 // (2, 1u, 2u)
 ```
 
-`Array(tag)` binds the tag, not the elements. `Array(@T)` compares the tag
+`Array(tag)` binds the tag, not the elements. `Array(#T)` compares the tag
 structurally, as in the typed list example. Arrays use a persistent vector:
 `len` is constant time, and appending or popping touches only a logarithmic
 number of nodes rather than copying all elements. This does not include the
@@ -744,13 +752,13 @@ even(4).
 // 1
 ```
 
-A group contains one or more named `fn` or template (`@(...)`) literals,
+A group contains one or more named `fn` or template (`#(...)` or `#{...}`) literals,
 with no separators between bindings. A template's pattern and guard can
 both refer to names in the group:
 
 ```eel
 let {
-    Positive = @(n) Box(n) if { n > 0 }
+    Positive = #(n) Box(n) if { n > 0 }
     Box = fn(n) { n }
 }
 Positive(42).

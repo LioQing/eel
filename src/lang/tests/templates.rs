@@ -202,3 +202,119 @@ fn constrained_holes_preserve_the_whole_argument() {
         "match-only template",
     );
 }
+
+#[test]
+fn generic_box_uses_the_earlier_parameter_as_its_tag() {
+    let defs = "let Box = fn(T, value @ T(..)) unit
+                let unbox_as = fn(T, Box(@T, value)) value
+                let T = @(x) x @ Int()
+                let I = @(y) y @ Int()
+                let B = @(z) z @ Bool()
+                let boxed = Box(I, 42)";
+    assert_returned(&format!("{defs} unbox_as(T, boxed)."), 42);
+    assert_error(&format!("{defs} unbox_as(B, boxed)."), "did not match");
+    assert_returned(
+        &format!("{defs} case I {{ fn T => 0 tag @ (@B | @T) => unbox_as(tag, boxed). }}"),
+        42,
+    );
+    assert!(parse_expr("case I { tag @ @T | @B => tag }").is_err());
+    assert_error(
+        &format!("{defs} let Tagged = @(x) (@T, x) Tagged(42)"),
+        "match-only template",
+    );
+    assert_returned(
+        &format!("{defs} let Pass = @(tag) tag @ @T case Pass(I) {{ fn I => 42 }}"),
+        42,
+    );
+}
+
+#[test]
+fn tag_patterns_compare_positions_and_resolve_captured_constructors() {
+    let defs = "let C = fn(a,b) unit let Alias = C
+                let A = @(x,y) C(x,y)
+                let B = @(p,q) Alias(p,q)
+                let Swap = @(q,p) Alias(p,q)
+                let C = fn(a,b) unit
+                let Shadow = @(x,y) C(x,y)";
+    assert_returned(
+        &format!("{defs} case (A,A,A) {{ (@Swap, ..) | (@Shadow, ..) => 0 (@B,..) => 42 }}"),
+        42,
+    );
+}
+
+#[test]
+fn guard_comparison_respects_captures_and_shadowing_without_running_code() {
+    let defs = "let n = 2 let alias = n
+                let A = @(x) x if { let y = 1 / 0 x + y == n }
+                let B = @(y) y if { let y = 1 / 0 y + y == alias }
+                let C = @(z) z if { let y = 1 / 0 z + y == alias }
+                let n = 3
+                let D = @(x) x if { let y = 1 / 0 x + y == n }";
+    assert_returned(&format!("{defs} case A {{ @B | @D => 0 @C => 42 }}"), 42);
+    assert_error(
+        "let A = @(x) x if { missing } case A { @A => 1 }",
+        "Variable `missing` not found",
+    );
+    assert_returned(
+        "let make = fn(n) fn() n let f = make(1). let g = f
+                     let A = @() unit if { f(). } let B = @() unit if { g(). }
+                     let f = make(2). let C = @() unit if { f(). }
+                     case A { @C => 0 @B => 42 }",
+        42,
+    );
+}
+
+#[test]
+fn tag_lookup_uses_the_same_fields_as_other_named_patterns() {
+    let defs = "let T = @(x) x let Ns = fn(Tag) { let Alias = T unit } let ns = Ns(T)";
+    assert_returned(&format!("{defs} case T {{ @ns.Tag => 42 }}"), 42);
+    assert_returned(&format!("{defs} case T {{ @ns.Alias => 42 }}"), 42);
+    assert_returned(
+        &format!("{defs} case T {{ @ns.Missing => 0 @Missing => 0 _ => 42 }}"),
+        42,
+    );
+    assert_returned(
+        &format!("{defs} let f = fn(@ns.Alias) unit case f {{ fn(@ns.Tag) => 42 _ => 0 }}"),
+        42,
+    );
+}
+
+#[test]
+fn tag_comparison_uses_ordinary_field_lookup() {
+    let defs = "let T = @(x) x let Ns = fn(Tag) { let Alias = Tag missing } let ns = Ns(T)";
+    let check = "let B = @() @T case A { @B => 42 }";
+    assert_returned(&format!("{defs} let A = @() @ns.Tag {check}"), 42);
+    assert_returned(&format!("{defs} let A = @() @ns.Alias {check}"), 42);
+    assert_error(
+        &format!("{defs} let A = @() @ns.Other {check}"),
+        "Variable `ns.Other` not found",
+    );
+    assert_error(
+        &format!(
+            "let T = @(x) x let Ns = fn(Tag) {{ let Tag = missing unit }}
+                  let ns = Ns(T) let A = @() @ns.Tag {check}"
+        ),
+        "Variable `missing` not found",
+    );
+}
+
+#[test]
+fn signatures_and_composed_tags_compare_templates_recursively() {
+    let defs = "let A = @(x) x @ Int() let B = @(y) y @ Int()
+                let U = @(p) (@A, A(p)) let V = @(q) (@B, B(q))
+                let concrete = fn(@U) 42 let generic = fn(U, @U) 0";
+    assert_returned(
+        &format!(
+            "{defs} case generic {{ fn(_, @V) => 0 _ => case concrete {{ fn(@V) => concrete(V). }} }}"
+        ),
+        42,
+    );
+}
+
+#[test]
+fn guards_compare_stored_struct_arguments_without_forcing_the_body() {
+    let defs = "let Box = fn(x) { let field = 1 / 0 unit }
+                let a = Box((1, 42)) let b = Box((1, 42)) let c = Box((2, 42))
+                let A = @() unit if { a. } let B = @() unit if { b. } let C = @() unit if { c. }";
+    assert_returned(&format!("{defs} case A {{ @C => 0 @B => 42 }}"), 42);
+}

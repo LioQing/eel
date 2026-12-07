@@ -2,6 +2,10 @@ use std::rc::Rc;
 
 use super::{builtin, declare::*, diagnostic::Diagnostic};
 
+mod template_comparison;
+
+use self::template_comparison::same_template_tag;
+
 fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<ClosureGroup<'src>>) {
     for (member, def) in group.members.iter().enumerate() {
         if let Some(name) = def.rec_name {
@@ -103,11 +107,8 @@ fn lookup_field<'src>(
     applied: &Struct<'src>,
     field: &str,
 ) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
-    let (applied_env, names) = field_scope(applied)?;
-    Ok(applied_env
-        .get(field)
-        .filter(|_| names.contains(field))
-        .cloned())
+    let (env, names) = field_scope(applied)?;
+    Ok(env.get(field).filter(|_| names.contains(field)).cloned())
 }
 
 /// Evaluates the outer declarations without forcing the final expression.
@@ -189,7 +190,6 @@ fn match_members<'src>(
         if !names.contains(name) {
             return None;
         }
-
         let matched = match_patt(patt, scope.get(name)?, env)?;
         bindings = bindings.and_then(|mut bindings| {
             bindings.extend(matched?);
@@ -304,12 +304,19 @@ fn match_signature<'src>(
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> Result<bool, Diagnostic> {
-    let paths_match = |q: &PattPath<'src>, d: &PattPath<'src>| -> Result<bool, Diagnostic> {
+    let paths_match = |q: &PattPath<'src>,
+                       d: &PattPath<'src>,
+                       compare: fn(&Value<'src>, &Value<'src>) -> Result<bool, Diagnostic>|
+     -> Result<bool, Diagnostic> {
         let Some(q) = resolve_path(q, env)? else {
             return Ok(false);
         };
-        Ok(resolve_path(d, scope)?.is_some_and(|d| same_constructor(&q, &d)))
+        let Some(d) = resolve_path(d, scope)? else {
+            return Ok(false);
+        };
+        compare(&q, &d)
     };
+    let constructor_matches = |q: &Value<'src>, d: &Value<'src>| Ok(same_constructor(q, d));
     let members_match = |q: &Option<MemberPatts<'src>>,
                          d: &Option<MemberPatts<'src>>|
      -> Result<bool, Diagnostic> {
@@ -345,14 +352,15 @@ fn match_signature<'src>(
         }
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
-        (Patt::FnName(q), Patt::FnName(d)) => paths_match(q, d)?,
+        (Patt::TemplateTag(q), Patt::TemplateTag(d)) => paths_match(q, d, same_template_tag)?,
+        (Patt::FnName(q), Patt::FnName(d)) => paths_match(q, d, constructor_matches)?,
         (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
             match_signature_fields(q, d, env, scope)?
         }
         (Patt::Struct(q), Patt::Struct(d)) => {
             let same_ctor = match (&q.path, &d.path) {
                 (None, _) => true,
-                (Some(q), Some(d)) => paths_match(q, d)?,
+                (Some(q), Some(d)) => paths_match(q, d, constructor_matches)?,
                 (Some(_), None) => false,
             };
             same_ctor
@@ -370,6 +378,16 @@ fn match_patt<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
+        (Patt::TemplateTag(path), Value::Template(_)) => {
+            let matched = resolve_path(path, env)
+                .transpose()?
+                .and_then(|tag| same_template_tag(&tag, value));
+            match matched {
+                Ok(true) => Some(Ok(vec![])),
+                Ok(false) => None,
+                Err(err) => Some(Err(err)),
+            }
+        }
         (Patt::FnName(path), v) => {
             let constructor = resolve_path(path, env).transpose()?;
             Some(match constructor {

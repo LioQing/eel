@@ -349,6 +349,7 @@ mod parse {
             Var(Binder<'src>),
             Wildcard,
             Rest,
+            TemplateTag(PattPath<'src>),
             FnName(PattPath<'src>),
             FnSignature(Vec<Spanned<Self>>),
             Lit(Value<'src>),
@@ -394,6 +395,7 @@ mod parse {
                     | Self::Lit(_)
                     | Self::Str(_)
                     | Self::Rest
+                    | Self::TemplateTag(_)
                     | Self::FnName(_)
                     | Self::FnSignature(_) => return,
                 };
@@ -415,6 +417,7 @@ mod parse {
                     Patt::Var(ident) => write!(f, "{ident}"),
                     Patt::Wildcard => write!(f, "_"),
                     Patt::Rest => write!(f, ".."),
+                    Patt::TemplateTag(path) => write!(f, "@{path}"),
                     Patt::FnName(name) => write!(f, "fn {name}"),
                     Patt::FnSignature(params) => {
                         write!(
@@ -480,6 +483,7 @@ mod parse {
                     (Patt::Var(l), Patt::Var(r)) => l == r,
                     (Patt::Wildcard, Patt::Wildcard) => true,
                     (Patt::Rest, Patt::Rest) => true,
+                    (Patt::TemplateTag(l), Patt::TemplateTag(r)) => l == r,
                     (Patt::FnName(l), Patt::FnName(r)) => l == r,
                     (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                     (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),

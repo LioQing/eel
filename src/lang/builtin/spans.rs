@@ -110,6 +110,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 set_patt_span(patt, span);
             }
             Patt::Var(_)
+            | Patt::TemplateTag(_)
             | Patt::FnName(_)
             | Patt::Wildcard
             | Patt::Lit(_)

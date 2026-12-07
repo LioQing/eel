@@ -95,6 +95,30 @@ parameter, such as `@(x, y) x @ (y, ..)`, is match-only: it extracts both the
 whole tuple and its first element. `Swapped(..)` checks the template without extracting
 its holes. Member tests on `Swapped` itself are not supported.
 
+Use `@T` in a pattern to match a **template value** by its pattern and guard.
+For example, these two tags have different holes but the same structure:
+
+```eel
+let Box = fn(T, value @ T(..)) unit
+let unbox_as = fn(T, Box(@T, value)) value
+let Number = @(x) x @ Int()
+let Integer = @(n) n @ Int()
+unbox_as(Number, Box(Integer, 42)).   // 42
+```
+
+`@tags.Number` looks up `tags.Number` the same way as `tags.Number(..)` or
+`fn tags.Number`. Qualified references inside a template's pattern or guard
+also use ordinary field lookup, which can evaluate field declarations.
+The comparison itself does not run the guards or apply the templates.
+
+Hole names can differ, but their parameter positions matter. During comparison,
+constructor paths and free names are resolved where each template was defined.
+Captured functions match by closure identity, and captured structs match by
+constructor and stored arguments. A missing free name reports a lookup error.
+
+Use `tag @ @T` or `tag @ (@A | @B)` to keep the actual matched value. A bare
+`@T` in a template is match-only, since it does not supply a value to construct.
+
 ## Primitive literals
 
 Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to

@@ -1,0 +1,293 @@
+use std::rc::Rc;
+
+use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
+
+use super::{resolve_path, same_constructor};
+
+pub(super) fn same_template_tag<'src>(
+    left: &Value<'src>,
+    right: &Value<'src>,
+) -> Result<bool, Diagnostic> {
+    match (left, right) {
+        (Value::Template(left), Value::Template(right)) => compare_templates(left, right),
+        _ => Ok(false),
+    }
+}
+
+fn compare_templates<'src>(
+    left: &TemplateValue<'src>,
+    right: &TemplateValue<'src>,
+) -> Result<bool, Diagnostic> {
+    TemplateComparison {
+        left: &left.env,
+        right: &right.env,
+        locals: Vec::new(),
+    }
+    .template(&left.template, &right.template)
+}
+
+fn compare_pairs<T>(
+    left: &[T],
+    right: &[T],
+    mut compare: impl FnMut(&T, &T) -> Result<bool, Diagnostic>,
+) -> Result<bool, Diagnostic> {
+    if left.len() != right.len() {
+        return Ok(false);
+    }
+    for (left, right) in left.iter().zip(right) {
+        if !compare(left, right)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn compare_optional<T>(
+    left: &Option<T>,
+    right: &Option<T>,
+    compare: impl FnOnce(&T, &T) -> Result<bool, Diagnostic>,
+) -> Result<bool, Diagnostic> {
+    match (left, right) {
+        (Some(left), Some(right)) => compare(left, right),
+        _ => Ok(left.is_none() && right.is_none()),
+    }
+}
+
+fn compare_captured_values<'src>(
+    left: &Value<'src>,
+    right: &Value<'src>,
+) -> Result<bool, Diagnostic> {
+    Ok(match (left, right) {
+        (Value::Template(a), Value::Template(b)) => compare_templates(a, b)?,
+        (Value::Closure(a), Value::Closure(b)) => {
+            Rc::ptr_eq(&a.group, &b.group) && a.member == b.member
+        }
+        (Value::Struct(a), Value::Struct(b)) if a.ctor == b.ctor => {
+            match (builtin::str::contents(a), builtin::str::contents(b)) {
+                (None, None) => match (builtin::tuple::contents(a), builtin::tuple::contents(b)) {
+                    (Some(a), Some(b)) => {
+                        compare_pairs(a, b, |a, b| compare_captured_values(a, b))?
+                    }
+                    (None, None) => compare_pairs(&a.args, &b.args, |a, b| {
+                        compare_captured_values(&a.value, &b.value)
+                    })?,
+                    _ => false,
+                },
+                (a, b) => a == b,
+            }
+        }
+        (Value::Prim(a), Value::Prim(b)) => a == b,
+        (Value::PrimCtor(a), Value::PrimCtor(b)) => a == b,
+        (Value::Native(NativeValue::Str(a)), Value::Native(NativeValue::Str(b))) => a == b,
+        (Value::Native(NativeValue::Tuple(a)), Value::Native(NativeValue::Tuple(b))) => {
+            compare_pairs(a, b, |a, b| compare_captured_values(a, b))?
+        }
+        _ => false,
+    })
+}
+
+#[derive(Clone)]
+struct TemplateComparison<'a, 'src> {
+    left: &'a Env<'src>,
+    right: &'a Env<'src>,
+    // Paired lexical bindings, oldest first. Only template holes may be renamed.
+    locals: Vec<(&'src str, &'src str)>,
+}
+
+type TemplateHoles<'a> = Option<(&'a [&'a str], &'a [&'a str])>;
+
+fn same_template_binder(left: Binder<'_>, right: Binder<'_>, holes: TemplateHoles<'_>) -> bool {
+    match holes {
+        Some((l, r)) => {
+            left.fixity == right.fixity
+                && l.iter().position(|n| *n == left.name) == r.iter().position(|n| *n == right.name)
+        }
+        None => left == right,
+    }
+}
+
+// A chain of field selections on a free name is a qualified reference. A
+// selection on a local or computed operand is syntax, not a field to force.
+fn expr_path<'src>(expr: &Expr<'src>) -> Option<PattPath<'src>> {
+    match expr {
+        Expr::Var(name) => Some((*name).into()),
+        Expr::Eval(Eval {
+            operand,
+            field: Some(field),
+        }) => {
+            let mut path = expr_path(&operand.value)?;
+            path.fields.push(field.value);
+            Some(path)
+        }
+        _ => None,
+    }
+}
+
+impl<'src> TemplateComparison<'_, 'src> {
+    fn paths(
+        &self,
+        a: &PattPath<'src>,
+        b: &PattPath<'src>,
+        spans: (Span, Span),
+        compare: impl FnOnce(&Value<'src>, &Value<'src>) -> Result<bool, Diagnostic>,
+    ) -> Result<bool, Diagnostic> {
+        let l = self.locals.iter().rposition(|(n, _)| *n == a.root);
+        let r = self.locals.iter().rposition(|(_, n)| *n == b.root);
+        if l.is_some() || r.is_some() {
+            return Ok(l == r && a.fields == b.fields);
+        }
+        let a = resolve_path(a, self.left)?
+            .ok_or_else(|| Diagnostic::new(spans.0, format!("Variable `{a}` not found")))?;
+        let b = resolve_path(b, self.right)?
+            .ok_or_else(|| Diagnostic::new(spans.1, format!("Variable `{b}` not found")))?;
+        compare(&a, &b)
+    }
+
+    fn template(
+        &self,
+        a: &Template<'src, Expr<'src>>,
+        b: &Template<'src, Expr<'src>>,
+    ) -> Result<bool, Diagnostic> {
+        if a.params.len() != b.params.len()
+            || a.guard.is_some() != b.guard.is_some()
+            || !self.pattern(&a.pattern, &b.pattern, Some((&a.params, &b.params)))?
+        {
+            return Ok(false);
+        }
+        compare_optional(&a.guard, &b.guard, |l, r| {
+            let mut scope = self.clone();
+            scope
+                .locals
+                .extend(a.params.iter().copied().zip(b.params.iter().copied()));
+            scope.expr(l, r)
+        })
+    }
+
+    fn pattern(
+        &self,
+        a: &Spanned<Patt<'src>>,
+        b: &Spanned<Patt<'src>>,
+        holes: TemplateHoles<'_>,
+    ) -> Result<bool, Diagnostic> {
+        let spans = (a.span, b.span);
+        let child = |a: &Spanned<Patt<'src>>, b: &Spanned<Patt<'src>>| self.pattern(a, b, holes);
+        Ok(match (&a.value, &b.value) {
+            (Patt::Var(a), Patt::Var(b)) => same_template_binder(*a, *b, holes),
+            (Patt::Wildcard, Patt::Wildcard) | (Patt::Rest, Patt::Rest) => true,
+            (Patt::Lit(a), Patt::Lit(b)) => compare_captured_values(a, b)?,
+            (Patt::Str(a), Patt::Str(b)) => a == b,
+            (Patt::Alias(a), Patt::Alias(b)) => {
+                same_template_binder(a.binder.value, b.binder.value, holes)
+                    && child(&a.patt, &b.patt)?
+            }
+            (Patt::Tuple(a), Patt::Tuple(b))
+            | (Patt::Or(a), Patt::Or(b))
+            | (Patt::FnSignature(a), Patt::FnSignature(b)) => compare_pairs(a, b, child)?,
+            (Patt::FnName(a), Patt::FnName(b)) => {
+                self.paths(a, b, spans, |a, b| Ok(same_constructor(a, b)))?
+            }
+            (Patt::TemplateTag(a), Patt::TemplateTag(b)) => {
+                self.paths(a, b, spans, same_template_tag)?
+            }
+            (Patt::Struct(a), Patt::Struct(b)) => {
+                compare_optional(&a.path, &b.path, |a, b| {
+                    self.paths(a, b, spans, |a, b| match (a, b) {
+                        (Value::Template(a), Value::Template(b)) => compare_templates(a, b),
+                        _ => Ok(same_constructor(a, b)),
+                    })
+                })? && compare_pairs(&a.args.value, &b.args.value, child)?
+                    && compare_optional(&a.members, &b.members, |a, b| {
+                        Ok(a.rest == b.rest
+                            && compare_pairs(&a.fields, &b.fields, |(n, a), (m, b)| {
+                                Ok(n == m && child(a, b)?)
+                            })?)
+                    })?
+            }
+            _ => false,
+        })
+    }
+
+    fn introduce(&mut self, patt: &Patt<'src>) {
+        patt.visit_binders(&mut |b| self.locals.push((b.name, b.name)));
+    }
+
+    fn function(
+        &self,
+        a: &Params<'src>,
+        b: &Params<'src>,
+        body_a: &Spanned<Expr<'src>>,
+        body_b: &Spanned<Expr<'src>>,
+    ) -> Result<bool, Diagnostic> {
+        let mut scope = self.clone();
+        Ok(compare_pairs(&a.value, &b.value, |l, r| {
+            let same = scope.pattern(l, r, None)?;
+            scope.introduce(&l.value);
+            Ok(same)
+        })? && scope.expr(body_a, body_b)?)
+    }
+
+    fn expr(&self, a: &Spanned<Expr<'src>>, b: &Spanned<Expr<'src>>) -> Result<bool, Diagnostic> {
+        if let (Some(l), Some(r)) = (expr_path(&a.value), expr_path(&b.value)) {
+            return self.paths(&l, &r, (a.span, b.span), compare_captured_values);
+        }
+        Ok(match (&a.value, &b.value) {
+            (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b)?,
+            (Expr::Str(a), Expr::Str(b)) => a == b,
+            (Expr::Template(a), Expr::Template(b)) => self.template(a, b)?,
+            (Expr::Tuple(a), Expr::Tuple(b)) => compare_pairs(a, b, |a, b| self.expr(a, b))?,
+            (Expr::Call(a), Expr::Call(b)) => {
+                a.origin == b.origin
+                    && self.expr(&a.callee, &b.callee)?
+                    && compare_pairs(&a.args.value, &b.args.value, |a, b| self.expr(a, b))?
+            }
+            (Expr::Eval(a), Expr::Eval(b)) => {
+                a.field.spanless_eq(&b.field) && self.expr(&a.operand, &b.operand)?
+            }
+            (Expr::Scope(a), Expr::Scope(b)) => self.expr(a, b)?,
+            (Expr::Fn(a), Expr::Fn(b)) => self.function(&a.params, &b.params, &a.body, &b.body)?,
+            (Expr::If(a), Expr::If(b)) => {
+                self.expr(&a.condition, &b.condition)?
+                    && self.expr(&a.then_branch, &b.then_branch)?
+                    && self.expr(&a.else_branch, &b.else_branch)?
+            }
+            (Expr::Case(a), Expr::Case(b)) => {
+                self.expr(&a.scrutinee, &b.scrutinee)?
+                    && compare_pairs(&a.arms.value, &b.arms.value, |a, b| {
+                        if !self.pattern(&a.patt, &b.patt, None)? {
+                            return Ok(false);
+                        }
+                        let mut scope = self.clone();
+                        scope.introduce(&a.patt.value);
+                        Ok(
+                            compare_optional(&a.guard, &b.guard, |a, b| scope.expr(a, b))?
+                                && scope.expr(&a.body, &b.body)?,
+                        )
+                    })?
+            }
+            (Expr::Let(a), Expr::Let(b)) => {
+                if !self.pattern(&a.patt, &b.patt, None)? {
+                    return Ok(false);
+                }
+                let mut scope = self.clone();
+                scope.introduce(&a.patt.value);
+                let recursive =
+                    matches!((&a.patt.value, &a.init.value), (Patt::Var(_), Expr::Fn(_)));
+                let init_scope = if recursive { &scope } else { self };
+                init_scope.expr(&a.init, &b.init)? && scope.expr(&a.body, &b.body)?
+            }
+            (Expr::LetRec(a), Expr::LetRec(b)) => {
+                let mut scope = self.clone();
+                compare_pairs(&a.bindings, &b.bindings, |a, b| {
+                    scope
+                        .locals
+                        .push((a.binder.value.name, b.binder.value.name));
+                    Ok(a.binder.value == b.binder.value)
+                })? && compare_pairs(&a.bindings, &b.bindings, |a, b| {
+                    scope.function(&a.params, &b.params, &a.body, &b.body)
+                })? && scope.expr(&a.body, &b.body)?
+            }
+            (Expr::Builtin(a), Expr::Builtin(b)) => std::ptr::fn_addr_eq(*a, *b),
+            _ => false,
+        })
+    }
+}

@@ -148,7 +148,9 @@ fn template_constructible(patt: &Patt<'_>) -> bool {
         }
         // The argument supplies the whole value. Its constraint only has to match.
         Patt::Alias(a) => sorted_binders(&a.patt.value).is_empty(),
-        Patt::Wildcard | Patt::Rest | Patt::FnSignature(_) | Patt::Or(_) => false,
+        Patt::Wildcard | Patt::Rest | Patt::TemplateTag(_) | Patt::FnSignature(_) | Patt::Or(_) => {
+            false
+        }
     }
 }
 
@@ -300,6 +302,9 @@ pub fn expr_and_item_parsers<
             Ok(Patt::FnSignature(params.value))
         });
         let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
+        let template_tag = just(Token::At)
+            .ignore_then(path.clone())
+            .map(Patt::TemplateTag);
         let member = ident
             .map_with(|name, e| Spanned::new(name, e.span()))
             .then(just(Token::Assign).ignore_then(case_patt.clone()).or_not())
@@ -379,7 +384,7 @@ pub fn expr_and_item_parsers<
             })
             .labelled("parenthesized pattern");
 
-        let atom = choice((fn_pattern, r#struct, var, wildcard, lit))
+        let atom = choice((template_tag, fn_pattern, r#struct, var, wildcard, lit))
             .map_with(|patt, e| Spanned::new(patt, e.span()))
             .or(paren);
 

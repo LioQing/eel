@@ -1,0 +1,30 @@
+// Each node stores a template that describes its element type.
+let {
+    Nil = fn(T) unit
+    // T(..) matches the head value; @T compares the tail's template with T.
+    Cons = fn(T, head @ T(..), tail @ (Nil(@T) | Cons(@T, ..))) unit
+}
+
+let length = fn(xs) case xs {
+    Nil(_) => 0
+    Cons(_, _, tail) => { 1 + length(tail). }
+}
+
+let Integer = @(x) x @ Int()
+let AlsoInteger = @(n) n @ Int()
+let Boolean = @(x) x @ Bool()
+
+// Integer and AlsoInteger match even though their hole names differ.
+let integers = Cons(Integer, 1, Cons(AlsoInteger, 2, Nil(Integer)))
+let booleans = Cons(Boolean, true, Nil(Boolean))
+
+// Cons(Integer, true, Nil(Integer))  // Rejected: the head is not an Int.
+// Cons(Integer, 1, Nil(Boolean))     // Rejected: the tail has a different tag.
+
+let _ <- io.print(length(integers).).
+// 2
+
+let _ <- io.print(length(booleans).).
+// 1
+
+io.return(0).

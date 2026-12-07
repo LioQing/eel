@@ -119,6 +119,10 @@ constructor and stored arguments. A missing free name reports a lookup error.
 Use `tag @ @T` or `tag @ (@A | @B)` to keep the actual matched value. A bare
 `@T` in a template is match-only, since it does not supply a value to construct.
 
+The [typed list example](examples/typed_list.eel) uses `T(..)` to check each
+new element and `@T` to check that the tail carries a matching element
+template. Both checks happen at construction time, without forcing the list.
+
 ## Primitive literals
 
 Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to

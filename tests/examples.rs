@@ -39,6 +39,11 @@ fn test_list_example_prints_lists_without_unit_bodies() {
 }
 
 #[test]
+fn test_typed_list_example_prints_both_lengths() {
+    assert_example("examples/typed_list.eel", 0, "2\n1\n");
+}
+
+#[test]
 fn test_imports_example_loads_a_directory_module() {
     assert_example("examples/imports/main.eel", 0, "2\n");
 }

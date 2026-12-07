@@ -552,7 +552,7 @@ pub fn expr_and_item_parsers<
     let unbraced_atom = lit
         .or(var)
         .map_with(|expr, e| Spanned::new(expr, e.span()))
-        .or(template)
+        .or(template.clone())
         .or(paren);
 
     let atom = unbraced_atom.clone().or(block.clone());
@@ -599,15 +599,17 @@ pub fn expr_and_item_parsers<
         .then(braced_expr.clone().or(inline.clone()))
         .labelled("function expression");
 
-    let r#fn = fn_parts.clone().map_with(|(params, body), e| {
-        Spanned::new(
-            SyntaxExpr::Fn(FnExpr {
-                params,
-                body: Box::new(body),
-            }),
-            e.span(),
-        )
-    });
+    let r#fn = fn_parts
+        .map_with(|(params, body), e| {
+            Spanned::new(
+                SyntaxExpr::Fn(FnExpr {
+                    params,
+                    body: Box::new(body),
+                }),
+                e.span(),
+            )
+        })
+        .boxed();
 
     let let_patt = just(Token::Let).ignore_then(patt.clone());
     let let_head = let_patt.clone().then_ignore(just(Token::Assign));
@@ -701,7 +703,13 @@ pub fn expr_and_item_parsers<
             "`import` declarations must appear before any bindings or expressions",
         ))
     });
-    inline.define(choice((misplaced_import, postfix, r#fn, case, r#if)));
+    inline.define(choice((
+        misplaced_import,
+        postfix,
+        r#fn.clone(),
+        case,
+        r#if,
+    )));
 
     let r#let = let_head
         .clone()
@@ -717,13 +725,9 @@ pub fn expr_and_item_parsers<
         .map_with(|expr, e| Spanned::new(expr, e.span()))
         .labelled("let expression");
 
-    let rec_fn = binding_head
-        .then(fn_parts)
-        .map(|(binder, (params, body))| RecFn {
-            binder,
-            params,
-            body,
-        });
+    let rec_binding = binding_head
+        .then(r#fn.or(template))
+        .map(|(binder, init)| RecBinding { binder, init });
 
     let_bind.define(
         let_patt
@@ -746,7 +750,7 @@ pub fn expr_and_item_parsers<
 
     let_rec_head.define(
         just(Token::Let).ignore_then(
-            rec_fn
+            rec_binding
                 .repeated()
                 .at_least(1)
                 .collect::<Vec<_>>()
@@ -1426,18 +1430,17 @@ mod tests {
     }
 
     #[test]
-    fn test_recursive_let_parses_members_without_separators() {
+    fn test_recursive_let_parses_bindings_without_separators() {
         assert_parse!(
             "let { first = fn(n) later opl 4 left = fn(a, b) { a }
                    opr 2 later = fn(a, b) b } first",
             spanned(SyntaxExpr::LetRec(LetRec {
                 bindings: vec![
-                    RecFn {
+                    RecBinding {
                         binder: spanned("first".into()),
-                        params: spanned(vec!["n".into()]),
-                        body: atom(Expr::Var("later")),
+                        init: function(vec!["n"], var("later")),
                     },
-                    RecFn {
+                    RecBinding {
                         binder: spanned(Binder {
                             name: "left",
                             fixity: Some(Fixity {
@@ -1445,10 +1448,9 @@ mod tests {
                                 precedence: 4
                             })
                         }),
-                        params: spanned(vec!["a".into(), "b".into()]),
-                        body: atom(Expr::Var("a")),
+                        init: function(vec!["a", "b"], var("a")),
                     },
-                    RecFn {
+                    RecBinding {
                         binder: spanned(Binder {
                             name: "later",
                             fixity: Some(Fixity {
@@ -1456,8 +1458,7 @@ mod tests {
                                 precedence: 2
                             })
                         }),
-                        params: spanned(vec!["a".into(), "b".into()]),
-                        body: atom(Expr::Var("b")),
+                        init: function(vec!["a", "b"], var("b")),
                     },
                 ],
                 body: Box::new(var("first")),
@@ -1471,6 +1472,7 @@ mod tests {
             "let {} unit",
             "let { f = 42 } unit",
             "let { f = other } unit",
+            "let { T = @(x) (x, 0)(42) } unit",
             "let { f = fn() unit, g = fn() unit } unit",
             "let { f = fn() unit }",
         ] {
@@ -1489,8 +1491,8 @@ mod tests {
 
     #[test]
     fn test_recursive_let_reports_duplicate_at_second_name() {
-        let src = "let { f = fn() unit opr 2 f = fn(a, b) a } unit";
-        let duplicate = src.find("f = fn(a").unwrap();
+        let src = "let { f = fn() unit opr 2 f = @(a, b) (a, b) } unit";
+        let duplicate = src.find("f = @").unwrap();
         let toks = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
         let errors = expr
@@ -1629,13 +1631,15 @@ mod tests {
 
     #[test]
     fn test_repl_distinguishes_recursive_declarations_from_expressions() {
-        let declaration = "let { f = fn() { let x = 42 x } }";
+        let declaration = "let { T = @(x) x f = fn() { let x = 42 T(x) } }";
         let item = parse_repl_item(declaration).unwrap();
-        let ReplItem::LetRec(members) = item else {
+        let ReplItem::LetRec(bindings) = item else {
             panic!("Expected recursive let declaration, got {item:?}");
         };
-        assert_eq!(members[0].binder.value.name, "f");
-        assert!(matches!(members[0].body.value, SyntaxExpr::Let(_)));
+        assert_eq!(bindings[0].binder.value.name, "T");
+        assert!(matches!(bindings[0].init.value, SyntaxExpr::Template(_)));
+        assert_eq!(bindings[1].binder.value.name, "f");
+        assert!(matches!(bindings[1].init.value, SyntaxExpr::Fn(_)));
 
         let expression = format!("{declaration} f().");
         assert!(matches!(
@@ -1678,6 +1682,10 @@ mod tests {
             (
                 "let {f = fn(){42} opl 2 g = fn(x){x}}",
                 "let { f = fn() { 42 } opl 2 g = fn(x) { x } }",
+            ),
+            (
+                "let {T = @(x)Pair(x,2) Pair = fn(a,b){a}}",
+                "let { T = @(x) Pair(x, 2) Pair = fn(a, b) { a } }",
             ),
         ] {
             assert_eq!(parse_repl_item(src).unwrap().to_string(), expected, "{src}");

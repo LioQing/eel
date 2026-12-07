@@ -65,28 +65,27 @@ pub fn resolve_let<'src>(
     (resolve(expr, expr_specs), scoped_specs)
 }
 
-/// Resolves all members and returns the fixities in scope after the group.
+/// Resolves all recursive initializers and returns the fixities in scope after the group.
 pub fn resolve_let_rec<'src>(
-    members: Vec<RecFn<'src, Spanned<SyntaxExpr<'src>>>>,
+    bindings: Vec<RecBinding<'src, SyntaxExpr<'src>>>,
     specs: &[OpSpec<'src>],
-) -> (Vec<RecFn<'src, Rc<Spanned<Expr<'src>>>>>, Vec<OpSpec<'src>>) {
+) -> (Vec<RecBinding<'src, Expr<'src>>>, Vec<OpSpec<'src>>) {
     let mut scoped_specs = specs.to_vec();
     scoped_specs.extend(
-        members
+        bindings
             .iter()
-            .map(|member| OpSpec::from(member.binder.value)),
+            .map(|binding| OpSpec::from(binding.binder.value)),
     );
 
-    let members = members
+    let bindings = bindings
         .into_iter()
-        .map(|member| RecFn {
-            binder: member.binder,
-            body: resolve_fn_body(&member.params.value, member.body, &scoped_specs),
-            params: member.params,
+        .map(|binding| RecBinding {
+            binder: binding.binder,
+            init: resolve(binding.init, &scoped_specs),
         })
         .collect();
 
-    (members, scoped_specs)
+    (bindings, scoped_specs)
 }
 
 /// Resolves the syntax expression into an expression with operator fixities applied.
@@ -1221,33 +1220,30 @@ mod tests {
     }
 
     #[test]
-    fn test_recursive_group_resolves_forward_fixities_in_members_and_continuation() {
+    fn test_recursive_group_resolves_forward_fixities_in_initializers_and_continuation() {
         let chain = syntax_int_ops(10, &[("sub", 3), ("sub", 2), ("join", 5), ("join", 1)]);
-        let members = vec![
-            RecFn {
+        let bindings = vec![
+            RecBinding {
                 binder: spanned("probe".into()),
-                params: spanned(vec![]),
-                body: chain.clone(),
+                init: syntax_function(vec![], chain.clone()),
             },
-            RecFn {
+            RecBinding {
                 binder: spanned(Binder {
                     name: "sub",
                     fixity: declared(OpAssoc::Right, 4),
                 }),
-                params: spanned(vec!["a".into(), "b".into()]),
-                body: syntax_var("a"),
+                init: syntax_function(vec!["a", "b"], syntax_var("a")),
             },
-            RecFn {
+            RecBinding {
                 binder: spanned(Binder {
                     name: "join",
                     fixity: declared(OpAssoc::Left, 2),
                 }),
-                params: spanned(vec!["a".into(), "b".into()]),
-                body: syntax_var("a"),
+                init: syntax_function(vec!["a", "b"], syntax_var("a")),
             },
         ];
         let syntax = spanned(SyntaxExpr::LetRec(LetRec {
-            bindings: members,
+            bindings,
             body: Box::new(chain),
         }));
         let expr = resolve(
@@ -1261,7 +1257,7 @@ mod tests {
             panic!("Expected recursive let, got {expr:?}");
         };
         let expected = op(op(right_sub_chain(), "join", int(5)), "join", int(1));
-        assert_eq!(*bindings[0].body, expected);
+        assert_eq!(bindings[0].init, function(vec![], expected.clone()));
         assert_eq!(*body, expected);
     }
 
@@ -1277,19 +1273,21 @@ mod tests {
                 ("sub", vec!["a", "b"]),
             ]
             .into_iter()
-            .map(|(name, params)| RecFn {
+            .map(|(name, params)| RecBinding {
                 binder: spanned(Binder {
                     name,
                     fixity: if name == "sub" { fixity } else { None },
                 }),
-                params: spanned(params.into_iter().map(Into::into).collect()),
-                body: sub_chain(),
+                init: syntax_function(params, sub_chain()),
             })
             .collect();
-            let (members, specs) = resolve_let_rec(functions, &[spec("sub", OpAssoc::Right, 7)]);
-            assert_eq!(*members[0].body, left_sub_chain());
-            assert_eq!(*members[1].body, peer_body);
-            assert_eq!(*members[2].body, peer_body);
+            let (bindings, specs) = resolve_let_rec(functions, &[spec("sub", OpAssoc::Right, 7)]);
+            assert_eq!(bindings[0].init, function(vec!["sub"], left_sub_chain()));
+            assert_eq!(bindings[1].init, function(vec![], peer_body.clone()));
+            assert_eq!(
+                bindings[2].init,
+                function(vec!["a", "b"], peer_body.clone())
+            );
             assert_eq!(resolve(sub_chain(), &specs), peer_body);
         }
     }

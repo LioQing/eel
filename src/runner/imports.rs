@@ -426,8 +426,8 @@ fn exported_bindings<'src>(mut expr: &Spanned<Expr<'src>>) -> HashMap<&'src str,
                 body
             }
             Expr::LetRec(LetRec { bindings, body }) => {
-                exports.extend(bindings.iter().map(|member| {
-                    let Binder { name, fixity } = member.binder.value;
+                exports.extend(bindings.iter().map(|binding| {
+                    let Binder { name, fixity } = binding.binder.value;
                     (name, fixity)
                 }));
                 body

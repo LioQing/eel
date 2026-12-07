@@ -1,11 +1,12 @@
-// Each node stores a template that describes its element type.
+// List(@T) matches either variant with element template T.
 let {
+    List = @(T) (Nil(T) | Cons(T, ..))
     Nil = fn(T) unit
-    // T(..) matches the head value; @T compares the tail's template with T.
-    Cons = fn(T, head @ T(..), tail @ (Nil(@T) | Cons(@T, ..))) unit
+    // T(..) checks the head; List(@T) checks the tail's element template.
+    Cons = fn(T, head @ T(..), tail @ List(@T)) unit
 }
 
-let length = fn(xs) case xs {
+let length = fn(xs @ List(..)) case xs {
     Nil(_) => 0
     Cons(_, _, tail) => { 1 + length(tail). }
 }

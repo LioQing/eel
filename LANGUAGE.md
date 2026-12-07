@@ -3,7 +3,7 @@
 For a first program, start with the [README](README.md).
 
 - **Running Eel:** [files and the REPL](#files-and-the-repl), [modules and imports](#modules-and-imports).
-- **Functions:** [definition and application](#defining-and-calling-functions), [field access](#field-access), [recursive groups](#recursive-function-groups).
+- **Functions:** [definition and application](#defining-and-calling-functions), [field access](#field-access), [recursive groups](#recursive-let-groups).
 - **Values and expressions:** [templates](#templates), [primitive literals](#primitive-literals), [patterns](#structs-and-pattern-matching), [tuples](#tuples), [strings](#strings), [operators](#operators).
 - **Working with actions and results:** [monadic binding](#monad-operations), [optional values and results](#optional-values-and-results), [I/O](#io-actions).
 
@@ -696,10 +696,11 @@ if 2 < 3 { 42 } else { 0 }
 // 42
 ```
 
-## Recursive function groups
+## Recursive let groups
 
-Use `let { ... }` when functions need to call each other. Each member can
-call itself or any other member, regardless of declaration order.
+Use `let { ... }` when functions or templates need to refer to each other.
+Each definition can refer to itself or any other binding in the group,
+regardless of declaration order.
 
 ```text
 let {
@@ -710,11 +711,24 @@ even(4).
 // 1
 ```
 
-A group contains one or more `fn` definitions. Use distinct names within
-the group, with no separators between members. The names can shadow outer
-bindings, and a function parameter can shadow a group member in its own
-body. A member's `opl` or `opr` declaration applies throughout the group
-and in the expression that follows it.
+A group contains one or more named `fn` or template (`@(...)`) literals,
+with no separators between bindings. A template's pattern and guard can
+both refer to names in the group:
+
+```eel
+let {
+    Positive = @(n) Box(n) if { n > 0 }
+    Box = fn(n) { n }
+}
+Positive(42).
+// 42
+```
+
+Use distinct names within the group. The names can shadow outer bindings,
+and function parameters and template holes can shadow group bindings in
+function bodies and template guards, respectively. A binding's `opl` or
+`opr` declaration applies throughout the group and in the expression
+that follows it.
 
 See [`fib.eel`](examples/fib.eel) and the other files in [examples/](examples/).
 

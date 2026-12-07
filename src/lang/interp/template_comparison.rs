@@ -8,20 +8,50 @@ pub(super) fn same_template_tag<'src>(
     left: &Value<'src>,
     right: &Value<'src>,
 ) -> Result<bool, Diagnostic> {
+    compare_tags(left, right, None)
+}
+
+fn compare_tags<'src>(
+    left: &Value<'src>,
+    right: &Value<'src>,
+    active: Option<&TemplatePair<'_, 'src>>,
+) -> Result<bool, Diagnostic> {
     match (left, right) {
-        (Value::Template(left), Value::Template(right)) => compare_templates(left, right),
+        (Value::Template(left), Value::Template(right)) => compare_templates(left, right, active),
         _ => Ok(false),
     }
+}
+
+struct TemplatePair<'a, 'src> {
+    left: &'a TemplateValue<'src>,
+    right: &'a TemplateValue<'src>,
+    parent: Option<&'a Self>,
 }
 
 fn compare_templates<'src>(
     left: &TemplateValue<'src>,
     right: &TemplateValue<'src>,
+    active: Option<&TemplatePair<'_, 'src>>,
 ) -> Result<bool, Diagnostic> {
+    // A recursive reference may bring us back to the same pair. Its enclosing
+    // comparison still checks the rest of both definitions for differences.
+    let mut ancestor = active;
+    while let Some(pair) = ancestor {
+        if left.same_definition(pair.left) && right.same_definition(pair.right) {
+            return Ok(true);
+        }
+        ancestor = pair.parent;
+    }
+    let pair = TemplatePair {
+        left,
+        right,
+        parent: active,
+    };
     TemplateComparison {
-        left: &left.env,
-        right: &right.env,
+        left: &left.definition_scope(),
+        right: &right.definition_scope(),
         locals: Vec::new(),
+        active: Some(&pair),
     }
     .template(&left.template, &right.template)
 }
@@ -56,20 +86,21 @@ fn compare_optional<T>(
 fn compare_captured_values<'src>(
     left: &Value<'src>,
     right: &Value<'src>,
+    active: Option<&TemplatePair<'_, 'src>>,
 ) -> Result<bool, Diagnostic> {
     Ok(match (left, right) {
-        (Value::Template(a), Value::Template(b)) => compare_templates(a, b)?,
+        (Value::Template(a), Value::Template(b)) => compare_templates(a, b, active)?,
         (Value::Closure(a), Value::Closure(b)) => {
-            Rc::ptr_eq(&a.group, &b.group) && a.member == b.member
+            Rc::ptr_eq(&a.group, &b.group) && a.closure_index == b.closure_index
         }
         (Value::Struct(a), Value::Struct(b)) if a.ctor == b.ctor => {
             match (builtin::str::contents(a), builtin::str::contents(b)) {
                 (None, None) => match (builtin::tuple::contents(a), builtin::tuple::contents(b)) {
                     (Some(a), Some(b)) => {
-                        compare_pairs(a, b, |a, b| compare_captured_values(a, b))?
+                        compare_pairs(a, b, |a, b| compare_captured_values(a, b, active))?
                     }
                     (None, None) => compare_pairs(&a.args, &b.args, |a, b| {
-                        compare_captured_values(&a.value, &b.value)
+                        compare_captured_values(&a.value, &b.value, active)
                     })?,
                     _ => false,
                 },
@@ -80,7 +111,7 @@ fn compare_captured_values<'src>(
         (Value::PrimCtor(a), Value::PrimCtor(b)) => a == b,
         (Value::Native(NativeValue::Str(a)), Value::Native(NativeValue::Str(b))) => a == b,
         (Value::Native(NativeValue::Tuple(a)), Value::Native(NativeValue::Tuple(b))) => {
-            compare_pairs(a, b, |a, b| compare_captured_values(a, b))?
+            compare_pairs(a, b, |a, b| compare_captured_values(a, b, active))?
         }
         _ => false,
     })
@@ -92,6 +123,7 @@ struct TemplateComparison<'a, 'src> {
     right: &'a Env<'src>,
     // Paired lexical bindings, oldest first. Only template holes may be renamed.
     locals: Vec<(&'src str, &'src str)>,
+    active: Option<&'a TemplatePair<'a, 'src>>,
 }
 
 type TemplateHoles<'a> = Option<(&'a [&'a str], &'a [&'a str])>;
@@ -174,7 +206,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         Ok(match (&a.value, &b.value) {
             (Patt::Var(a), Patt::Var(b)) => same_template_binder(*a, *b, holes),
             (Patt::Wildcard, Patt::Wildcard) | (Patt::Rest, Patt::Rest) => true,
-            (Patt::Lit(a), Patt::Lit(b)) => compare_captured_values(a, b)?,
+            (Patt::Lit(a), Patt::Lit(b)) => compare_captured_values(a, b, self.active)?,
             (Patt::Str(a), Patt::Str(b)) => a == b,
             (Patt::Alias(a), Patt::Alias(b)) => {
                 same_template_binder(a.binder.value, b.binder.value, holes)
@@ -187,12 +219,14 @@ impl<'src> TemplateComparison<'_, 'src> {
                 self.paths(a, b, spans, |a, b| Ok(same_constructor(a, b)))?
             }
             (Patt::TemplateTag(a), Patt::TemplateTag(b)) => {
-                self.paths(a, b, spans, same_template_tag)?
+                self.paths(a, b, spans, |a, b| compare_tags(a, b, self.active))?
             }
             (Patt::Struct(a), Patt::Struct(b)) => {
                 compare_optional(&a.path, &b.path, |a, b| {
                     self.paths(a, b, spans, |a, b| match (a, b) {
-                        (Value::Template(a), Value::Template(b)) => compare_templates(a, b),
+                        (Value::Template(a), Value::Template(b)) => {
+                            compare_templates(a, b, self.active)
+                        }
                         _ => Ok(same_constructor(a, b)),
                     })
                 })? && compare_pairs(&a.args.value, &b.args.value, child)?
@@ -228,10 +262,12 @@ impl<'src> TemplateComparison<'_, 'src> {
 
     fn expr(&self, a: &Spanned<Expr<'src>>, b: &Spanned<Expr<'src>>) -> Result<bool, Diagnostic> {
         if let (Some(l), Some(r)) = (expr_path(&a.value), expr_path(&b.value)) {
-            return self.paths(&l, &r, (a.span, b.span), compare_captured_values);
+            return self.paths(&l, &r, (a.span, b.span), |a, b| {
+                compare_captured_values(a, b, self.active)
+            });
         }
         Ok(match (&a.value, &b.value) {
-            (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b)?,
+            (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b, self.active)?,
             (Expr::Str(a), Expr::Str(b)) => a == b,
             (Expr::Template(a), Expr::Template(b)) => self.template(a, b)?,
             (Expr::Tuple(a), Expr::Tuple(b)) => compare_pairs(a, b, |a, b| self.expr(a, b))?,
@@ -283,7 +319,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                         .push((a.binder.value.name, b.binder.value.name));
                     Ok(a.binder.value == b.binder.value)
                 })? && compare_pairs(&a.bindings, &b.bindings, |a, b| {
-                    scope.function(&a.params, &b.params, &a.body, &b.body)
+                    scope.expr(&a.init, &b.init)
                 })? && scope.expr(&a.body, &b.body)?
             }
             (Expr::Builtin(a), Expr::Builtin(b)) => std::ptr::fn_addr_eq(*a, *b),

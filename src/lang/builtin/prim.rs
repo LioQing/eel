@@ -619,16 +619,17 @@ mod tests {
     fn test_inequality_rejects_unsupported_values() {
         let closure = Value::Closure(Closure {
             name: None,
-            group: Rc::new(ClosureGroup {
-                env: Default::default(),
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: Default::default(),
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec!["x".into()],
                     body: Rc::new(spanned(Expr::Var("x"))),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         });
         let args: StructArgs<'_> = Rc::from([
             StructArg {

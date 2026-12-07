@@ -6,7 +6,9 @@ use crate::lang::declare::*;
 pub fn mark_operator_forwarders(expr: &mut Expr<'_>) {
     if let Expr::LetRec(LetRec { bindings, .. }) = expr {
         for binding in bindings {
-            Rc::make_mut(&mut binding.body).span = (0..0).into();
+            if let Expr::Fn(FnExpr { body, .. }) = &mut binding.init.value {
+                Rc::make_mut(body).span = (0..0).into();
+            }
         }
     }
 }
@@ -72,8 +74,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             Expr::LetRec(LetRec { bindings, body }) => {
                 for binding in bindings {
                     binding.binder.span = span;
-                    set_param_spans(&mut binding.params, span);
-                    set_expr_span(Rc::make_mut(&mut binding.body), span);
+                    set_expr_span(&mut binding.init, span);
                 }
                 set_expr_span(body, span);
             }
@@ -168,16 +169,17 @@ mod tests {
             name,
             Value::Closure(Closure {
                 name: Some(name),
-                group: Rc::new(ClosureGroup {
-                    env: Default::default(),
-                    members: Box::new([ClosureDef {
+                group: Rc::new(RecursionGroup {
+                    outer_env: Default::default(),
+                    templates: Box::default(),
+                    closures: Box::new([ClosureDef {
                         id: DefinitionId::Builtin(name),
                         rec_name: None,
                         params: params.into_iter().map(Into::into).collect(),
                         body: Rc::new(Spanned::new(body.value, 0..0)),
                     }]),
                 }),
-                member: 0,
+                closure_index: 0,
             }),
         )
     }

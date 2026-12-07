@@ -45,16 +45,17 @@ fn closure<'src>(
 ) -> Value<'src> {
     Value::Closure(Closure {
         name: Some(name),
-        group: Rc::new(ClosureGroup {
-            env,
-            members: Box::new([ClosureDef {
+        group: Rc::new(RecursionGroup {
+            outer_env: env,
+            templates: Box::default(),
+            closures: Box::new([ClosureDef {
                 id: DefinitionId::Builtin(name),
                 rec_name: None,
                 params,
                 body: Rc::new(Spanned::new(body, 0..0)),
             }]),
         }),
-        member: 0,
+        closure_index: 0,
     })
 }
 
@@ -138,16 +139,17 @@ mod tests {
             value,
             Value::Closure(Closure {
                 name: Some("b"),
-                group: Rc::new(ClosureGroup {
-                    env: Default::default(),
-                    members: Box::new([ClosureDef {
+                group: Rc::new(RecursionGroup {
+                    outer_env: Default::default(),
+                    templates: Box::default(),
+                    closures: Box::new([ClosureDef {
                         id: DefinitionId::Builtin("b"),
                         rec_name: None,
                         params: vec!["a".into(), "b".into()],
                         body: Rc::new(expected),
                     }]),
                 }),
-                member: 0,
+                closure_index: 0,
             })
         );
     }

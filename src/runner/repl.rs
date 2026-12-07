@@ -20,7 +20,7 @@ use super::{
 
 const HELP: &str = "\
 Enter an expression to evaluate it, `let pattern = expression` to bind the matched names,
-`let { foo = fn(...) ... bar = fn(...) ... }` to define a recursive function group.
+or `let { ... }` to bind a recursive group of functions and templates.
 Use `import path` or `import path.{ name, other }` at the start of a submission.
 :help       Show this help
 :quit, :q   Exit the REPL
@@ -202,9 +202,9 @@ impl<'src> Session<'src> {
                 specs = next_specs;
                 None
             }
-            Some(ReplItem::LetRec(members)) => {
-                let (members, next_specs) = fixity::resolve_let_rec(members, &specs);
-                interp::bind_rec_group(&members, &mut env)
+            Some(ReplItem::LetRec(bindings)) => {
+                let (bindings, next_specs) = fixity::resolve_let_rec(bindings, &specs);
+                interp::bind_rec_group(&bindings, &mut env)
                     .map_err(|error| SubmitError::Diagnostics(vec![error]))?;
                 specs = next_specs;
                 None
@@ -395,11 +395,13 @@ mod tests {
 
         let group = "let {
             first = fn() { 10 sub 3 sub 2 }
+            T = @(n) n if { n == first(). }
             opr 2 sub = fn(a, b) { a - b }
         }";
         assert!(submit(&mut session, group).unwrap().is_none());
         assert_result(&mut session, "it", 42);
         assert_result(&mut session, "first().", 9);
+        assert_result(&mut session, "T(9)", 9);
         assert_result(&mut session, "10 sub 3 sub 2", 9);
     }
 
@@ -413,6 +415,7 @@ mod tests {
         for group in [
             "let { opl 2 sub = fn(a, b) { a + b } fresh = fn() 0 sub = fn() 0 }",
             "let { opl 2 sub = fn(a, b) { a + b } fresh = fn() 0 bad = 0 }",
+            "let { opl 2 sub = fn(a, b) { a + b } fresh = @(x) x opl 2 bad = @(x) x }",
         ] {
             expect_diagnostics(&mut session, group);
         }

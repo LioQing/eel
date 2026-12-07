@@ -14,7 +14,7 @@ fn test_mutual_recursion_works_in_both_declaration_orders() {
 }
 
 #[test]
-fn test_escaped_group_member_keeps_original_peers_and_struct_names() {
+fn test_escaped_recursive_closure_keeps_original_peers_and_struct_names() {
     assert_returned(
         "let alias = {
              let peer = fn(n) { 0 }
@@ -63,7 +63,7 @@ fn test_group_parameter_shadows_peer() {
 }
 
 #[test]
-fn test_group_members_use_later_operators_with_independent_fixities() {
+fn test_recursive_closures_use_later_operators_with_independent_fixities() {
     assert_returned(
         "let {
              first = fn() { 10 sub 3 sub 2 join 5 join 1 }
@@ -72,5 +72,70 @@ fn test_group_members_use_later_operators_with_independent_fixities() {
          }
          first().",
         47,
+    );
+}
+
+#[test]
+fn test_template_and_function_can_reference_each_other_in_either_order() {
+    let template = "Make = @(n) Box(n) if { accepts(n). }";
+    let function = "accepts = fn(n) {
+        case n { 0 => true _ => case Box(n - 1) { Make(_) => true _ => false } }
+    }";
+    for (first, second) in [(template, function), (function, template)] {
+        assert_returned(
+            &format!(
+                "let {{ {first} {second} Box = fn(n) n }}
+                 let Make(n) = Make(2) n + 40"
+            ),
+            42,
+        );
+    }
+}
+
+#[test]
+fn test_escaped_templates_keep_peers_for_construction_and_matching() {
+    assert_returned(
+        "let T = {
+             let { T = @(x) (1, Peer(x)) Peer = @(x) (0, x) }
+             T
+         }
+         let Peer = @(x) (2, x)
+         let T(x) = (1, (0, 40))
+         let (1, (0, y)) = T(2)
+         x + y",
+        42,
+    );
+}
+
+#[test]
+fn test_recursive_template_can_match_finite_nested_values() {
+    assert_returned(
+        "let { Nested = @(x) ((0, x) | (1, Nested(x))) }
+         let Nested(x) = (1, (1, (0, 42))) x",
+        42,
+    );
+}
+
+#[test]
+fn test_template_tag_comparison_terminates_on_recursive_references() {
+    assert_returned(
+        "let { A = @() (@A, 1) B = @() (@B, 1) C = @() (@C, 2) }
+         case A { @C => 0 @B => 42 }",
+        42,
+    );
+}
+
+#[test]
+fn test_templates_use_and_provide_group_fixities() {
+    assert_returned(
+        "let {
+             Check = @(n) n if { n sub 3 sub 2 == 9 }
+             make = fn() { Check(10) join 11 * 2 }
+             opr 30 sub = fn(a, b) { a - b }
+             opl 90 join = @(a, b) Pair(a, b)
+             Pair = fn(a, b) { a + b }
+         }
+         make().",
+        42,
     );
 }

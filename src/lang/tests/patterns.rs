@@ -658,7 +658,7 @@ fn test_earlier_parameters_shadow_constructors_only_in_patterns() {
 }
 
 #[test]
-fn test_recursive_member_patterns_use_peers_and_nested_operator_fixity() {
+fn test_recursive_closure_parameter_patterns_use_peers_and_nested_operator_fixity() {
     assert_returned(
         "let {
             apply = fn(Tag((opr 1 sub, n))) { n sub 3 sub 2 }

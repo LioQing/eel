@@ -6,15 +6,35 @@ mod template_comparison;
 
 use self::template_comparison::same_template_tag;
 
-fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<ClosureGroup<'src>>) {
-    for (member, def) in group.members.iter().enumerate() {
-        if let Some(name) = def.rec_name {
+fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<RecursionGroup<'src>>) {
+    for (closure_index, closure_def) in group.closures.iter().enumerate() {
+        if let Some(name) = closure_def.rec_name {
             let closure = Value::Closure(Closure {
                 name: Some(name),
                 group: Rc::clone(group),
-                member,
+                closure_index,
             });
             env.insert_mut(name, Rc::new(closure));
+        }
+    }
+    for template_def in &group.templates {
+        let template = Value::Template(TemplateValue {
+            template: Rc::clone(&template_def.template),
+            scope: TemplateScope::Recursive(Rc::clone(group)),
+        });
+        env.insert_mut(template_def.name, Rc::new(template));
+    }
+}
+
+impl<'src> TemplateValue<'src> {
+    fn definition_scope(&self) -> Env<'src> {
+        match &self.scope {
+            TemplateScope::Captured(env) => env.clone(),
+            TemplateScope::Recursive(group) => {
+                let mut env = group.outer_env.clone();
+                insert_recursive_bindings(&mut env, group);
+                env
+            }
         }
     }
 }
@@ -48,7 +68,7 @@ fn prepare_closure_call<'src, T>(
     }
 
     let body = builtin::with_span(Rc::clone(body), callee_span);
-    let mut applied_env = closure.group.env.clone();
+    let mut applied_env = closure.group.outer_env.clone();
     insert_recursive_bindings(&mut applied_env, &closure.group);
 
     let mut param_names = Vec::new();
@@ -129,7 +149,7 @@ pub fn field_scope<'src>(
             }
             Expr::LetRec(LetRec { bindings, body }) => {
                 bind_rec_group(bindings, &mut applied_env)?;
-                names.extend(bindings.iter().map(|member| member.binder.value.name));
+                names.extend(bindings.iter().map(|binding| binding.binder.value.name));
                 body
             }
             _ => break,
@@ -241,9 +261,7 @@ fn resolve_path<'src>(
 
 fn same_constructor<'src>(left: &Value<'src>, right: &Value<'src>) -> bool {
     match (left, right) {
-        (Value::Template(l), Value::Template(r)) => {
-            Rc::ptr_eq(&l.template, &r.template) && l.env.ptr_eq(&r.env)
-        }
+        (Value::Template(l), Value::Template(r)) => l.same_definition(r),
         _ => constructor_id(left).is_some_and(|id| Some(id) == constructor_id(right)),
     }
 }
@@ -277,7 +295,7 @@ fn match_closure_signature<'src>(
         return Ok(false);
     };
 
-    let mut scope = closure.group.env.clone();
+    let mut scope = closure.group.outer_env.clone();
     insert_recursive_bindings(&mut scope, &closure.group);
 
     let mut start = 0;
@@ -396,15 +414,11 @@ fn match_patt<'src>(
                 Err(err) => Err(err),
             })
         }
-        (
-            Patt::FnSignature(query),
-            Value::Template(TemplateValue {
-                template,
-                env: scope,
-            }),
-        ) => {
-            for (q, _) in align_fields(query, template.params.len())? {
-                match match_signature(&q.value, &Patt::Wildcard, env, scope) {
+        (Patt::FnSignature(query), Value::Template(value)) => {
+            let fields = align_fields(query, value.template.params.len())?;
+            let scope = value.definition_scope();
+            for (q, _) in fields {
+                match match_signature(&q.value, &Patt::Wildcard, env, &scope) {
                     Ok(true) => (),
                     Ok(false) => return None,
                     Err(err) => return Some(Err(err)),
@@ -463,21 +477,19 @@ fn match_patt<'src>(
                 _ => None,
             };
 
-            let args = if let Some(Value::Template(TemplateValue {
-                template,
-                env: scope,
-            })) = callee.as_deref()
-            {
+            let args = if let Some(Value::Template(value_def)) = callee.as_deref() {
                 if patt.members.is_some() {
                     return None;
                 }
 
-                let bindings = match match_patt(&template.pattern, value, scope)? {
+                let template = &value_def.template;
+                let scope = value_def.definition_scope();
+                let bindings = match match_patt(&template.pattern, value, &scope)? {
                     Ok(holes) => holes,
                     Err(err) => return Some(Err(err)),
                 };
 
-                let mut holes = scope.clone();
+                let mut holes = scope;
                 insert_bindings(&mut holes, bindings);
 
                 if let Some(guard) = &template.guard {
@@ -689,7 +701,8 @@ fn apply_function<'src, T>(
             call_span,
             callee_span,
         )?)),
-        Value::Template(TemplateValue { template, env }) => {
+        Value::Template(value_def) => {
+            let template = &value_def.template;
             if !template.constructible {
                 return Err(Diagnostic::new(
                     call_span,
@@ -707,12 +720,13 @@ fn apply_function<'src, T>(
                 ));
             }
 
-            let mut holes = env.clone();
+            let scope = value_def.definition_scope();
+            let mut holes = scope.clone();
             for (name, arg) in template.params.iter().zip(args) {
                 holes.insert_mut(*name, evaluate(arg)?.0);
             }
 
-            let value = fill_template(&template.pattern, &holes, env)?;
+            let value = fill_template(&template.pattern, &holes, &scope)?;
             if let Some(guard) = &template.guard
                 && !eval_guard(guard, holes)?
             {
@@ -753,16 +767,17 @@ pub fn bind<'src>(
     let v = match &expr.value {
         Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
             name: Some(binder.name),
-            group: Rc::new(ClosureGroup {
-                env: env.clone(),
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: env.clone(),
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     rec_name: Some(binder.name),
                     id: DefinitionId::Source(params.span),
                     params: params.value.clone(),
                     body: Rc::clone(body),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         }),
         _ => {
             let mut v = eval(expr, env.clone())?;
@@ -781,32 +796,44 @@ pub fn bind<'src>(
     Ok(())
 }
 
-/// Evaluates the expression in the old environment and installs it on success.
+/// Validates all definitions before installing any recursive bindings.
 pub fn bind_rec_group<'src>(
-    members: &[RecFn<'src, Rc<Spanned<Expr<'src>>>>],
+    bindings: &[RecBinding<'src, Expr<'src>>],
     env: &mut Env<'src>,
 ) -> Result<(), Diagnostic> {
-    for member in members {
-        if member.binder.value.fixity.is_some() {
-            validate_operator_arity(
-                Some(member.binder.value.name),
-                member.params.value.len(),
-                member.params.span,
-            )?;
+    let mut closures = Vec::new();
+    let mut templates = Vec::new();
+    for binding in bindings {
+        let Binder { name, fixity } = binding.binder.value;
+        match &binding.init.value {
+            Expr::Fn(FnExpr { params, body }) => {
+                if fixity.is_some() {
+                    validate_operator_arity(Some(name), params.value.len(), params.span)?;
+                }
+                closures.push(ClosureDef {
+                    rec_name: Some(name),
+                    id: DefinitionId::Source(params.span),
+                    params: params.value.clone(),
+                    body: Rc::clone(body),
+                });
+            }
+            Expr::Template(template) => {
+                if fixity.is_some() {
+                    validate_operator_arity(Some(name), template.params.len(), binding.init.span)?;
+                }
+                templates.push(TemplateDef {
+                    name,
+                    template: Rc::clone(template),
+                });
+            }
+            _ => unreachable!("recursive initializer must be a function or template"),
         }
     }
 
-    let group = Rc::new(ClosureGroup {
-        env: env.clone(),
-        members: members
-            .iter()
-            .map(|member| ClosureDef {
-                rec_name: Some(member.binder.value.name),
-                id: DefinitionId::Source(member.params.span),
-                params: member.params.value.clone(),
-                body: Rc::clone(&member.body),
-            })
-            .collect(),
+    let group = Rc::new(RecursionGroup {
+        outer_env: env.clone(),
+        closures: closures.into_boxed_slice(),
+        templates: templates.into_boxed_slice(),
     });
 
     insert_recursive_bindings(env, &group);
@@ -856,7 +883,7 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
         Expr::Lit(v) => v.clone(),
         Expr::Template(template) => Value::Template(TemplateValue {
             template: Rc::clone(template),
-            env,
+            scope: TemplateScope::Captured(env),
         }),
         Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
         Expr::Var(x) => env
@@ -891,16 +918,17 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
         },
         Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
             name: None,
-            group: Rc::new(ClosureGroup {
-                env,
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: env,
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     rec_name: None,
                     id: DefinitionId::Source(params.span),
                     params: params.value.clone(),
                     body: Rc::clone(body),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         }),
         Expr::If(If {
             condition,
@@ -1147,16 +1175,17 @@ mod tests {
                 "id",
                 Value::Closure(Closure {
                     name: Some("id"),
-                    group: Rc::new(ClosureGroup {
-                        env: Default::default(),
-                        members: Box::new([ClosureDef {
+                    group: Rc::new(RecursionGroup {
+                        outer_env: Default::default(),
+                        templates: Box::default(),
+                        closures: Box::new([ClosureDef {
                             id: DefinitionId::Source((0..0).into()),
                             rec_name: None,
                             params: vec!["y".into()],
                             body: Rc::new(spanned(Expr::Var("y"))),
                         }]),
                     }),
-                    member: 0,
+                    closure_index: 0,
                 }),
             ),
         ]);
@@ -1172,16 +1201,17 @@ mod tests {
         let body = Rc::new(Spanned::new(Expr::Var("y"), 8..9));
         let id = Value::Closure(Closure {
             name: Some("id"),
-            group: Rc::new(ClosureGroup {
-                env: Default::default(),
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: Default::default(),
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: Some("id"),
                     params: vec!["y".into()],
                     body: Rc::clone(&body),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         });
         let env = env_from([
             ("x", Value::Prim(Prim::Int(42))),
@@ -1265,16 +1295,17 @@ mod tests {
             env.clone(),
             Value::Closure(Closure {
                 name: None,
-                group: Rc::new(ClosureGroup {
-                    env,
-                    members: Box::new([ClosureDef {
+                group: Rc::new(RecursionGroup {
+                    outer_env: env,
+                    templates: Box::default(),
+                    closures: Box::new([ClosureDef {
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: None,
                         params: vec!["y".into()],
                         body: Rc::new(spanned(Expr::Var("y"))),
                     }]),
                 }),
-                member: 0,
+                closure_index: 0,
             }),
         );
     }
@@ -1296,15 +1327,15 @@ mod tests {
             &first.definition().body,
             &second.definition().body
         ));
-        let first = &first.group.env;
+        let first = &first.group.outer_env;
         assert!(first.ptr_eq(&env));
-        assert!(second.group.env.ptr_eq(first));
+        assert!(second.group.outer_env.ptr_eq(first));
 
         let shadow = binding("x", int(42), function);
         let Value::Closure(shadowed) = eval(&shadow, env.clone()).unwrap() else {
             panic!("expected a closure");
         };
-        let shadowed = &shadowed.group.env;
+        let shadowed = &shadowed.group.outer_env;
         assert!(!shadowed.ptr_eq(first));
         assert_eq!(first.get("x").unwrap().as_ref(), &Value::Prim(Prim::Int(1)));
         assert_eq!(
@@ -1336,7 +1367,7 @@ mod tests {
             let Value::Closure(closure) = eval(&force, env.clone()).unwrap() else {
                 panic!("expected a closure");
             };
-            assert!(closure.group.env.ptr_eq(applied_env));
+            assert!(closure.group.outer_env.ptr_eq(applied_env));
         }
     }
 
@@ -1414,16 +1445,17 @@ mod tests {
             env.clone(),
             Value::Closure(Closure {
                 name: Some("id"),
-                group: Rc::new(ClosureGroup {
-                    env,
-                    members: Box::new([ClosureDef {
+                group: Rc::new(RecursionGroup {
+                    outer_env: env,
+                    templates: Box::default(),
+                    closures: Box::new([ClosureDef {
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: Some("id"),
                         params: vec!["y".into()],
                         body: Rc::new(spanned(Expr::Var("y"))),
                     }]),
                 }),
-                member: 0,
+                closure_index: 0,
             }),
         );
     }
@@ -1557,16 +1589,17 @@ mod tests {
     fn test_caller_bindings_do_not_replace_lexical_bindings() {
         let closure = Value::Closure(Closure {
             name: Some("f"),
-            group: Rc::new(ClosureGroup {
-                env: env_from([("x", Value::Prim(Prim::Int(42)))]),
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: env_from([("x", Value::Prim(Prim::Int(42)))]),
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec![],
                     body: Rc::new(var("x")),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         });
         let expr = evaluate(call(var("f"), vec![]));
         assert_eval(
@@ -1580,16 +1613,17 @@ mod tests {
     fn test_parameters_shadow_captured_bindings() {
         let closure = Value::Closure(Closure {
             name: Some("make"),
-            group: Rc::new(ClosureGroup {
-                env: env_from([("x", Value::Prim(Prim::Int(99)))]),
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: env_from([("x", Value::Prim(Prim::Int(99)))]),
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec!["x".into()],
                     body: Rc::new(function(vec![], var("x"))),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         });
         let expr = binding(
             "f",
@@ -1719,30 +1753,41 @@ mod tests {
 
     #[test]
     fn test_recursive_group_outlives_scope_but_drops_with_last_reference() {
-        let members = [
-            RecFn {
+        let body = Rc::new(call(var("second"), vec![]));
+        let bindings = [
+            RecBinding {
                 binder: spanned("first".into()),
-                params: spanned(vec![]),
-                body: Rc::new(evaluate(call(var("second"), vec![]))),
+                init: spanned(Expr::Fn(FnExpr {
+                    params: spanned(vec![]),
+                    body: Rc::clone(&body),
+                })),
             },
-            RecFn {
+            RecBinding {
                 binder: spanned("second".into()),
-                params: spanned(vec![]),
-                body: Rc::new(var("base")),
+                init: spanned(Expr::Template(Rc::new(Template {
+                    pattern: spanned(Patt::Lit(Value::Prim(Prim::Int(42)))),
+                    params: vec![],
+                    constructible: true,
+                    guard: Some(Box::new(var("base"))),
+                }))),
             },
         ];
-        let mut env = env_from([("base", Value::Prim(Prim::Int(42)))]);
-        bind_rec_group(&members, &mut env).unwrap();
+        let mut env = env_from([("base", Value::Prim(Prim::Bool(true)))]);
+        bind_rec_group(&bindings, &mut env).unwrap();
         let Value::Closure(first) = env.get("first").unwrap().as_ref() else {
-            panic!("expected a group member");
+            panic!("expected a recursive closure");
         };
-        let Value::Closure(second) = env.get("second").unwrap().as_ref() else {
-            panic!("expected a group member");
+        let Value::Template(TemplateValue {
+            scope: TemplateScope::Recursive(second_group),
+            ..
+        }) = env.get("second").unwrap().as_ref()
+        else {
+            panic!("expected a recursive template");
         };
-        assert!(Rc::ptr_eq(&first.group, &second.group));
-        assert!(Rc::ptr_eq(&first.definition().body, &members[0].body));
-        assert!(first.group.env.get("first").is_none());
-        assert!(first.group.env.get("second").is_none());
+        assert!(Rc::ptr_eq(&first.group, second_group));
+        assert!(Rc::ptr_eq(&first.definition().body, &body));
+        assert!(first.group.outer_env.get("first").is_none());
+        assert!(first.group.outer_env.get("second").is_none());
         let group = Rc::downgrade(&first.group);
 
         let deferred = eval(&call(var("first"), vec![]), env).unwrap();
@@ -1783,16 +1828,17 @@ mod tests {
     fn test_caller_cannot_supply_missing_lexical_binding() {
         let closure = Value::Closure(Closure {
             name: Some("f"),
-            group: Rc::new(ClosureGroup {
-                env: Default::default(),
-                members: Box::new([ClosureDef {
+            group: Rc::new(RecursionGroup {
+                outer_env: Default::default(),
+                templates: Box::default(),
+                closures: Box::new([ClosureDef {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec![],
                     body: Rc::new(Spanned::new(Expr::Var("x"), 12..13)),
                 }]),
             }),
-            member: 0,
+            closure_index: 0,
         });
         let expr = evaluate(call(var("f"), vec![]));
         assert_eq!(

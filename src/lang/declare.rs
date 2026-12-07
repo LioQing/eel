@@ -100,25 +100,31 @@ fn fmt_tuple(
 
 fn fmt_let_rec<'src>(
     f: &mut fmt::Formatter<'_>,
-    bindings: &[RecFn<'src, Spanned<SyntaxExpr<'src>>>],
+    bindings: &[RecBinding<'src, SyntaxExpr<'src>>],
 ) -> fmt::Result {
     write!(f, "let {{")?;
     for binding in bindings {
-        write!(
-            f,
-            " {} = fn({}) {{ {} }}",
-            binding.binder.value,
-            binding
-                .params
-                .value
-                .iter()
-                .map(|p| p.value.to_string())
-                .collect::<Vec<_>>()
-                .join(", "),
-            binding.body.value,
-        )?;
+        write!(f, " {} = ", binding.binder.value)?;
+        match &binding.init.value {
+            SyntaxExpr::Fn(FnExpr { params, body }) => {
+                fmt_fn_head(f, params)?;
+                write!(f, " {{ {} }}", body.value)?;
+            }
+            init => write!(f, "{init}")?,
+        }
     }
     write!(f, " }}")
+}
+
+fn fmt_fn_head(f: &mut fmt::Formatter<'_>, params: &Params<'_>) -> fmt::Result {
+    write!(f, "fn(")?;
+    for (index, param) in params.value.iter().enumerate() {
+        if index > 0 {
+            write!(f, ", ")?;
+        }
+        write!(f, "{}", param.value)?;
+    }
+    write!(f, ")")
 }
 
 mod lex {
@@ -744,17 +750,15 @@ mod parse {
         use super::*;
 
         #[derive(Debug, Clone, PartialEq)]
-        pub struct RecFn<'src, Body> {
+        pub struct RecBinding<'src, E> {
             pub binder: Spanned<Binder<'src>>,
-            pub params: Params<'src>,
-            pub body: Body,
+            // The grammar restricts this to function and template literals.
+            pub init: Spanned<E>,
         }
 
-        impl<Body: SpanlessPartialEq> SpanlessPartialEq for RecFn<'_, Body> {
+        impl<E: SpanlessPartialEq> SpanlessPartialEq for RecBinding<'_, E> {
             fn spanless_eq(&self, other: &Self) -> bool {
-                self.binder.spanless_eq(&other.binder)
-                    && self.params.spanless_eq(&other.params)
-                    && self.body.spanless_eq(&other.body)
+                self.binder.spanless_eq(&other.binder) && self.init.spanless_eq(&other.init)
             }
         }
 
@@ -771,12 +775,12 @@ mod parse {
         }
 
         #[derive(Debug, Clone, PartialEq)]
-        pub struct LetRec<'src, E, FnBody> {
-            pub bindings: Vec<RecFn<'src, FnBody>>,
+        pub struct LetRec<'src, E> {
+            pub bindings: Vec<RecBinding<'src, E>>,
             pub body: Box<Spanned<E>>,
         }
 
-        impl<E: SpanlessPartialEq, FnBody: SpanlessPartialEq> SpanlessPartialEq for LetRec<'_, E, FnBody> {
+        impl<E: SpanlessPartialEq> SpanlessPartialEq for LetRec<'_, E> {
             fn spanless_eq(&self, other: &Self) -> bool {
                 self.bindings.spanless_eq(&other.bindings) && self.body.spanless_eq(&other.body)
             }
@@ -821,7 +825,7 @@ mod parse {
         pub enum ReplItem<'src> {
             Expr(Spanned<SyntaxExpr<'src>>),
             Let(LetItem<'src>),
-            LetRec(Vec<RecFn<'src, Spanned<SyntaxExpr<'src>>>>),
+            LetRec(Vec<RecBinding<'src, SyntaxExpr<'src>>>),
         }
 
         impl fmt::Display for ReplItem<'_> {
@@ -862,7 +866,7 @@ mod parse {
             Ops(Ops<'src>),
             LetBind(LetBind<'src>),
             Let(Let<'src, Self>),
-            LetRec(LetRec<'src, Self, Spanned<Self>>),
+            LetRec(LetRec<'src, Self>),
         }
 
         impl<'src> fmt::Display for SyntaxExpr<'src> {
@@ -885,17 +889,8 @@ mod parse {
                     ),
                     SyntaxExpr::Eval(expr) => write!(f, "{expr}"),
                     SyntaxExpr::Fn(FnExpr { params, body }) => {
-                        write!(
-                            f,
-                            "fn({}) {{{}}}",
-                            params
-                                .value
-                                .iter()
-                                .map(|p| p.value.to_string())
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                            body.value,
-                        )
+                        fmt_fn_head(f, params)?;
+                        write!(f, " {{{}}}", body.value)
                     }
                     SyntaxExpr::If(expr) => write!(f, "{expr}"),
                     SyntaxExpr::Case(expr) => write!(f, "{expr}"),
@@ -952,20 +947,24 @@ mod fixity {
     #[derive(Debug, Clone, PartialEq)]
     pub struct Closure<'src> {
         pub name: Option<&'src str>, // Display and struct name
-        pub group: Rc<ClosureGroup<'src>>,
-        pub member: usize,
+        pub group: Rc<RecursionGroup<'src>>,
+        pub closure_index: usize,
     }
 
     impl<'src> Closure<'src> {
         pub fn definition(&self) -> &ClosureDef<'src> {
-            &self.group.members[self.member]
+            &self.group.closures[self.closure_index]
         }
     }
 
+    /// Shared definitions for a recursive `let` group or a standalone closure.
+    /// Stores definitions, not callable values that would point back to the group.
     #[derive(Debug, PartialEq)]
-    pub struct ClosureGroup<'src> {
-        pub env: Env<'src>,
-        pub members: Box<[ClosureDef<'src>]>,
+    pub struct RecursionGroup<'src> {
+        // Captured before installing the group's recursive bindings.
+        pub outer_env: Env<'src>,
+        pub closures: Box<[ClosureDef<'src>]>,
+        pub templates: Box<[TemplateDef<'src>]>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -984,10 +983,33 @@ mod fixity {
         pub body: Rc<Spanned<Expr<'src>>>,
     }
 
+    #[derive(Debug, PartialEq)]
+    pub struct TemplateDef<'src> {
+        pub name: &'src str,
+        pub template: Rc<Template<'src, Expr<'src>>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum TemplateScope<'src> {
+        Captured(Env<'src>),
+        Recursive(Rc<RecursionGroup<'src>>),
+    }
+
     #[derive(Debug, Clone, PartialEq)]
     pub struct TemplateValue<'src> {
         pub template: Rc<Template<'src, Expr<'src>>>,
-        pub env: Env<'src>,
+        pub scope: TemplateScope<'src>,
+    }
+
+    impl TemplateValue<'_> {
+        pub fn same_definition(&self, other: &Self) -> bool {
+            Rc::ptr_eq(&self.template, &other.template)
+                && match (&self.scope, &other.scope) {
+                    (TemplateScope::Captured(a), TemplateScope::Captured(b)) => a.ptr_eq(b),
+                    (TemplateScope::Recursive(a), TemplateScope::Recursive(b)) => Rc::ptr_eq(a, b),
+                    _ => false,
+                }
+        }
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -1201,7 +1223,7 @@ mod fixity {
         If(If<Self>),
         Case(Case<'src, Self>),
         Let(Let<'src, Self>),
-        LetRec(LetRec<'src, Self, Rc<Spanned<Self>>>),
+        LetRec(LetRec<'src, Self>),
         Scope(Box<Spanned<Self>>),
         Builtin(fn(&Spanned<Expr<'src>>, &Env<'src>) -> Result<Value<'src>, Diagnostic>),
     }
@@ -1240,16 +1262,7 @@ mod fixity {
                     }
                 }
                 Expr::Fn(FnExpr { params, body }) => {
-                    write!(
-                        f,
-                        "fn({})",
-                        params
-                            .value
-                            .iter()
-                            .map(|p| p.value.to_string())
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    )?;
+                    fmt_fn_head(f, params)?;
                     if matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                         Ok(())
                     } else {
@@ -1264,20 +1277,15 @@ mod fixity {
                 Expr::LetRec(LetRec { bindings, body }) => {
                     write!(f, "let {{")?;
                     for binding in bindings {
-                        write!(
-                            f,
-                            " {} = fn({})",
-                            binding.binder.value,
-                            binding
-                                .params
-                                .value
-                                .iter()
-                                .map(|p| p.value.to_string())
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                        )?;
-                        if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
-                            write!(f, " {{ {} }}", body.value)?
+                        write!(f, " {} = ", binding.binder.value)?;
+                        match &binding.init.value {
+                            Expr::Fn(FnExpr { params, body }) => {
+                                fmt_fn_head(f, params)?;
+                                if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
+                                    write!(f, " {{ {} }}", body.value)?;
+                                }
+                            }
+                            init => write!(f, "{init}")?,
                         }
                     }
                     write!(f, " }} {}", body.value)

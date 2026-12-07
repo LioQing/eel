@@ -1,0 +1,386 @@
+use super::*;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure<'src> {
+    pub name: Option<&'src str>, // Display and struct name
+    pub group: Rc<RecursionGroup<'src>>,
+    pub closure_index: usize,
+}
+
+impl<'src> Closure<'src> {
+    pub fn definition(&self) -> &ClosureDef<'src> {
+        &self.group.closures[self.closure_index]
+    }
+}
+
+/// Shared definitions for a recursive `let` group or a standalone closure.
+/// Stores definitions, not callable values that would point back to the group.
+#[derive(Debug, PartialEq)]
+pub struct RecursionGroup<'src> {
+    // Captured before installing the group's recursive bindings.
+    pub outer_env: Env<'src>,
+    pub closures: Box<[ClosureDef<'src>]>,
+    pub templates: Box<[TemplateDef<'src>]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefinitionId<'src> {
+    Source(Span),
+    Module(Span),
+    Builtin(&'src str),
+    Primitive(PrimType),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ClosureDef<'src> {
+    pub id: DefinitionId<'src>,
+    pub rec_name: Option<&'src str>,
+    pub params: Vec<Spanned<Patt<'src>>>,
+    pub body: Rc<Spanned<Expr<'src>>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct TemplateDef<'src> {
+    pub name: &'src str,
+    pub template: Rc<Template<'src, Expr<'src>>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TemplateScope<'src> {
+    Captured(Env<'src>),
+    Recursive(Rc<RecursionGroup<'src>>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateValue<'src> {
+    pub template: Rc<Template<'src, Expr<'src>>>,
+    pub scope: TemplateScope<'src>,
+}
+
+impl TemplateValue<'_> {
+    pub fn same_definition(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.template, &other.template)
+            && match (&self.scope, &other.scope) {
+                (TemplateScope::Captured(a), TemplateScope::Captured(b)) => a.ptr_eq(b),
+                (TemplateScope::Recursive(a), TemplateScope::Recursive(b)) => Rc::ptr_eq(a, b),
+                _ => false,
+            }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Struct<'src> {
+    pub ctor: DefinitionId<'src>,
+    pub name: Option<&'src str>,
+    pub body: Rc<Spanned<Expr<'src>>>,
+    pub args: StructArgs<'src>,
+    pub applied_env: Env<'src>,
+    // Parameters for calls, or imported namespaces for modules. Other
+    // captured names are not exposed as fields.
+    pub initial_fields: Rc<[&'src str]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimType {
+    Unit,
+    Float,
+    Int,
+    Uint,
+    Char,
+    Bool,
+}
+
+impl PrimType {
+    pub fn constructor_name(self) -> &'static str {
+        match self {
+            Self::Unit => "Unit",
+            Self::Float => "Float",
+            Self::Int => "Int",
+            Self::Uint => "Uint",
+            Self::Char => "Char",
+            Self::Bool => "Bool",
+        }
+    }
+}
+
+impl fmt::Display for PrimType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unit => "unit",
+            Self::Float => "float",
+            Self::Int => "int",
+            Self::Uint => "uint",
+            Self::Char => "char",
+            Self::Bool => "bool",
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Prim {
+    Unit,
+    Float(f64),
+    Int(i64),
+    Uint(u64),
+    Char(char),
+    Bool(bool),
+}
+
+impl Prim {
+    pub fn prim_type(&self) -> PrimType {
+        match self {
+            Self::Unit => PrimType::Unit,
+            Self::Float(_) => PrimType::Float,
+            Self::Int(_) => PrimType::Int,
+            Self::Uint(_) => PrimType::Uint,
+            Self::Char(_) => PrimType::Char,
+            Self::Bool(_) => PrimType::Bool,
+        }
+    }
+}
+
+impl fmt::Display for Prim {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Prim::Unit => write!(f, "unit"),
+            Prim::Float(value) => write!(f, "{value}"),
+            Prim::Int(value) => write!(f, "{value}"),
+            Prim::Uint(value) => write!(f, "{value}u"),
+            Prim::Char(value) => match value {
+                '\'' => write!(f, r"'\''"),
+                '\\' => write!(f, r"'\\'"),
+                '\n' => write!(f, r"'\n'"),
+                '\r' => write!(f, r"'\r'"),
+                '\t' => write!(f, r"'\t'"),
+                '\0' => write!(f, r"'\0'"),
+                _ => write!(f, "'{value}'"),
+            },
+            Prim::Bool(value) => write!(f, "{value}"),
+        }
+    }
+}
+
+/// Private storage captured by Rust-backed standard library structs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NativeValue<'src> {
+    Array(rpds::Vector<Rc<Value<'src>>>),
+    Str(Rc<String>),
+    Tuple(Rc<[Rc<Value<'src>>]>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value<'src> {
+    Prim(Prim),
+    PrimCtor(PrimType),
+    Closure(Closure<'src>),
+    Template(TemplateValue<'src>),
+    Struct(Struct<'src>),
+    Native(NativeValue<'src>),
+}
+
+impl Value<'_> {
+    pub fn arity(&self) -> Option<usize> {
+        match self {
+            Self::Closure(closure) => Some(closure.definition().params.len()),
+            Self::Template(value) => Some(value.template.params.len()),
+            _ => None,
+        }
+    }
+}
+
+impl<'src> fmt::Display for Value<'src> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Prim(prim) => write!(f, "{prim}"),
+            Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
+            Value::Native(_) => f.write_str("<native value>"),
+            Value::Template(value) => write!(f, "{}", value.template),
+            Value::Closure(closure) => {
+                let ClosureDef {
+                    rec_name,
+                    params,
+                    body,
+                    ..
+                } = closure.definition();
+                write!(
+                    f,
+                    "fn{}{}({})",
+                    match rec_name {
+                        Some(n) => format!(" {n}"),
+                        None => String::new(),
+                    },
+                    match closure.name {
+                        Some(n) if Some(n) != *rec_name => format!("`{n}`"),
+                        _ => String::new(),
+                    },
+                    params
+                        .iter()
+                        .map(|p| p.value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )?;
+                if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
+                    write!(f, " {{ {} }}", body.value)?
+                }
+                Ok(())
+            }
+            Value::Struct(applied) => {
+                if let Some((tag, elements)) = crate::lang::builtin::array::contents(applied) {
+                    write!(f, "Array({tag}) [")?;
+                    for (index, element) in elements.iter().enumerate() {
+                        if index > 0 {
+                            f.write_str(", ")?;
+                        }
+                        write!(f, "{element}")?;
+                    }
+                    return f.write_str("]");
+                }
+                if let Some(text) = crate::lang::builtin::str::contents(applied) {
+                    return write!(f, "{text:?}");
+                }
+                if let Some(elements) = crate::lang::builtin::tuple::contents(applied) {
+                    return if elements.is_empty() {
+                        f.write_str("Tuple()")
+                    } else {
+                        fmt_tuple(f, elements.iter())
+                    };
+                }
+                let Struct {
+                    name, body, args, ..
+                } = applied;
+                write!(
+                    f,
+                    "{}({})",
+                    name.unwrap_or(""),
+                    args.iter()
+                        .map(|arg| match arg.name {
+                            Some(name) => format!("{name}={}", arg.value),
+                            None => arg.value.to_string(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )?;
+                if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
+                    write!(f, " {{ {} }}", body.value)?
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl<'src> SpanlessPartialEq for Value<'src> {
+    fn spanless_eq(&self, other: &Self) -> bool {
+        self.eq(other)
+    }
+}
+
+#[allow(unpredictable_function_pointer_comparisons)] // builtin contains function pointers
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr<'src> {
+    Err,
+    Lit(Value<'src>),
+    Str(Rc<String>),
+    Var(&'src str),
+    Template(Rc<Template<'src, Self>>),
+    Tuple(Vec<Spanned<Self>>),
+    Call(Call<Self>),
+    Eval(Eval<'src, Self>),
+    Fn(FnExpr<'src, Rc<Spanned<Self>>>),
+    If(If<Self>),
+    Case(Case<'src, Self>),
+    Let(Let<'src, Self>),
+    LetRec(LetRec<'src, Self>),
+    Scope(Box<Spanned<Self>>),
+    Builtin(fn(&Spanned<Expr<'src>>, &Env<'src>) -> Result<Value<'src>, Diagnostic>),
+}
+
+impl<'src> fmt::Display for Expr<'src> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Expr::Err => write!(f, "<error>"),
+            Expr::Lit(value) => write!(f, "{value}"),
+            Expr::Str(text) => write!(f, "{text:?}"),
+            Expr::Var(ident) => write!(f, "{ident}"),
+            Expr::Template(template) => write!(f, "{template}"),
+            Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
+            Expr::Call(Call { callee, args, .. }) => write!(
+                f,
+                "{}({})",
+                callee.value,
+                args.value
+                    .iter()
+                    .map(|e| e.value.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+            Expr::Eval(expr) => {
+                if expr.field.is_none()
+                    && let Expr::Call(Call {
+                        origin: CallOrigin::Infix,
+                        callee,
+                        args,
+                    }) = &expr.operand.value
+                    && let [lhs, rhs] = args.value.as_slice()
+                {
+                    write!(f, "({} {} {})", lhs.value, callee.value, rhs.value)
+                } else {
+                    write!(f, "{expr}")
+                }
+            }
+            Expr::Fn(FnExpr { params, body }) => {
+                fmt_fn_head(f, params)?;
+                if matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
+                    Ok(())
+                } else {
+                    write!(f, " {{{}}}", body.value)
+                }
+            }
+            Expr::If(expr) => write!(f, "{expr}"),
+            Expr::Case(expr) => write!(f, "{expr}"),
+            Expr::Let(Let { patt, init, body }) => {
+                write!(f, "let {} = {} {}", patt.value, init.value, body.value)
+            }
+            Expr::LetRec(LetRec { bindings, body }) => {
+                write!(f, "let {{")?;
+                for binding in bindings {
+                    write!(f, " {} = ", binding.binder.value)?;
+                    match &binding.init.value {
+                        Expr::Fn(FnExpr { params, body }) => {
+                            fmt_fn_head(f, params)?;
+                            if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
+                                write!(f, " {{ {} }}", body.value)?;
+                            }
+                        }
+                        init => write!(f, "{init}")?,
+                    }
+                }
+                write!(f, " }} {}", body.value)
+            }
+            Expr::Scope(expr) => write!(f, "{{ {} }}", expr.value),
+            Expr::Builtin(_) => write!(f, "<builtin>"),
+        }
+    }
+}
+
+impl<'src> SpanlessPartialEq for Expr<'src> {
+    fn spanless_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Expr::Err, Expr::Err) => true,
+            (Expr::Lit(l), Expr::Lit(r)) => l.spanless_eq(r),
+            (Expr::Str(l), Expr::Str(r)) => l == r,
+            (Expr::Var(l), Expr::Var(r)) => l == r,
+            (Expr::Template(l), Expr::Template(r)) => l.spanless_eq(r),
+            (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
+            (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
+            (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
+            (Expr::Fn(l), Expr::Fn(r)) => l.spanless_eq(r),
+            (Expr::If(l), Expr::If(r)) => l.spanless_eq(r),
+            (Expr::Case(l), Expr::Case(r)) => l.spanless_eq(r),
+            (Expr::Let(l), Expr::Let(r)) => l.spanless_eq(r),
+            (Expr::LetRec(l), Expr::LetRec(r)) => l.spanless_eq(r),
+            (Expr::Scope(l), Expr::Scope(r)) => l.spanless_eq(r),
+            _ => false,
+        }
+    }
+}

@@ -1,0 +1,70 @@
+use super::*;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Token<'src> {
+    Unit,
+    Float(f64),
+    Int(i64),
+    Uint(u64),
+    Char(char),
+    Str(Rc<String>),
+    Bool(bool),
+    OpenParen,
+    CloseParen,
+    OpenBrace,
+    CloseBrace,
+    Comma,
+    Dot,
+    At,
+    Wildcard,
+    Fn,
+    Import,
+    Let,
+    If,
+    Else,
+    Case,
+    Opl,
+    Opr,
+    BindArrow,
+    Assign,
+    Ident(&'src str),
+}
+
+impl fmt::Display for Token<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Token::Unit => write!(f, "unit"),
+            Token::Float(value) => write!(f, "{value}"),
+            Token::Int(value) => write!(f, "{value}"),
+            Token::Uint(value) => write!(f, "{}", Prim::Uint(*value)),
+            Token::Char(value) => write!(f, "{}", Prim::Char(*value)),
+            Token::Str(value) => write!(f, "{value:?}"),
+            Token::Bool(value) => write!(f, "{}", Prim::Bool(*value)),
+            Token::OpenParen => write!(f, "("),
+            Token::CloseParen => write!(f, ")"),
+            Token::OpenBrace => write!(f, "{{"),
+            Token::CloseBrace => write!(f, "}}"),
+            Token::Comma => write!(f, ","),
+            Token::Dot => write!(f, "."),
+            Token::At => write!(f, "@"),
+            Token::Wildcard => write!(f, "_"),
+            Token::Fn => write!(f, "fn"),
+            Token::Import => write!(f, "import"),
+            Token::Let => write!(f, "let"),
+            Token::If => write!(f, "if"),
+            Token::Else => write!(f, "else"),
+            Token::Case => write!(f, "case"),
+            Token::Opl => write!(f, "opl"),
+            Token::Opr => write!(f, "opr"),
+            Token::BindArrow => write!(f, "<-"),
+            Token::Assign => write!(f, "="),
+            Token::Ident(ident) => write!(f, "{ident}"),
+        }
+    }
+}
+
+impl SpanlessPartialEq for Token<'_> {
+    fn spanless_eq(&self, other: &Self) -> bool {
+        self.eq(other)
+    }
+}

@@ -1,0 +1,136 @@
+mod common;
+
+use common::{SourceFile, assert_exit, assert_failure};
+
+#[test]
+fn arrays_share_constructor_identity_and_preserve_tags_and_old_versions() {
+    let source = SourceFile::new(
+        "
+        import std.array.{ Array, new }
+        import std.opt.{ Option, Some, None }
+
+        let Integer = @(x) x @ Int()
+        let AlsoInteger = @(n) n @ Int()
+        let empty = new(Integer).
+        let first = empty.append(1).
+        let two = first.append(2).
+        let branch = first.append(42).
+        let (last, rest) = two.pop().
+        let (only, exhausted) = rest.pop().
+        let (absent, still_empty) = exhausted.pop().
+        let (other, _) = branch.pop().
+
+        case (array.new(Integer)., empty, rest, still_empty, last, only, absent, other) {
+            (Array(@Integer), Array(@Integer), Array(@AlsoInteger), Array(@Integer),
+             Option(Some(2)), Option(Some(1)), Option(None()), Option(Some(42))) =>
+                case (empty.len()., first.len()., two.len()., rest.len()., still_empty.len().) {
+                    (0u, 1u, 2u, 1u, 0u) => 42
+                }
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn arrays_accept_match_only_and_zero_hole_tags_and_store_unit() {
+    let source = SourceFile::new(
+        "
+        import std
+        import std.opt.{ Option, Some }
+
+        let MatchPair = @(first, last) (first, _, last) if { first < last }
+        let OnlyUnit = @() unit
+        let pairs = std.array.Array(MatchPair).append((1, true, 5)).
+        let units = array.Array(OnlyUnit).append(unit).
+        let (pair, _) = pairs.pop().
+        let (popped, _) = units.pop().
+        case (pair, popped) {
+            (Option(Some((1, true, 5))), Option(Some(unit))) => 42
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn rejects_non_template_tags_and_elements_that_fail_the_template() {
+    for (program, diagnostic) in [
+        (
+            "array.Array()",
+            "Expected 1 arguments for function `Array`, but got 0",
+        ),
+        (
+            "array.Array(fn(x) x)",
+            "Pattern T @ ElementTag(..) did not match",
+        ),
+        ("array.new(Int)", "Pattern T @ ElementTag(..) did not match"),
+        (
+            "let Integer = @(n) n @ Int()\narray.Array(Integer).append(true)",
+            "Pattern value @ T(..) did not match value true",
+        ),
+        (
+            "let Positive = @(n) n @ Int() if { n > 0 }\narray.Array(Positive).append(0)",
+            "Pattern value @ T(..) did not match value 0",
+        ),
+    ] {
+        assert_failure(&SourceFile::new(program).run(), diagnostic);
+    }
+}
+
+#[test]
+fn array_helpers_and_storage_are_private() {
+    for (program, diagnostic) in [
+        (
+            "import std.array.__array_append\nunit",
+            "Module does not export `__array_append`",
+        ),
+        (
+            "import std.array.ElementTag\nunit",
+            "Module does not export `ElementTag`",
+        ),
+        ("Array", "Variable `Array` not found"),
+        ("new", "Variable `new` not found"),
+        (
+            "let Any = @(x) x\nlet items = array.Array(Any).append(42).\nitems.__array_data",
+            "Struct has no field `__array_data`",
+        ),
+    ] {
+        assert_failure(&SourceFile::new(program).run(), diagnostic);
+    }
+}
+
+#[test]
+fn template_comparison_includes_captured_array_contents() {
+    let source = SourceFile::new(
+        "
+        let Integer = @(x) x @ Int()
+        let nonempty = fn(values) { values.len(). > 0u }
+        let Tag = fn(values) @(x) x if { nonempty(values). }
+        let first = array.Array(Integer).append(1).
+        let same = array.Array(Integer).append(1).
+        let different = array.Array(Integer).append(2).
+        let T = Tag(first).
+        let U = Tag(same).
+        let V = Tag(different).
+
+        case (U, V) {
+            (@T, @T) => 0
+            (@T, _) => 42
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn prints_the_tag_and_elements_in_order() {
+    let source = SourceFile::new(
+        "
+        let Any = @(x) x
+        let items = array.Array(Any).append(42)..append(unit).
+        io.print(items).
+        ",
+    );
+    assert_exit(&source.run(), 0, "Array(@(x) x) [42, unit]\n", "");
+}

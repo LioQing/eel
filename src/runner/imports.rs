@@ -449,19 +449,21 @@ mod tests {
 
         // Load consumers first so the check covers bootstrapping, not only
         // the scopes of modules that were already loaded by the prelude.
-        for (id, core, strings, tuples) in [
-            (BundledId::Res, true, true, true),
-            (BundledId::Str, true, false, true),
-            (BundledId::Tuple, true, false, false),
-            (BundledId::Opt, true, false, false),
-            (BundledId::Io, false, false, false),
-            (BundledId::Ops, false, false, false),
+        for (id, core, arrays, strings, tuples) in [
+            (BundledId::Res, true, true, true, true),
+            (BundledId::Array, true, false, false, true),
+            (BundledId::Str, true, false, false, true),
+            (BundledId::Tuple, true, false, false, false),
+            (BundledId::Opt, true, false, false, false),
+            (BundledId::Io, false, false, false, false),
+            (BundledId::Ops, false, false, false, false),
         ] {
             let module = imports.load_bundled(&mut sources, id, None).unwrap();
             let env = &module.structure.applied_env;
             let path = id.module().path;
             assert_eq!(env.get("io").is_some(), core, "{path}: io");
             assert_eq!(env.get("+").is_some(), core, "{path}: +");
+            assert_eq!(env.get("array").is_some(), arrays, "{path}: array");
             assert_eq!(env.get("str").is_some(), strings, "{path}: str");
             assert_eq!(env.get("tuple").is_some(), tuples, "{path}: tuple");
         }

@@ -298,13 +298,13 @@ calls can be chained. The field name must immediately follow the dot, so
 ## Modules and imports
 
 The bundled standard library is available through `import std`. Files, user
-modules, and the REPL start with `io`, `str`, and `tuple` bound to their
+modules, and the REPL start with `array`, `io`, `str`, and `tuple` bound to their
 respective `std` namespaces. The prelude also binds the operators from
 `std.ops` by name. To use the `ops` namespace itself, import it.
 
 The modules `std.io` and `std.ops` do not load the prelude themselves.
-`std.str` loads it without `str`, and `std.opt` and `std.tuple` load it
-without `str` or `tuple`.
+`std.array` and `std.str` load only `io`, `tuple`, and the operators.
+`std.opt` and `std.tuple` load only `io` and the operators.
 
 Put `import` declarations at the top of the file, before any bindings or
 expressions. Import one symbol with `import std.io.print`, or several with
@@ -541,6 +541,39 @@ let (last, rest) = text.pop().
 { (last.unwrap()., text.len()., rest.len().) }
 // ('🦀', 1u, 0u)
 ```
+
+## Arrays
+
+Use `array.Array(T)` or `array.new(T).` to construct an empty array. The
+prelude provides the `array` namespace; import `std.array.{ Array, new }`
+to use the names directly. `T` must be a template, but it can have any number
+of holes and may be guarded or match-only.
+
+`items.append(value).` checks `value` against `T(..)` when the method is
+applied, then returns a new array. `items.pop().` returns `(Option, Array)`:
+`(Option(Some(value)), remaining)` for a nonempty array, or
+`(Option(None()), empty)` otherwise. `unit` is a valid element if the tag
+accepts it. Both operations preserve the tag and leave the original array
+unchanged. `items.len().` returns the element count as a `uint`.
+
+```eel
+import std.array.Array
+
+let Integer = @(x) x @ Int()
+let numbers = Array(Integer).append(1)..append(2).
+let (last, rest) = numbers.pop().
+case rest {
+    Array(@Integer) => (last.unwrap()., rest.len()., numbers.len().)
+    _ => unit
+}
+// (2, 1u, 2u)
+```
+
+`Array(tag)` binds the tag, not the elements. `Array(@T)` compares the tag
+structurally, as in the typed list example. Arrays use a persistent vector:
+`len` is constant time, and appending or popping touches only a logarithmic
+number of nodes rather than copying all elements. This does not include the
+cost of checking the element template.
 
 ## I/O actions
 

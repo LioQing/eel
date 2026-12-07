@@ -1107,6 +1107,7 @@ mod fixity {
     /// Private storage captured by Rust-backed standard library structs.
     #[derive(Debug, Clone, PartialEq)]
     pub enum NativeValue<'src> {
+        Array(rpds::Vector<Rc<Value<'src>>>),
         Str(Rc<String>),
         Tuple(Rc<[Rc<Value<'src>>]>),
     }
@@ -1168,6 +1169,16 @@ mod fixity {
                     Ok(())
                 }
                 Value::Struct(applied) => {
+                    if let Some((tag, elements)) = crate::lang::builtin::array::contents(applied) {
+                        write!(f, "Array({tag}) [")?;
+                        for (index, element) in elements.iter().enumerate() {
+                            if index > 0 {
+                                f.write_str(", ")?;
+                            }
+                            write!(f, "{element}")?;
+                        }
+                        return f.write_str("]");
+                    }
                     if let Some(text) = crate::lang::builtin::str::contents(applied) {
                         return write!(f, "{text:?}");
                     }

@@ -1,3 +1,4 @@
+pub mod array;
 mod prim;
 mod spans;
 pub mod str;

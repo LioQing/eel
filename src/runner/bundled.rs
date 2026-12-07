@@ -88,6 +88,11 @@ macro_rules! bundled_modules {
 
 bundled_modules! {
     Root: "mod.eel";
+    Array: "array.eel" {
+        prelude_binding: Some(PreludeBinding::Namespace("array")),
+        prelude_scope: PreludeScope::CORE_WITH_TUPLE,
+        install_intrinsics: Some(builtin::array::install),
+    };
     Io: "io.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("io")),
         prelude_scope: PreludeScope::NONE,

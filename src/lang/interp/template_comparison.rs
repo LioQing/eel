@@ -59,12 +59,20 @@ fn compare_templates<'src>(
 fn compare_pairs<T>(
     left: &[T],
     right: &[T],
-    mut compare: impl FnMut(&T, &T) -> Result<bool, Diagnostic>,
+    compare: impl FnMut(&T, &T) -> Result<bool, Diagnostic>,
+) -> Result<bool, Diagnostic> {
+    compare_items(left.iter(), right.iter(), compare)
+}
+
+fn compare_items<T>(
+    left: impl ExactSizeIterator<Item = T>,
+    right: impl ExactSizeIterator<Item = T>,
+    mut compare: impl FnMut(T, T) -> Result<bool, Diagnostic>,
 ) -> Result<bool, Diagnostic> {
     if left.len() != right.len() {
         return Ok(false);
     }
-    for (left, right) in left.iter().zip(right) {
+    for (left, right) in left.zip(right) {
         if !compare(left, right)? {
             return Ok(false);
         }
@@ -93,6 +101,16 @@ fn compare_captured_values<'src>(
         (Value::Closure(a), Value::Closure(b)) => {
             Rc::ptr_eq(&a.group, &b.group) && a.closure_index == b.closure_index
         }
+        (Value::Struct(a), Value::Struct(b))
+            if a.ctor == b.ctor
+                && let (Some((a_tag, a)), Some((b_tag, b))) =
+                    (builtin::array::contents(a), builtin::array::contents(b)) =>
+        {
+            compare_captured_values(a_tag, b_tag, active)?
+                && compare_items(a.iter(), b.iter(), |a, b| {
+                    compare_captured_values(a, b, active)
+                })?
+        }
         (Value::Struct(a), Value::Struct(b)) if a.ctor == b.ctor => {
             match (builtin::str::contents(a), builtin::str::contents(b)) {
                 (None, None) => match (builtin::tuple::contents(a), builtin::tuple::contents(b)) {
@@ -109,6 +127,11 @@ fn compare_captured_values<'src>(
         }
         (Value::Prim(a), Value::Prim(b)) => a == b,
         (Value::PrimCtor(a), Value::PrimCtor(b)) => a == b,
+        (Value::Native(NativeValue::Array(a)), Value::Native(NativeValue::Array(b))) => {
+            compare_items(a.iter(), b.iter(), |a, b| {
+                compare_captured_values(a, b, active)
+            })?
+        }
         (Value::Native(NativeValue::Str(a)), Value::Native(NativeValue::Str(b))) => a == b,
         (Value::Native(NativeValue::Tuple(a)), Value::Native(NativeValue::Tuple(b))) => {
             compare_pairs(a, b, |a, b| compare_captured_values(a, b, active))?

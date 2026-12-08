@@ -8,14 +8,14 @@ fn option_preserves_absence_and_recovers_lazily() {
         "
         import std.opt.{ some, none }
 
-        let missing = none().
+        let missing = none().;
         let skipped = {
-            let (x, y) <- missing
+            let (x, y) <- missing;
             error().
-        }
-        let recovered = skipped.or_else(fn() some(42).).
-        let filtered = recovered.filter(fn(n) n.eq(42).).
-        let discarded = filtered.filter(fn(_) false).
+        };
+        let recovered = skipped.or_else(fn() some(42).).;
+        let filtered = recovered.filter(fn(n) n.eq(42).).;
+        let discarded = filtered.filter(fn(_) false).;
 
         if skipped.is_none(). {
             if discarded.is_some(). { error(). } else {
@@ -33,11 +33,11 @@ fn result_preserves_and_transforms_errors() {
         "
         import std.res.{ ok, err }
 
-        let failed = err(40).
-        let skipped = failed.map(fn(_) error().).
-        let mapped = skipped.map_err(fn(n) n.add(2).).
-        let recovered = mapped.or_else(fn(n) ok(n).).
-        let preserved = recovered.map_err(fn(_) error().).
+        let failed = err(40).;
+        let skipped = failed.map(fn(_) error().).;
+        let mapped = skipped.map_err(fn(n) n.add(2).).;
+        let recovered = mapped.or_else(fn(n) ok(n).).;
+        let preserved = recovered.map_err(fn(_) error().).;
 
         if mapped.is_err(). {
             if (mapped.unwrap_err().).eq(42). {
@@ -52,7 +52,7 @@ fn result_preserves_and_transforms_errors() {
 #[test]
 fn constructors_and_continuations_reject_wrong_wrappers() {
     for expression in [
-        "let Some = fn(value) unit\nOption(Some(42))",
+        "let Some = fn(value) unit;\nOption(Some(42))",
         "Result(None())",
         "Option(Some(42)).and_then(fn(n) Result(Ok(n))).",
         "Result(Err(42)).or_else(fn(n) Option(Some(n))).",
@@ -88,8 +88,8 @@ fn option_and_result_can_be_imported_through_the_std_namespace() {
         import std.opt.{ Option, Some }
         import std.res.Ok
 
-        let maybe = std.opt.Option(Some(40))
-        let result = std.res.Result(Ok(2))
+        let maybe = std.opt.Option(Some(40));
+        let result = std.res.Result(Ok(2));
         case maybe {
             Option(Some(n)) => n.add(result.unwrap().).
         }

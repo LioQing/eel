@@ -69,7 +69,7 @@ fn prelude_imports_operators_but_not_the_ops_namespace() {
 
     project.write(
         "main.eel",
-        "import std.ops\nlet add = ops.+\ncase +(40, 2) { add(a, b) => a.add(b). }",
+        "import std.ops\nlet add = ops.+;\ncase +(40, 2) { add(a, b) => a.add(b). }",
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 }
@@ -80,7 +80,7 @@ fn imported_modules_have_their_own_private_prelude() {
     project.write("library/mod.eel", "import producer\nunit");
     project.write(
         "library/producer.eel",
-        "let plan = io.print(2 + 4 * 10).\nunit",
+        "let plan = io.print(2 + 4 * 10).;\nunit",
     );
     project.write("main.eel", "import library.producer.plan\nplan");
     assert_success(&project.run("main.eel"), "42\n", "");
@@ -99,11 +99,11 @@ fn imported_modules_have_their_own_private_prelude() {
 #[test]
 fn explicit_imports_shadow_prelude_bindings_and_fixity_in_modules() {
     let project = Project::new();
-    project.write("io.eel", "let two = 2\nunit");
+    project.write("io.eel", "let two = 2;\nunit");
     project.write("custom.eel", "let { opl 90 + = fn(a, b) a.add(b). }\nunit");
     project.write(
         "library.eel",
-        "import io\nimport custom.+\nlet result = (io.two + 4 * 7)\nunit",
+        "import io\nimport custom.+\nlet result = (io.two + 4 * 7);\nunit",
     );
     project.write("main.eel", "import library.result\nresult");
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -129,9 +129,9 @@ fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
     let project = Project::new();
     project.write(
         "producer.eel",
-        "import std.io.print\nlet plan = print(42).\nunit",
+        "import std.io.print\nlet plan = print(42).;\nunit",
     );
-    let source = "import producer.plan\nlet (Io, Print) = (io.Io, io.Print)\ncase plan { Io(Print(x)) => x }";
+    let source = "import producer.plan\nlet (Io, Print) = (io.Io, io.Print);\ncase plan { Io(Print(x)) => x }";
     project.write("main.eel", source);
     assert_exit(&project.run("main.eel"), 42, "", "");
 
@@ -172,8 +172,8 @@ fn namespaces_keep_fields_and_a_result_while_symbol_imports_skip_the_result() {
     project.write(
         "list_🦀.eel",
         "import std.ops.+\n\
-          let nil = fn() unit\n\
-         let length = fn(xs) case xs { nil() => 0 }\n\
+          let nil = fn() unit;\n\
+         let length = fn(xs) case xs { nil() => 0 };\n\
          length(nil()). + 42",
     );
     project.write(
@@ -183,7 +183,7 @@ fn namespaces_keep_fields_and_a_result_while_symbol_imports_skip_the_result() {
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 
-    project.write("list_🦀.eel", "let value = 42\n1.div(0).");
+    project.write("list_🦀.eel", "let value = 42;\n1.div(0).");
     project.write("main.eel", "import list_🦀.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
 }
@@ -194,17 +194,17 @@ fn directory_modules_share_constructors_across_field_and_dotted_access() {
     project.write("nested/mod.eel", "import list\nimport producer\nunit");
     project.write(
         "nested/list.eel",
-        "let nil = fn() unit\nlet length = fn(xs) case xs { nil() => 42 }\nunit",
+        "let nil = fn() unit;\nlet length = fn(xs) case xs { nil() => 42 };\nunit",
     );
     project.write(
         "nested/producer.eel",
-        "import list.nil\nlet make = fn() nil()\nunit",
+        "import list.nil\nlet make = fn() nil();\nunit",
     );
     project.write(
         "main.eel",
         "import nested.producer.make\n\
          import nested\n\
-         let list = nested.list\n\
+         let list = nested.list;\n\
          list.length(make().).",
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -215,8 +215,8 @@ fn dotted_imports_traverse_only_exposed_submodules() {
     let project = Project::new();
     project.write("outer/mod.eel", "import inner\nunit");
     project.write("outer/inner/mod.eel", "import public\nunit");
-    project.write("outer/inner/public.eel", "let answer = 42\nunit");
-    project.write("outer/inner/private.eel", "let answer = 43\nunit");
+    project.write("outer/inner/public.eel", "let answer = 42;\nunit");
+    project.write("outer/inner/private.eel", "let answer = 43;\nunit");
     project.write("main.eel", "import outer.inner.public\npublic.answer");
     assert_exit(&project.run("main.eel"), 42, "", "");
 
@@ -234,7 +234,7 @@ fn dotted_imports_traverse_only_exposed_submodules() {
     project.write("consumer/mod.eel", "import outer.inner.public\nunit");
     project.write("consumer/outer/mod.eel", "import inner\nunit");
     project.write("consumer/outer/inner/mod.eel", "import public\nunit");
-    project.write("consumer/outer/inner/public.eel", "let answer = 44\nunit");
+    project.write("consumer/outer/inner/public.eel", "let answer = 44;\nunit");
     project.write("main.eel", "import consumer.public.answer\nanswer");
     assert_exit(&project.run("main.eel"), 44, "", "");
     project.write("main.eel", "import consumer.outer\nunit");
@@ -244,15 +244,15 @@ fn dotted_imports_traverse_only_exposed_submodules() {
 #[test]
 fn qualified_template_tags_use_ordinary_namespace_lookup() {
     let project = Project::new();
-    project.write("tags.eel", "let Tag = #(x) x @ Int() missing");
+    project.write("tags.eel", "let Tag = #(x) x @ Int(); missing");
     project.write(
         "main.eel",
-        "import tags\nlet T = #(y) y @ Int() case T { #tags.Tag => 42 }",
+        "import tags\nlet T = #(y) y @ Int(); case T { #tags.Tag => 42 }",
     );
     assert_exit(&project.run("main.eel"), 42, "", "");
 
-    let compare = "let T = #(y) y @ Int()
-                   let A = #() #tags.Tag let B = #() #T
+    let compare = "let T = #(y) y @ Int();
+                   let A = #() #tags.Tag; let B = #() #T;
                    case A { #B => 42 }";
     project.write("main.eel", &format!("import tags\n{compare}"));
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -261,7 +261,7 @@ fn qualified_template_tags_use_ordinary_namespace_lookup() {
 #[test]
 fn directory_lookup_requires_mod_eel_and_rejects_ambiguous_names() {
     let project = Project::new();
-    project.write("library/child.eel", "let answer = 42\nunit");
+    project.write("library/child.eel", "let answer = 42;\nunit");
     project.write("main.eel", "import library.child.answer\nanswer");
     let output = project.run("main.eel");
     assert_failure(&output, "Module `library` not found");
@@ -277,10 +277,10 @@ fn directory_lookup_requires_mod_eel_and_rejects_ambiguous_names() {
 #[test]
 fn modules_do_not_capture_callers_or_run_io_on_import() {
     let project = Project::new();
-    project.write("isolated.eel", "let value = secret\nunit");
+    project.write("isolated.eel", "let value = secret;\nunit");
     project.write(
         "main.eel",
-        "import isolated.value\nlet secret = 42\nvalue + secret",
+        "import isolated.value\nlet secret = 42;\nvalue + secret",
     );
     let output = project.run("main.eel");
     assert_failure(&output, "Variable `secret` not found");
@@ -288,7 +288,7 @@ fn modules_do_not_capture_callers_or_run_io_on_import() {
 
     project.write(
         "action.eel",
-        "import std.io.print\nlet value = 42\nprint(value).",
+        "import std.io.print\nlet value = 42;\nprint(value).",
     );
     project.write("main.eel", "import action.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -301,11 +301,11 @@ fn imports_inherit_fixity_in_files_modules_and_the_repl() {
     let project = Project::new();
     project.write(
         "ops.eel",
-        "import std.ops.{ -, / }\nlet (opr 75 sub, two) = (-, 2)\nlet { opl 60 div = fn(a, b) { a / b } }\nunit",
+        "import std.ops.{ -, / }\nlet (opr 75 sub, two) = (-, 2);\nlet { opl 60 div = fn(a, b) { a / b } }\nunit",
     );
     project.write(
         "library.eel",
-        "import std.ops.+\nimport ops.{ sub, two, div }\nlet result = (40 + 10 sub 3 sub two div 2)\nunit",
+        "import std.ops.+\nimport ops.{ sub, two, div }\nlet result = (40 + 10 sub 3 sub two div 2);\nunit",
     );
     project.write(
         "main.eel",
@@ -330,13 +330,13 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
     project.write(
         "m.eel",
         "import std.io.{ print, return }\n\
-         let io_print = print(1).\n\
-         { let hidden = 42 hidden }",
+         let io_print = print(1).;\n\
+         { let hidden = 42; hidden }",
     );
     project.write(
         "main.eel",
         "import std.io.return\n\
-         import m.io_print let io_next = io_print.bind(fn(_) { return(42). }).\nio_next",
+         import m.io_print let io_next = io_print.bind(fn(_) { return(42). }).;\nio_next",
     );
     assert_exit(&project.run("main.eel"), 42, "1\n", "");
 
@@ -354,7 +354,7 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
 #[test]
 fn imports_are_checked_statically_and_only_allowed_before_the_body() {
     let project = Project::new();
-    project.write("m.eel", "let value = 42\nunit");
+    project.write("m.eel", "let value = 42;\nunit");
     for source in [
         "let m = import m\nunit",
         "let x = 42\nimport m.value\nx",
@@ -433,13 +433,13 @@ fn import_is_reserved_and_mod_is_an_identifier() {
         &SourceFile::new("let import = 42\nimport").run(),
         "Parsing failed",
     );
-    assert_exit(&SourceFile::new("let mod = 42\nmod").run(), 42, "", "");
+    assert_exit(&SourceFile::new("let mod = 42;\nmod").run(), 42, "", "");
 }
 
 #[test]
 fn circular_imports_are_rejected_before_the_program_runs() {
     let project = Project::new();
-    project.write("a.eel", "import b\nlet value = 42\nunit");
+    project.write("a.eel", "import b\nlet value = 42;\nunit");
     project.write("b.eel", "import a\nunit");
     project.write("main.eel", "import a\nio.print(42).");
     assert_failure(&project.run("main.eel"), "Circular module import");
@@ -450,14 +450,14 @@ fn repl_keeps_imports_for_later_submissions_and_io_actions() {
     let project = Project::new();
     project.write(
         "first.eel",
-        "let nil = fn() unit\nlet value = fn(xs) case xs { nil() => 20 }\nunit",
+        "let nil = fn() unit;\nlet value = fn(xs) case xs { nil() => 20 };\nunit",
     );
-    project.write("second.eel", "let value = 22\nunit");
+    project.write("second.eel", "let value = 22;\nunit");
     let output = project.repl(
         "import first\n\
          let xs = first.nil()\n\
          import second.value\n\
-         let x <- io.return(first.value(xs).). io.return(x + value).\n\
+         let x <- io.return(first.value(xs).).; io.return(x + value).\n\
          first.value(xs). + it\n",
     );
     assert_success(&output, "42\n62\n", "");

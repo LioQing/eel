@@ -300,16 +300,24 @@ impl<'src> fmt::Display for Expr<'src> {
             Expr::Template(template) => write!(f, "{template}"),
             Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
             Expr::Array(elements) => fmt_array(f, elements.iter().map(|e| &e.value)),
-            Expr::Call(Call { callee, args, .. }) => write!(
-                f,
-                "{}({})",
-                callee.value,
-                args.value
-                    .iter()
-                    .map(|e| e.value.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            ),
+            Expr::Call(Call { callee, args, .. }) => {
+                if let Expr::Template(template) = &callee.value
+                    && !template.is_shorthand()
+                {
+                    write!(f, "({template})")?;
+                } else {
+                    write!(f, "{}", callee.value)?;
+                }
+                write!(
+                    f,
+                    "({})",
+                    args.value
+                        .iter()
+                        .map(|e| e.value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            }
             Expr::Eval(expr) => {
                 if expr.field.is_none()
                     && let Expr::Call(Call {
@@ -335,7 +343,7 @@ impl<'src> fmt::Display for Expr<'src> {
             Expr::If(expr) => write!(f, "{expr}"),
             Expr::Case(expr) => write!(f, "{expr}"),
             Expr::Let(Let { patt, init, body }) => {
-                write!(f, "let {} = {} {}", patt.value, init.value, body.value)
+                write!(f, "let {} = {}; {}", patt.value, init.value, body.value)
             }
             Expr::LetRec(LetRec { bindings, body }) => {
                 write!(f, "let {{")?;
@@ -350,6 +358,7 @@ impl<'src> fmt::Display for Expr<'src> {
                         }
                         init => write!(f, "{init}")?,
                     }
+                    write!(f, ";")?;
                 }
                 write!(f, " }} {}", body.value)
             }

@@ -131,6 +131,7 @@ fn fmt_let_rec<'src>(
             }
             init => write!(f, "{init}")?,
         }
+        write!(f, ";")?;
     }
     write!(f, " }}")
 }

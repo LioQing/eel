@@ -20,6 +20,7 @@ eel> double(21).
 
 `let` binds a name and `fn` defines a function. Eel calls the value you
 get from applying a function a *struct*.
+When a `let` binding is followed by an expression, separate them with `;`.
 
 | Expression | What Eel does |
 | --- | --- |
@@ -36,21 +37,22 @@ Since a struct keeps its arguments, you can use functions to build data.
 Here `nil()` is an empty list and `cons(x, tail)` adds `x` to the front:
 
 ```eel
-let nil = fn() unit
-let cons = fn(x, tail) unit
+let nil = fn() unit;
+let cons = fn(x, tail) unit;
 
 let length = fn(xs) {
     case xs {
-        nil() => 0
+        nil() => 0;
         cons(_, tail) => { 1 + length(tail). }
     }
-}
+};
 
 length(cons(1, cons(2, nil()))).
 // 2
 ```
 
-`case` checks which function made the struct. In the `cons` arm, `_`
+`case` checks which function made the struct. Separate arms with `;`, unless
+the arm body is a block. In the `cons` arm, `_`
 ignores the first element and `tail` names the rest of the list. Neither
 constructor needs a dot: only `length` needs to run.
 

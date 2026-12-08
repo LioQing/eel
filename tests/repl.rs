@@ -49,8 +49,8 @@ fn test_repl_prints_and_matches_new_primitives() {
     let output = run_repl(
         "let values = (42u, '🦀', true, false)
          values
-         case values { (42u, '🦀', true, false) => 1 _ => 0 }
-         case 42u { 42 => 0 42u => 1 }
+         case values { (42u, '🦀', true, false) => 1; _ => 0 }
+         case 42u { 42 => 0; 42u => 1 }
          let f = fn(42u, '\\n', false) { 'x' }
          f(42u, '\\n', false).
          ('\\'', '\\\\', '\\n', '\\r', '\\t', '\\0')\n",
@@ -73,11 +73,11 @@ fn test_repl_omits_literal_unit_bodies_when_printing() {
          let Box = fn(x) { x }
          Box
          Box(42)
-         fn() { let x = 42 unit }\n",
+         fn() { let x = 42; unit }\n",
     );
     assert_success(
         &output,
-        "fn Tag(x)\nTag(x=42)\nfn()\nfn() { fn() }\nfn Box(x) { x }\nBox(x=42) { x }\nfn() { let x = 42 unit }\n",
+        "fn Tag(x)\nTag(x=42)\nfn()\nfn() { fn() }\nfn Box(x) { x }\nBox(x=42) { x }\nfn() { let x = 42; unit }\n",
         "",
     );
 }
@@ -88,7 +88,7 @@ fn test_repl_persists_and_matches_tuples() {
         "let pair = (20, (22,))
          pair
          case it { (a, (b,)) => { a + b } }
-         let x = it { (x,) }\n",
+         let x = it; { (x,) }\n",
     );
     assert_success(&output, "(20, (22,))\n42\n(42,)\n", "");
 }
@@ -118,10 +118,10 @@ fn test_repl_evaluates_a_multiline_recursive_definition() {
         ":{
          let sum = fn(n) {
              case n {
-                 0 => 0
+                 0 => 0;
                  _ => { n + sum(n - 1). }
              }
-         }
+         };
          :}
          sum(4).",
     );
@@ -134,8 +134,8 @@ fn test_repl_persists_a_multiline_recursive_group_and_operator() {
         "42
          :{
          let {
-             odd = fn(n) { case n { 0 => 0 _ => even(n - 1). } }
-             even = fn(n) { case n { 0 => 1 _ => odd(n - 1). } }
+             odd = fn(n) { case n { 0 => 0; _ => even(n - 1). } };
+             even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } };
              opr 2 sub = fn(a, b) { a - b }
          }
          :}
@@ -177,7 +177,7 @@ fn test_repl_recovers_from_errors_and_reports_the_original_definition() {
 
 #[test]
 fn test_repl_reports_a_missing_field_at_its_name() {
-    let output = run_repl("let α = fn(x) { let y = x missing_result }\nα(42).y\nα(42).β\n");
+    let output = run_repl("let α = fn(x) { let y = x; missing_result };\nα(42).y\nα(42).β\n");
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(std::str::from_utf8(&output.stdout).unwrap(), "42\n");
     let stderr = std::str::from_utf8(&output.stderr).unwrap();
@@ -187,7 +187,7 @@ fn test_repl_reports_a_missing_field_at_its_name() {
 
 #[test]
 fn test_repl_reports_the_failed_pattern_and_its_argument_across_submissions() {
-    let output = run_repl("let α = 1\nlet f = fn(1, (x, y)) { x }\nf(α, 42)\n");
+    let output = run_repl("let α = 1;\nlet f = fn(1, (x, y)) { x };\nf(α, 42)\n");
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let stderr = std::str::from_utf8(&output.stderr).unwrap();
@@ -204,7 +204,7 @@ fn test_repl_reports_the_failed_pattern_and_its_argument_across_submissions() {
 
 #[test]
 fn test_repl_reports_the_operand_that_failed_to_match() {
-    let output = run_repl("let f = fn(x, (y, z)) { x }\n0 f 42\n");
+    let output = run_repl("let f = fn(x, (y, z)) { x };\n0 f 42\n");
     let stderr = std::str::from_utf8(&output.stderr).unwrap();
     for expected in [
         "Pattern (y, z) did not match value 42",

@@ -23,8 +23,8 @@ fn test_primitive_operator_members_without_the_prelude() {
         ("true.or(false).", "true"),
         ("true.not().", "false"),
         ("0u.complement().", "18446744073709551615u"),
-        ("let add = 40.add let pending = add(2) pending.", "42"),
-        ("let pending = 1.div(0) 42", "42"),
+        ("let add = 40.add; let pending = add(2); pending.", "42"),
+        ("let pending = 1.div(0); 42", "42"),
     ] {
         let expr = fixity::resolve(parse_expr(source).unwrap(), &[]);
         let result = interp::eval(&expr, builtin::env()).unwrap();
@@ -65,8 +65,8 @@ fn test_primitive_conversions() {
 
 #[test]
 fn test_primitive_methods_are_bound_to_the_receiver_and_evaluated_with_dot() {
-    assert_returned("let convert = 42u.to_int convert().", 42);
-    assert_returned("let invalid = -1.to_uint() 42", 42);
+    assert_returned("let convert = 42u.to_int; convert().", 42);
+    assert_returned("let invalid = -1.to_uint(); 42", 42);
     assert!(matches!(eval("4.to_char()").unwrap(), Value::Struct(_)));
     assert_error("1.to_float(2).", "Expected 0 arguments");
 }
@@ -101,7 +101,7 @@ fn test_invalid_primitive_conversions_report_the_value_type_and_reason() {
         assert_error(source, expected);
     }
 
-    let source = "let x = (1 - 4) x.to_uint().";
+    let source = "let x = (1 - 4); x.to_uint().";
     let error = assert_error(
         source,
         "Cannot convert `-3` from int to uint: value is out of range",

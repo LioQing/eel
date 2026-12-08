@@ -32,12 +32,12 @@ fn test_standard_infix_and_prefix_application_syntax() {
 #[test]
 fn test_standard_operators_dispatch_to_user_defined_fields() {
     let number = "let Number = fn(value) {
-        let add = fn(rhs) value.add(rhs.value).
-        let eq = fn(rhs) value.eq(rhs.value).
-        let not = fn() value.eq(0).
-        let complement = fn() value.complement().
+        let add = fn(rhs) value.add(rhs.value).;
+        let eq = fn(rhs) value.eq(rhs.value).;
+        let not = fn() value.eq(0).;
+        let complement = fn() value.complement().;
         unit
-    }";
+    };";
     for (expr, expected) in [
         ("Number(40) + Number(2)", "42"),
         ("+(Number(40), Number(2)).", "42"),
@@ -52,15 +52,15 @@ fn test_standard_operators_dispatch_to_user_defined_fields() {
 
 #[test]
 fn test_operator_dispatch_requires_a_callable_left_member() {
-    let source = "let Box = fn() unit Box() + 2";
+    let source = "let Box = fn() unit; Box() + 2";
     let error = assert_error(source, "Struct has no field `add`");
     assert_eq!(&source[error.primary_span.into_range()], "+");
-    assert_error("let Box = fn(add) unit Box(1) + 2", "Expected a function");
+    assert_error("let Box = fn(add) unit; Box(1) + 2", "Expected a function");
     assert_error(
-        "let Box = fn(add) unit Box(fn() 1) + 2",
+        "let Box = fn(add) unit; Box(fn() 1) + 2",
         "Expected 0 arguments",
     );
-    assert_error("let Box = fn(add) unit 1 + Box(fn(x) x)", "Cannot add");
+    assert_error("let Box = fn(add) unit; 1 + Box(fn(x) x)", "Cannot add");
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn test_bitwise_precedence_and_associativity() {
     }
     assert_bool("1 | 2 < 4", true);
     assert_bool("false && true | true", false);
-    assert_bool("case (1 | 2) { 2 | 3 => true _ => false }", true);
+    assert_bool("case (1 | 2) { 2 | 3 => true; _ => false }", true);
 }
 
 #[test]
@@ -255,16 +255,19 @@ fn test_boolean_operators_and_not() {
         ("false || false", false),
         ("not(true).", false),
         ("not(false).", true),
-        ("let negate = not let result = negate(true) result.", false),
+        (
+            "let negate = not; let result = negate(true); result.",
+            false,
+        ),
         ("&&(true, false).", false),
         ("||(false, true).", true),
         ("true || false && false", true),
         ("(true || false) && false", false),
         ("2u + 3u == 5u && 'a' < 'b' || false", true),
         ("not(false). && not(3 < 2).", true),
-        ("let && = fn(a, b) { a || b } true && false", true),
-        ("let || = fn(a, b) { a && b } false || true", false),
-        ("let or = || true or false", true),
+        ("let && = fn(a, b) { a || b }; true && false", true),
+        ("let || = fn(a, b) { a && b }; false || true", false),
+        ("let or = ||; true or false", true),
         (
             "case (true && false) { false | true => (false || true) }",
             true,
@@ -296,19 +299,19 @@ fn test_old_boolean_operator_names_are_not_builtins() {
 #[test]
 fn test_fixity_on_local_binders() {
     for (src, expected) in [
-        ("let f = fn(opr 1 sub) { 10 sub 3 sub 2 } f(-).", 9),
+        ("let f = fn(opr 1 sub) { 10 sub 3 sub 2 }; f(-).", 9),
         ("let { f = fn(opl 85 add) { 2 add 3 * 4 } } f(+).", 20),
         (
-            "let wrap = fn(x) unit case wrap((-,)) { wrap((opr 1 sub,)) => { 10 sub 3 sub 2 } }",
+            "let wrap = fn(x) unit; case wrap((-,)) { wrap((opr 1 sub,)) => { 10 sub 3 sub 2 } }",
             9,
         ),
         (
-            "let sub = - case (1, 2) { (opr 1 sub, 0) => 0 _ => { 10 sub 3 sub 2 } }",
+            "let sub = -; case (1, 2) { (opr 1 sub, 0) => 0; _ => { 10 sub 3 sub 2 } }",
             5,
         ),
         (
-            "let Identity = fn(value) { let bind = fn(next) next(value). unit }
-             let opr 1 sub <- Identity(-) 10 sub 3 sub 2",
+            "let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+             let opr 1 sub <- Identity(-); 10 sub 3 sub 2",
             9,
         ),
     ] {
@@ -319,9 +322,9 @@ fn test_fixity_on_local_binders() {
 #[test]
 fn test_annotated_binders_require_binary_functions() {
     for src in [
-        "let f = fn(opr 1 sub) 0 f(42).",
-        "let f = fn(opr 1 sub, x) 0 42 f 0",
-        "case (42,) { (opl 1 sub,) => 0 _ => 1 }",
+        "let f = fn(opr 1 sub) 0; f(42).",
+        "let f = fn(opr 1 sub, x) 0; 42 f 0",
+        "case (42,) { (opl 1 sub,) => 0; _ => 1 }",
     ] {
         assert_error(src, "exactly 2 parameters, but got 42");
     }
@@ -331,11 +334,11 @@ fn test_annotated_binders_require_binary_functions() {
 fn test_infix_operator_requirements() {
     for (src, message) in [
         (
-            "let opl 1 op = 42 0",
+            "let opl 1 op = 42; 0",
             "Expected an operator, which is a function with exactly 2 parameters, but got 42",
         ),
         (
-            "let f = fn(x) { x } let opr 1 op = f 0",
+            "let f = fn(x) { x }; let opr 1 op = f; 0",
             "Expected an operator, which is a function with exactly 2 parameters, but `op` has 1",
         ),
         (
@@ -343,7 +346,7 @@ fn test_infix_operator_requirements() {
             "Expected an operator, which is a function with exactly 2 parameters, but `op` has 0",
         ),
         (
-            "let f = fn(a, b, c) { a } 1 f 2",
+            "let f = fn(a, b, c) { a }; 1 f 2",
             "Expected an operator, which is a function with exactly 2 parameters, but `f` has 3",
         ),
     ] {

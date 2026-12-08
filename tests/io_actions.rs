@@ -5,11 +5,11 @@ use common::{SourceFile, assert_exit, assert_failure, assert_source_diagnostic, 
 #[test]
 fn test_let_bind_requires_a_bind_field() {
     for (source, message) in [
-        ("let x <- 1 x", "Primitive type `int` has no field `bind`"),
+        ("let x <- 1; x", "Primitive type `int` has no field `bind`"),
         (
-            "let bind = fn(value, next) next(value).
-             let Box = fn(value) unit
-             let x <- Box(42) x",
+            "let bind = fn(value, next) next(value).;
+             let Box = fn(value) unit;
+             let x <- Box(42); x",
             "Struct has no field `bind`",
         ),
     ] {
@@ -32,13 +32,13 @@ fn test_monad_constructor_is_not_builtin() {
 fn test_generic_chain_with_custom_and_io_monads() {
     let output = SourceFile::new(
         "let increment = fn(action, pure) {
-             let x <- action
+             let x <- action;
              pure(x + 1).
-         }
-         let Identity = fn(value) { let bind = fn(next) next(value). unit }
-         let pure_identity = fn(x) Identity(x)
-         let n = increment(Identity(40), pure_identity)..value
-         let plan = increment(io.return(n)., io.return).
+         };
+         let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+         let pure_identity = fn(x) Identity(x);
+         let n = increment(Identity(40), pure_identity)..value;
+         let plan = increment(io.return(n)., io.return).;
          plan.bind(io.print).",
     )
     .run();
@@ -48,9 +48,9 @@ fn test_generic_chain_with_custom_and_io_monads() {
 #[test]
 fn test_nested_let_bind_captures_results() {
     let file = SourceFile::new(
-        "let x <- io.return(20).
-         let y <- io.return(x + 2).
-         let _ <- io.print(y).
+        "let x <- io.return(20).;
+         let y <- io.return(x + 2).;
+         let _ <- io.print(y).;
          io.return(x + y).",
     );
     assert_exit(&file.run(), 42, "22\n", "");
@@ -59,11 +59,11 @@ fn test_nested_let_bind_captures_results() {
 #[test]
 fn test_let_bind_uses_receiver_field_and_defers_body() {
     let file = SourceFile::new(
-        "let bind = fn(_, _) missing_operator
-         let Pass = fn(value) { let bind = fn(next) next(value). unit }
-         let Skip = fn(value) { let bind = fn(_) value unit }
-         let x <- Pass(40)
-         let _ <- Skip(x + 2)
+        "let bind = fn(_, _) missing_operator;
+         let Pass = fn(value) { let bind = fn(next) next(value).; unit };
+         let Skip = fn(value) { let bind = fn(_) value; unit };
+         let x <- Pass(40);
+         let _ <- Skip(x + 2);
          missing_continuation",
     );
     assert_exit(&file.run(), 42, "", "");
@@ -72,7 +72,7 @@ fn test_let_bind_uses_receiver_field_and_defers_body() {
 #[test]
 fn test_bind_destructures_the_result_with_pattern_fixity() {
     let file = SourceFile::new(
-        "let (x, opr 1 sub) <- io.return((10, -)).
+        "let (x, opr 1 sub) <- io.return((10, -)).;
          io.return(x sub 3 sub 2).",
     );
     assert_exit(&file.run(), 9, "", "");
@@ -80,13 +80,13 @@ fn test_bind_destructures_the_result_with_pattern_fixity() {
 
 #[test]
 fn test_bind_pattern_mismatch_only_errors_when_continuation_runs() {
-    let source = "let (x,) <- Action(0) missing";
+    let source = "let (x,) <- Action(0); missing";
     let skip = SourceFile::new(format!(
-        "let Action = fn(value) {{ let bind = fn(_) 42 unit }} {source}"
+        "let Action = fn(value) {{ let bind = fn(_) 42; unit }}; {source}"
     ));
     assert_exit(&skip.run(), 42, "", "");
     let run = SourceFile::new(format!(
-        "let Action = fn(value) {{ let bind = fn(next) next(value). unit }} {source}"
+        "let Action = fn(value) {{ let bind = fn(next) next(value).; unit }}; {source}"
     ));
     assert_failure(&run.run(), "did not match value 0");
 }
@@ -94,7 +94,7 @@ fn test_bind_pattern_mismatch_only_errors_when_continuation_runs() {
 #[test]
 fn test_bind_accepts_an_io_function_as_the_continuation() {
     let output =
-        SourceFile::new("let action = (fn(n) { io.return(n + 1). })(5). action.bind(io.print).")
+        SourceFile::new("let action = (fn(n) { io.return(n + 1). })(5).; action.bind(io.print).")
             .run();
     assert_success(&output, "6\n", "");
 }
@@ -108,9 +108,9 @@ fn test_bind_accepts_a_template_as_the_continuation() {
 #[test]
 fn test_bind_sequences_actions_and_preserves_lexical_capture() {
     let output = SourceFile::new(
-        "let offset = 40
-         let next = fn(n) { io.print(n + offset). }
-         let offset = 99
+        "let offset = 40;
+         let next = fn(n) { io.print(n + offset). };
+         let offset = 99;
          io.print(1)..bind(fn(u) { case u { unit => io.return(2). } }).
              .bind(next).
              .bind(fn(_) { io.eprint(3). }).
@@ -124,13 +124,13 @@ fn test_bind_sequences_actions_and_preserves_lexical_capture() {
 #[test]
 fn test_evaluating_structs_does_not_run_them() {
     for source in [
-        "let _ = io.print(99). let _ = io.eprint(99). 42",
-        "let _ = io.print(99).. 42",
-        "let _ = io.print(99)..bind(fn(_) { missing }) 42",
-        "let _ = io.print(99)..bind(fn(_) { missing }). 42",
-        "let Print = io.Print let plan = io.print(99)..plan case plan { Print(x) => { x - 57 } }",
-        "let (Io, Print) = (io.Io, io.Print)
-         let wrapped = io.print(99). case wrapped { Io(Print(x)) => { x - 57 } }",
+        "let _ = io.print(99).; let _ = io.eprint(99).; 42",
+        "let _ = io.print(99)..; 42",
+        "let _ = io.print(99)..bind(fn(_) { missing }); 42",
+        "let _ = io.print(99)..bind(fn(_) { missing }).; 42",
+        "let Print = io.Print; let plan = io.print(99)..plan; case plan { Print(x) => { x - 57 } }",
+        "let (Io, Print) = (io.Io, io.Print);
+         let wrapped = io.print(99).; case wrapped { Io(Print(x)) => { x - 57 } }",
     ] {
         assert_exit(&SourceFile::new(source).run(), 42, "", "");
     }
@@ -142,7 +142,7 @@ fn test_only_a_direct_io_result_runs_once() {
         "io.print(99)",
         "io.print(99)..",
         "io.print(99)..bind(io.print)",
-        "let box = fn(x) { x } box(io.print(99).)",
+        "let box = fn(x) { x }; box(io.print(99).)",
         "io.return(io.print(99).).",
     ] {
         let file = SourceFile::new(source);
@@ -155,11 +155,11 @@ fn test_only_a_direct_io_result_runs_once() {
 #[test]
 fn test_bundled_action_aliases_keep_their_original_behavior() {
     let output = SourceFile::new(
-        "let Wrap = io.Io
-         let Out = io.Print
-         let Err = io.Eprint
-         let Print = io.Return
-         let Then = io.Bind
+        "let Wrap = io.Io;
+         let Out = io.Print;
+         let Err = io.Eprint;
+         let Print = io.Return;
+         let Then = io.Bind;
          Wrap(Then(Wrap(Out(6)), fn(_) { Wrap(Then(Wrap(Err(7)), fn(_) { Wrap(Print(42)) })) }))",
     )
     .run();
@@ -169,8 +169,8 @@ fn test_bundled_action_aliases_keep_their_original_behavior() {
 #[test]
 fn test_user_defined_io_wrapper_is_not_run() {
     for source in [
-        "let Io = fn(plan) plan Io(io.Print(6))",
-        "let Io = fn(plan) plan let Print = fn(value) unit Io(Print(6))",
+        "let Io = fn(plan) plan; Io(io.Print(6))",
+        "let Io = fn(plan) plan; let Print = fn(value) unit; Io(Print(6))",
     ] {
         let file = SourceFile::new(source);
         let output = file.run();
@@ -182,12 +182,12 @@ fn test_user_defined_io_wrapper_is_not_run() {
 #[test]
 fn test_user_defined_actions_cannot_replace_bundled_actions() {
     for source in [
-        "let Print = fn(value) unit io.Io(Print(6))",
-        "let Eprint = fn(value) unit io.Io(Eprint(6))",
-        "let Return = fn(value) unit io.Io(Return(42))",
-        "let Bind = fn(first, next) unit io.Io(Bind(io.print(6)., io.print))",
-        "let Print = fn(value) unit let Alias = Print io.Io(Alias(6))",
-        "let Fake = fn(value) unit let Print = Fake io.Io(Print(6))",
+        "let Print = fn(value) unit; io.Io(Print(6))",
+        "let Eprint = fn(value) unit; io.Io(Eprint(6))",
+        "let Return = fn(value) unit; io.Io(Return(42))",
+        "let Bind = fn(first, next) unit; io.Io(Bind(io.print(6)., io.print))",
+        "let Print = fn(value) unit; let Alias = Print; io.Io(Alias(6))",
+        "let Fake = fn(value) unit; let Print = Fake; io.Io(Print(6))",
     ] {
         let file = SourceFile::new(source);
         let output = file.run();
@@ -213,17 +213,17 @@ fn test_invalid_io_result_preserves_earlier_output() {
 #[test]
 fn test_io_constructor_patterns_are_checked_at_application() {
     for (source, message) in [
-        ("let _ = io.Io(42) 0", "did not match value 42"),
+        ("let _ = io.Io(42); 0", "did not match value 42"),
         (
-            "let _ = io.Io(io.print(42)) 0",
+            "let _ = io.Io(io.print(42)); 0",
             "did not match value print(",
         ),
         (
-            "let _ = io.Bind(io.Print(42), io.print) 0",
+            "let _ = io.Bind(io.Print(42), io.print); 0",
             "Pattern Io(first) did not match value Print(",
         ),
         (
-            "let Io = fn(plan) plan let _ = io.Bind(Io(io.Print(42)), io.print) 0",
+            "let Io = fn(plan) plan; let _ = io.Bind(Io(io.Print(42)), io.print); 0",
             "Pattern Io(first) did not match value Io(",
         ),
     ] {
@@ -259,7 +259,7 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
             "Expected an IO action wrapped in `Io(plan)`",
         ),
         (
-            "let Io = fn(plan) plan io.return(42)..bind(fn(x) { Io(io.Print(x)) }).",
+            "let Io = fn(plan) plan; io.return(42)..bind(fn(x) { Io(io.Print(x)) }).",
             "Expected an IO action wrapped in `Io(plan)`",
         ),
     ] {

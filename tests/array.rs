@@ -9,16 +9,16 @@ fn arrays_share_constructor_identity_and_preserve_tags_and_old_versions() {
         import std.array.{ Array, new }
         import std.opt.{ Option, Some, None }
 
-        let Integer = #{Int()}
-        let AlsoInteger = #(n) n @ Int()
-        let empty = new(Integer).
-        let first = empty.append(1).
-        let two = first.append(2).
-        let branch = first.append(42).
-        let (last, rest) = two.pop().
-        let (only, exhausted) = rest.pop().
-        let (absent, still_empty) = exhausted.pop().
-        let (other, _) = branch.pop().
+        let Integer = #{Int()};
+        let AlsoInteger = #(n) n @ Int();
+        let empty = new(Integer).;
+        let first = empty.append(1).;
+        let two = first.append(2).;
+        let branch = first.append(42).;
+        let (last, rest) = two.pop().;
+        let (only, exhausted) = rest.pop().;
+        let (absent, still_empty) = exhausted.pop().;
+        let (other, _) = branch.pop().;
 
         case (array.new(Integer)., empty, rest, still_empty, last, only, absent, other) {
             (Array(#Integer), Array(#Integer), Array(#AlsoInteger), Array(#Integer),
@@ -39,12 +39,12 @@ fn arrays_accept_match_only_and_zero_hole_tags_and_store_unit() {
         import std
         import std.opt.{ Option, Some }
 
-        let MatchPair = #(first, last) (first, _, last) if { first < last }
-        let OnlyUnit = #() unit
-        let pairs = std.array.Array(MatchPair).append((1, true, 5)).
-        let units = array.Array(OnlyUnit).append(unit).
-        let (pair, _) = pairs.pop().
-        let (popped, _) = units.pop().
+        let MatchPair = #(first, last) (first, _, last) if { first < last };
+        let OnlyUnit = #() unit;
+        let pairs = std.array.Array(MatchPair).append((1, true, 5)).;
+        let units = array.Array(OnlyUnit).append(unit).;
+        let (pair, _) = pairs.pop().;
+        let (popped, _) = units.pop().;
         case (pair, popped) {
             (Option(Some((1, true, 5))), Option(Some(unit))) => 42
         }
@@ -66,11 +66,11 @@ fn rejects_non_template_tags_and_elements_that_fail_the_template() {
         ),
         ("array.new(Int)", "Pattern T @ ElementTag(..) did not match"),
         (
-            "let Integer = #(n) n @ Int()\narray.Array(Integer).append(true)",
+            "let Integer = #(n) n @ Int();\narray.Array(Integer).append(true)",
             "Pattern value @ T(..) did not match value true",
         ),
         (
-            "let Positive = #(n) n @ Int() if { n > 0 }\narray.Array(Positive).append(0)",
+            "let Positive = #(n) n @ Int() if { n > 0 };\narray.Array(Positive).append(0)",
             "Pattern value @ T(..) did not match value 0",
         ),
     ] {
@@ -92,7 +92,7 @@ fn array_helpers_and_storage_are_private() {
         ("Array", "Variable `Array` not found"),
         ("new", "Variable `new` not found"),
         (
-            "let Any = #(x) x\nlet items = array.Array(Any).append(42).\nitems.__array_data",
+            "let Any = #(x) x;\nlet items = array.Array(Any).append(42).;\nitems.__array_data",
             "Struct has no field `__array_data`",
         ),
     ] {
@@ -104,18 +104,18 @@ fn array_helpers_and_storage_are_private() {
 fn template_comparison_includes_captured_array_contents() {
     let source = SourceFile::new(
         "
-        let Integer = #(x) x @ Int()
-        let nonempty = fn(values) { values.len(). > 0u }
-        let Tag = fn(values) #(x) x if { nonempty(values). }
-        let first = array.Array(Integer).append(1).
-        let same = array.Array(Integer).append(1).
-        let different = array.Array(Integer).append(2).
-        let T = Tag(first).
-        let U = Tag(same).
-        let V = Tag(different).
+        let Integer = #(x) x @ Int();
+        let nonempty = fn(values) { values.len(). > 0u };
+        let Tag = fn(values) #(x) x if { nonempty(values). };
+        let first = array.Array(Integer).append(1).;
+        let same = array.Array(Integer).append(1).;
+        let different = array.Array(Integer).append(2).;
+        let T = Tag(first).;
+        let U = Tag(same).;
+        let V = Tag(different).;
 
         case (U, V) {
-            (#T, #T) => 0
+            (#T, #T) => 0;
             (#T, _) => 42
         }
         ",
@@ -127,8 +127,8 @@ fn template_comparison_includes_captured_array_contents() {
 fn prints_the_tag_and_elements_in_order() {
     let source = SourceFile::new(
         "
-        let Any = #(x) x
-        let items = array.Array(Any).append(42)..append(unit).
+        let Any = #(x) x;
+        let items = array.Array(Any).append(42)..append(unit).;
         io.print(items).
         ",
     );
@@ -141,13 +141,13 @@ fn literals_use_the_prelude_constructor_and_the_any_value_tag() {
         "
         import std.array.Array
 
-        let Any = #(value) value @ _
+        let Any = #(value) value @ _;
         let values = {
-            let Array = unit
-            let array = unit
+            let Array = unit;
+            let array = unit;
             [true, 40 + 2, unit,].append(false).
-        }
-        let (last, rest) = values.pop().
+        };
+        let (last, rest) = values.pop().;
         case (values, rest, last.unwrap().) {
             (Array(#Any), [true, answer, unit], false) => answer
         }
@@ -162,10 +162,10 @@ fn named_rest_keeps_the_tag_and_methods_of_a_typed_array() {
         "
         import std.array.Array
 
-        let Positive = #(n) n @ Int() if { n > 0 }
-        let values = Array(Positive).append(1)..append(20)..append(22)..append(4).
-        let [1, middle @ .., 4] = values
-        let (last, rest) = middle.pop().
+        let Positive = #(n) n @ Int() if { n > 0 };
+        let values = Array(Positive).append(1)..append(20)..append(22)..append(4).;
+        let [1, middle @ .., 4] = values;
+        let (last, rest) = middle.pop().;
         case (middle, rest, values.len().) {
             (Array(#Positive), [first], 4u) => { first + last.unwrap(). }
             _ => 0

@@ -1,25 +1,25 @@
 import opt.{ none, some }
 
 let (Array, new) = {
-    let ElementTag = #(tag) tag if { __array_is_template(tag). }
+    let ElementTag = #(tag) tag if { __array_is_template(tag). };
 
     let Array = fn(T @ ElementTag(..)) {
-        let len = fn() __array_len(__array_data).
+        let len = fn() __array_len(__array_data).;
 
-        let append = fn(value @ T(..)) __array_append(__array_data, value, Array(T)).
+        let append = fn(value @ T(..)) __array_append(__array_data, value, Array(T)).;
 
         let pop = fn() {
-            let (present, value, rest) = __array_pop(__array_data, Array(T)).
-            let last = if present { some(value). } else { none(). }
+            let (present, value, rest) = __array_pop(__array_data, Array(T)).;
+            let last = if present { some(value). } else { none(). };
             (last, rest)
-        }
+        };
 
         unit
-    }
+    };
 
-    let new = fn(T @ ElementTag(..)) { Array(T) }
+    let new = fn(T @ ElementTag(..)) { Array(T) };
 
     (Array, new)
-}
+};
 
 unit

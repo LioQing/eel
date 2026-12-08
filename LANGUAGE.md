@@ -23,7 +23,8 @@ it stops only the current evaluation. The trailing dot is required: `error()`
 alone creates a struct without raising an error.
 
 The REPL prints each expression result and saves it as `it`. A standalone
-`let` or `let { ... }` adds immutable bindings without changing `it`. To
+`let` or `let { ... }` adds immutable bindings without changing `it`.
+These standalone declarations can end with or without a semicolon. To
 enter an expression or declaration across multiple lines, put `:{` and `:}`
 on their own lines around it. Type `:help` for commands or `:quit` (`:q`)
 to exit. The REPL also accepts piped input without printing prompts.
@@ -46,15 +47,14 @@ let double = fn(n) { n * 2 }
 ```
 
 In the REPL, submit that declaration on its own to save `double` without
-changing `it`. In a file, follow the declaration with an expression, such as
-`double(21).`.
+changing `it`. In a file, use `let double = fn(n) { n * 2 }; double(21).`.
+A `let` expression always needs a semicolon between its initializer and
+the expression that follows. The initializer can be an infix expression:
+`let answer = 20 + 22; (answer,)`.
 
 A braced function body ends at `}`, even if the next expression starts with
 `(` on the same line. Put calls that belong to the body inside the braces,
-as in `fn(f) { f(21). }`. In a single REPL submission, use `double(21).`
-rather than `(double)(21).` after the binding. The latter can be read as
-an infix expression in the initializer. If you need that grouping, use
-`{ (double)(21). }` as the continuation.
+as in `fn(f) { f(21). }`.
 
 ### Templates
 
@@ -64,14 +64,15 @@ expose the same names. Calls fill holes by name. Matching extracts their
 values in parameter order, regardless of their order in the pattern.
 
 ```eel
-let Pair = fn(a, b) unit
-let Swapped = #(x, y) Pair(y, x)
-let value = Swapped(2, 40)       // Pair(40, 2)
-let Swapped(first, second) = value
+let Pair = fn(a, b) unit;
+let Swapped = #(x, y) Pair(y, x);
+let value = Swapped(2, 40);       // Pair(40, 2)
+let Swapped(first, second) = value;
 first + second                  // 42
 ```
 
-Templates are expressions: you can store, pass, return, or call them directly.
+Templates are expressions: you can store, pass, return, or call them.
+To call an explicit template literal, group the entire literal:
 `(#(x) x)(43)` returns `43`. A template with no holes still needs a parameter
 list: `#() Pair(1, 2)`. Constructor paths resolve where the template is defined.
 A constrained hole such as `#(x) x @ Int()` checks its argument when called
@@ -83,12 +84,16 @@ with `1` and containing at least two elements.
 Use `#{pattern}` as shorthand for one constrained hole. For example,
 `#{Int()}` works like `#(x) x @ Int()`, but does not introduce a name you can
 refer to. The pattern must bind no names. The braces also accept alternatives,
-as in `#{Int() | Uint()}`.
+as in `#{Int() | Uint()}`. A shorthand literal can be called without grouping:
+`#{Int()}(42)` returns `42`.
 
-A template can end with a guard: `let Positive = #(x) x @ Int() if { x > 0 }`.
-The braces are required. The guard can use the holes and names in scope where
-the template was defined. When matching, it runs only after the template
-pattern matches. A false guard makes the match fail, so a `case` can try the
+A template can end with a guard: `let Positive = #(x) x @ Int() if x > 0;`.
+Braces are optional. An unbraced guard can include calls and infix operators.
+To call a guarded literal, group it as in `(#(x) x if x > 0)(42)`.
+For the shorthand, a braced guard also marks where the call starts.
+The guard can use the holes and names in scope where the template was defined.
+When matching, it runs only after the template pattern matches.
+A false guard makes the match fail, so a `case` can try the
 next arm. When constructing, `Positive(42)` returns `42`, but `Positive(0)`
 reports an error. In either use the guard must return a boolean.
 Use the explicit form if the guard needs to refer to the hole.
@@ -107,10 +112,10 @@ For example, these two tags have the same structure even though only one names
 its hole:
 
 ```eel
-let Box = fn(T, value @ T(..)) unit
-let unbox_as = fn(T, Box(#T, value)) value
-let Number = #{Int()}
-let Integer = #(n) n @ Int()
+let Box = fn(T, value @ T(..)) unit;
+let unbox_as = fn(T, Box(#T, value)) value;
+let Number = #{Int()};
+let Integer = #(n) n @ Int();
 unbox_as(Number, Box(Integer, 42)).   // 42
 ```
 
@@ -155,7 +160,7 @@ members. Types match exactly: `Int()` does not match `42u` or `42.0`. The
 
 ```eel
 case 42u {
-    x @ Uint() => x
+    x @ Uint() => x;
     _ => unit
 }
 // 42u
@@ -193,15 +198,15 @@ The pattern unpacks the arguments without evaluating the body. That's how the sa
 declaration can work as a function or as a data constructor.
 
 ```text
-let cons = fn(x, xs) unit
-let nil = fn() unit
+let cons = fn(x, xs) unit;
+let nil = fn() unit;
 
 let length = fn(xs) {
     case (xs) {
-        nil() => 0
+        nil() => 0;
         cons(_, tail) => { 1 + length(tail). }
     }
-}
+};
 
 length(cons(1, cons(2, nil()))).
 // 2
@@ -256,7 +261,7 @@ as an argument and uses `f(x).` to compute each new element.
 
 ```eel
 case (1, 42) {
-    whole @ ((0, n) | (1, n)) => (whole, n)
+    whole @ ((0, n) | (1, n)) => (whole, n);
     _ => unit
 }
 // ((1, 42), 42)
@@ -277,11 +282,11 @@ reserved for template expressions and tag patterns.
 A `case` arm can put an `if` guard between its pattern and `=>`:
 
 ```eel
-let Arg = fn(n) unit
-let Struct = fn(arg, extra) unit
+let Arg = fn(n) unit;
+let Struct = fn(arg, extra) unit;
 
 case Struct(Arg(100), unit) {
-    Struct(Arg(n), ..) if n == 100 => n
+    Struct(Arg(n), ..) if n == 100 => n;
     _ => 0
 }
 // 100
@@ -293,8 +298,11 @@ the next arm. For a pattern with alternatives, the first matching alternative
 supplies the bindings for the guard.
 
 In a `case` arm, `=>` introduces the body. It can still be bound and used as
-an operator in expressions. Parenthesize an infix use of `=>` in a guard
-to distinguish it from the arm separator.
+an operator in expressions. Parenthesize infix uses of `=>` in guards and arm
+bodies to distinguish them from the start of an arm.
+
+Separate arms with `;`. The semicolon is optional after a block body
+(`{ ... }`) and before the closing `}` of the case.
 
 ### Field access
 
@@ -307,9 +315,9 @@ do run are still reported.
 
 ```eel
 let make = fn(x) {
-    let double = (x * 2)
+    let double = (x * 2);
     unit
-}
+};
 make(21).double
 // 42
 ```
@@ -340,7 +348,7 @@ start of a submission or enter them on their own.
 ```eel
 import std.io.{ print, return }
 
-let x <- return(42).
+let x <- return(42).;
 print(x).
 ```
 
@@ -364,7 +372,7 @@ A neighboring file can then write:
 ```eel
 import collections.list.{ cons, nil, length }
 
-let xs = cons(1, cons(2, nil()))
+let xs = cons(1, cons(2, nil()));
 length(xs).
 // 2
 ```
@@ -409,13 +417,13 @@ It does not force the item.
 ```eel
 import std.tuple.Tuple
 
-let t @ Tuple() = (20, 22)
+let t @ Tuple() = (20, 22);
 t.get(1)..unwrap().
 // 22
 ```
 
 ```text
-let point = (20, (22,))
+let point = (20, (22,));
 case point {
     (x, (y,)) => { x + y }
     _ => 0
@@ -428,7 +436,7 @@ You can use any `case` pattern on the left of `let`, including in standalone
 REPL declarations:
 
 ```text
-let (x, (y,)) = (20, (22,))
+let (x, (y,)) = (20, (22,));
 x + y
 // 42
 ```
@@ -446,42 +454,36 @@ expression uses the caller's scope. Each parameter pattern uses the function's
 definition scope plus bindings from earlier parameters. For example:
 
 ```eel
-let Point = fn(T, x @ T(..), y @ T(..)) unit
-let Box = fn(value) unit
-let p = Point(Box, Box(20), Box(22))
+let Point = fn(T, x @ T(..), y @ T(..)) unit;
+let Box = fn(value) unit;
+let p = Point(Box, Box(20), Box(22));
 p.x.value + p.y.value
 // 42
 ```
 
 Both `x` and `y` must be values built by the constructor passed as `T`.
 
-As with calls elsewhere in Eel, whitespace before `(` does not separate
-expressions. If a tuple starts the body of a `let`, use a block, as in
-`let x = 1 { (x,) }`. In a `case`, a tuple pattern following an arm body
-can look like a call on that body. Put the tuple arm first when possible,
-or use a nested `case` to separate the arms.
-
 ## Monad operations
 
 A monadic value is a struct with a unary `bind` field. `action.bind(next).`
 gets that field, applies it to the continuation `next`, and evaluates the
-call. `let x <- action rest` is shorthand for `action.bind(fn(x) { rest }).`.
+call. `let x <- action; rest` is shorthand for `action.bind(fn(x) { rest }).`.
 
 ```text
 let Identity = fn(value) {
-    let bind = fn(next) next(value).
+    let bind = fn(next) next(value).;
     unit
-}
+};
 
 let result = {
-    let x <- Identity(41)
+    let x <- Identity(41);
     Identity(x + 1)
-}
+};
 result.value
 // 42
 ```
 
-As with `let x = ...`, parenthesize an infix expression on the right of `<-`.
+The action on the right of `<-` can be an infix expression.
 The left side can be any pattern, including `(x, y)` or `_`. If `bind`
 doesn't call the continuation, the pattern is not matched.
 
@@ -499,10 +501,10 @@ Both modules require an explicit import.
 ```eel
 import std.opt.{ Option, Some, None, some }
 
-let number = some(21).
-let doubled = number.map(fn(n) { n * 2 }).
+let number = some(21).;
+let doubled = number.map(fn(n) { n * 2 }).;
 case doubled {
-    Option(Some(n)) => n
+    Option(Some(n)) => n;
     Option(None()) => 0
 }
 // 42
@@ -541,7 +543,7 @@ and `\0`.
 You can match the constructor through the prelude namespace:
 
 ```eel
-case "Alice" { a @ str.Str() => a.len(). x => x }
+case "Alice" { a @ str.Str() => a.len().; x => x }
 // 5u
 ```
 
@@ -549,7 +551,7 @@ A string literal pattern matches the entire contents exactly:
 
 ```eel
 case "hi".append('!'). {
-    "hi!" => 1
+    "hi!" => 1;
     _ => 0
 }
 ```
@@ -561,8 +563,8 @@ string with `c` appended. `text.pop().` returns `(Option, Str)`:
 `(Option(None()), empty)` otherwise. Neither operation changes `text`.
 
 ```eel
-let text = str.Str().append('🦀').
-let (last, rest) = text.pop().
+let text = str.Str().append('🦀').;
+let (last, rest) = text.pop().;
 { (last.unwrap()., text.len()., rest.len().) }
 // ('🦀', 1u, 0u)
 ```
@@ -599,11 +601,11 @@ unchanged. `items.len().` returns the element count as a `uint`.
 ```eel
 import std.array.Array
 
-let Integer = #{Int()}
-let numbers = Array(Integer).append(1)..append(2).
-let (last, rest) = numbers.pop().
+let Integer = #{Int()};
+let numbers = Array(Integer).append(1)..append(2).;
+let (last, rest) = numbers.pop().;
 case rest {
-    Array(#Integer) => (last.unwrap()., rest.len()., numbers.len().)
+    Array(#Integer) => (last.unwrap()., rest.len()., numbers.len().);
     _ => unit
 }
 // (2, 1u, 2u)
@@ -634,12 +636,12 @@ the unary function `next`, then runs the `Io` action that `next` returns.
 For example, `io.return(6)..bind(io.print).` prints `6`. The first dot
 after `return(6)` evaluates that call, and the second accesses `bind`.
 
-Use `let x <- action` to name the result for the rest of the expression:
+Use `let x <- action;` to name the result for the rest of the expression:
 
 ```text
-let x <- io.return(20).
-let y <- io.return(x + 2).
-let _ <- io.print(y).
+let x <- io.return(20).;
+let y <- io.return(x + 2).;
+let _ <- io.print(y).;
 io.return(x + y).
 // Prints 22 and returns 42.
 ```
@@ -679,9 +681,9 @@ Define a member on a struct to use the corresponding operator:
 
 ```eel
 let Counter = fn(value) {
-    let add = fn(amount) Counter(value.add(amount).)
+    let add = fn(amount) Counter(value.add(amount).);
     unit
-}
+};
 (Counter(40) + 2).value
 // 42
 ```
@@ -714,7 +716,7 @@ You can put the same spec before a function parameter, a variable in a case
 pattern, or a name bound by `<-`. For example, both expressions return `9`:
 
 ```eel
-let apply = fn(opr 1 sub) { 10 sub 3 sub 2 }
+let apply = fn(opr 1 sub) { 10 sub 3 sub 2 };
 apply(-).
 ```
 
@@ -777,20 +779,21 @@ regardless of declaration order.
 
 ```text
 let {
-    odd = fn(n) { case n { 0 => 0 _ => even(n - 1). } }
-    even = fn(n) { case n { 0 => 1 _ => odd(n - 1). } }
+    odd = fn(n) { case n { 0 => 0; _ => even(n - 1). } };
+    even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } }
 }
 even(4).
 // 1
 ```
 
-A group contains one or more named `fn` or template (`#(...)` or `#{...}`) literals,
-with no separators between bindings. A template's pattern and guard can
-both refer to names in the group:
+A group contains one or more named `fn` or template (`#(...)` or `#{...}`)
+literals separated by semicolons. The final semicolon inside the group is
+optional, as is a semicolon after the group's closing `}`. A template's
+pattern and guard can both refer to names in the group:
 
 ```eel
 let {
-    Positive = #(n) Box(n) if { n > 0 }
+    Positive = #(n) Box(n) if { n > 0 };
     Box = fn(n) { n }
 }
 Positive(42).

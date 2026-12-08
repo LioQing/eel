@@ -351,9 +351,15 @@ mod r#fn {
         pub guard: Option<Box<Spanned<E>>>,
     }
 
+    impl<E> Template<'_, E> {
+        pub(crate) fn is_shorthand(&self) -> bool {
+            matches!(self.params.as_slice(), [IMPLICIT_TEMPLATE_HOLE])
+        }
+    }
+
     impl<E: fmt::Display> fmt::Display for Template<'_, E> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            if let [IMPLICIT_TEMPLATE_HOLE] = self.params.as_slice()
+            if self.is_shorthand()
                 && let Patt::Alias(alias) = &self.pattern.value
             {
                 write!(f, "#{{{}}}", alias.patt.value)?;
@@ -509,7 +515,7 @@ mod case {
             write!(f, "case {} {{ ", self.scrutinee.value)?;
             for (i, arm) in self.arms.value.iter().enumerate() {
                 if i > 0 {
-                    write!(f, ", ")?;
+                    write!(f, "; ")?;
                 }
                 write!(f, "{arm}")?;
             }
@@ -739,11 +745,11 @@ mod main {
                 }
                 SyntaxExpr::LetBind(b) => write!(
                     f,
-                    "let {} <- {} {}",
+                    "let {} <- {}; {}",
                     b.patt.value, b.action.value, b.body.value
                 ),
                 SyntaxExpr::Let(Let { patt, init, body }) => {
-                    write!(f, "let {} = {} {}", patt.value, init.value, body.value)
+                    write!(f, "let {} = {}; {}", patt.value, init.value, body.value)
                 }
                 SyntaxExpr::LetRec(LetRec { bindings, body }) => {
                     fmt_let_rec(f, bindings)?;

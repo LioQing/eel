@@ -30,7 +30,7 @@ pub fn lexer<'src>()
         !c.is_whitespace()
             && !matches!(
                 c,
-                '(' | ')' | '{' | '}' | '[' | ']' | ',' | '.' | '@' | '#' | '"'
+                '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | '.' | '@' | '#' | '"'
             )
     });
 
@@ -93,6 +93,7 @@ pub fn lexer<'src>()
         just('[').to(Token::OpenBracket),
         just(']').to(Token::CloseBracket),
         just(',').to(Token::Comma),
+        just(';').to(Token::Semicolon),
         just('.').to(Token::Dot),
         just('@').to(Token::At),
         just('#').to(Token::Hash),
@@ -298,6 +299,22 @@ mod tests {
             Token::Ident("opl*"),
             Token::Ident("opr-"),
             Token::Ident("unit'"),
+        );
+    }
+
+    #[test]
+    fn test_semicolon_delimits_identifiers_and_literals() {
+        assert_lex!(
+            r#"name;42u;unit;';';";""#,
+            Token::Ident("name"),
+            Token::Semicolon,
+            Token::Uint(42),
+            Token::Semicolon,
+            Token::Unit,
+            Token::Semicolon,
+            Token::Char(';'),
+            Token::Semicolon,
+            Token::Str(";".to_owned().into()),
         );
     }
 

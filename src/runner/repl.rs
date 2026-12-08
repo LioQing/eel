@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn test_templates_as_expressions_and_bindings() {
         let (output, diagnostics) = run_with_input(
-            "let identity = #{Int()}\nidentity\nit(42)\n(#(x) x)(43)\n",
+            "let identity = #{Int()};\nidentity\nit(42)\n(#(x) x)(43)\n",
             false,
         );
         assert_eq!(output, "#{Int()}\n42\n43\n");
@@ -349,12 +349,12 @@ mod tests {
         assert_result(&mut session, "double(21).", 42);
         assert_result(
             &mut session,
-            "let local = fn(n) { n * 2 }\n{ (local)(21). }",
+            "let local = fn(n) { n * 2 };\n{ (local)(21). }",
             42,
         );
         assert_result(
             &mut session,
-            "let opl 1 sub = fn(a, b) { a - b }\n(10 sub 3) sub 2",
+            "let opl 1 sub = fn(a, b) { a - b };\n(10 sub 3) sub 2",
             5,
         );
         expect_diagnostics(&mut session, "sub");
@@ -394,8 +394,8 @@ mod tests {
         assert_result(&mut session, "42", 42);
 
         let group = "let {
-            first = fn() { 10 sub 3 sub 2 }
-            T = #(n) n if { n == first(). }
+            first = fn() { 10 sub 3 sub 2 };
+            T = #(n) n if { n == first(). };
             opr 2 sub = fn(a, b) { a - b }
         }";
         assert!(submit(&mut session, group).unwrap().is_none());
@@ -415,7 +415,7 @@ mod tests {
         for group in [
             "let { opl 2 sub = fn(a, b) { a + b } fresh = fn() 0 sub = fn() 0 }",
             "let { opl 2 sub = fn(a, b) { a + b } fresh = fn() 0 bad = 0 }",
-            "let { opl 2 sub = fn(a, b) { a + b } fresh = #(x) x opl 2 bad = #(x) x }",
+            "let { opl 2 sub = fn(a, b) { a + b }; fresh = #(x) x; opl 2 bad = #(x) x }",
         ] {
             expect_diagnostics(&mut session, group);
         }
@@ -452,7 +452,7 @@ mod tests {
         submit(&mut session, "let alias = F").unwrap();
         submit(
             &mut session,
-            "let G = fn(x) { case x { F(y) => y _ => 0 } }",
+            "let G = fn(x) { case x { F(y) => y; _ => 0 } }",
         )
         .unwrap();
         submit(&mut session, definition).unwrap();
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn case_matches_strings_using_the_prelude_namespace() {
         let (output, diagnostics) = run_with_input(
-            "case \"Alice\" { a @ str.Str() => a.len(). x => x }\n",
+            "case \"Alice\" { a @ str.Str() => a.len().; x => x }\n",
             false,
         );
         assert!(diagnostics.is_empty(), "{diagnostics}");
@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn identical_redefinitions_keep_distinct_source_locations() {
         let (output, diagnostics) = run_with_input(
-            "let F = fn() { missing }\nlet old = F\nlet F = fn() { missing }\nold().\nF().\n",
+            "let F = fn() { missing };\nlet old = F;\nlet F = fn() { missing };\nold().\nF().\n",
             false,
         );
         assert!(output.is_empty(), "{output}");

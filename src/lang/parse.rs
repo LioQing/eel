@@ -16,6 +16,22 @@ enum Postfix<'src> {
     Eval(Option<Spanned<&'src str>>),
 }
 
+fn apply_postfix<'src>(
+    operand: Spanned<SyntaxExpr<'src>>,
+    suffix: Postfix<'src>,
+    span: Span,
+) -> Spanned<SyntaxExpr<'src>> {
+    let expr = match suffix {
+        Postfix::Call(args) => SyntaxExpr::Call(Call {
+            origin: CallOrigin::Ordinary,
+            callee: Box::new(operand),
+            args,
+        }),
+        Postfix::Eval(field) => SyntaxExpr::Eval(Eval::new(operand, field)),
+    };
+    Spanned::new(expr, span)
+}
+
 fn sorted_binders<'src>(patt: &Patt<'src>) -> Vec<Binder<'src>> {
     let mut binders = Vec::new();
     patt.visit_binders(&mut |binder| binders.push(binder));
@@ -239,6 +255,7 @@ pub fn expr_and_item_parsers<
     impl Parser<'toks, I, ReplItem<'src>, extra::Err<Rich<'toks, Token<'src>, Span>>>,
 ) {
     let ident = select! { Token::Ident(x) => x }.labelled("identifier");
+    let semi = just(Token::Semicolon);
 
     let value = select! {
         Token::Float(v) => Prim::Float(v),
@@ -276,6 +293,7 @@ pub fn expr_and_item_parsers<
     let mut expr = Recursive::declare();
     let mut inline = Recursive::declare();
     let mut op = Recursive::declare();
+    let mut bare_guard = Recursive::declare();
 
     let braced_expr = expr
         .clone()
@@ -586,21 +604,9 @@ pub fn expr_and_item_parsers<
             Ok((vec![param], Spanned::new(alias, span)))
         });
 
-    let before_else = nested_delimiters(
-        Token::OpenBrace,
-        Token::CloseBrace,
-        [
-            (Token::OpenParen, Token::CloseParen),
-            (Token::OpenBracket, Token::CloseBracket),
-        ],
-        |_| (),
-    )
-    .then_ignore(just(Token::Else));
-
-    // Leave `if {condition} {then} else {otherwise}` for the next expression.
+    // A leading brace still delimits the entire guard, even before a call.
     let template_guard = just(Token::If)
-        .ignore_then(braced_expr.clone())
-        .then_ignore(before_else.clone().not())
+        .ignore_then(braced_expr.clone().or(bare_guard.clone()))
         .map(Box::new)
         .labelled("template guard");
     let template = just(Token::Hash)
@@ -662,29 +668,38 @@ pub fn expr_and_item_parsers<
         .map(|field| Postfix::Eval(Some(field)))
         .or(dot.to(Postfix::Eval(None)));
 
-    let postfix = atom
-        .foldl_with(
-            expr.clone()
-                .separated_by(just(Token::Comma))
-                .allow_trailing()
-                .collect::<Vec<_>>()
-                .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
-                .map_with(|args, e| Postfix::Call(Spanned::new(args, e.span())))
-                .or(dot_suffix)
-                .repeated(),
-            |operand, suffix, e| {
-                let expr = match suffix {
-                    Postfix::Call(args) => SyntaxExpr::Call(Call {
-                        origin: CallOrigin::Ordinary,
-                        callee: Box::new(operand),
-                        args,
-                    }),
-                    Postfix::Eval(field) => SyntaxExpr::Eval(Eval::new(operand, field)),
+    let call_suffix = expr
+        .clone()
+        .separated_by(just(Token::Comma))
+        .allow_trailing()
+        .collect::<Vec<_>>()
+        .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
+        .map_with(|args, e| Postfix::Call(Spanned::new(args, e.span())))
+        .boxed();
+    let postfix = |call_suffix: Boxed<'toks, 'toks, I, Postfix<'src>, _>| {
+        let suffix = call_suffix.or(dot_suffix.clone());
+        atom.clone()
+            .then(suffix.clone().or_not())
+            .validate(|(operand, first), e, emitter| {
+                let Some(first) = first else {
+                    return operand;
                 };
-                Spanned::new(expr, e.span())
-            },
-        )
-        .labelled("postfix expression");
+                if let Postfix::Call(args) = &first
+                    && let SyntaxExpr::Template(template) = &operand.value
+                    && !template.is_shorthand()
+                {
+                    emitter.emit(Rich::custom(
+                        args.span,
+                        "Parenthesize an explicit template literal before calling it",
+                    ));
+                }
+                apply_postfix(operand, first, e.span())
+            })
+            .foldl_with(suffix.repeated(), |operand, suffix, e| {
+                apply_postfix(operand, suffix, e.span())
+            })
+            .labelled("postfix expression")
+    };
 
     let fn_parts = just(Token::Fn)
         .ignore_then(
@@ -715,45 +730,77 @@ pub fn expr_and_item_parsers<
     let let_patt = just(Token::Let).ignore_then(patt.clone());
     let let_head = let_patt.clone().then_ignore(just(Token::Assign));
 
-    let op_atom = unbraced_atom.or(before_else.not().ignore_then(block));
-    let op_chain = |in_guard: bool| {
-        inline
-            .clone()
-            .then(
-                op_atom
-                    .clone()
-                    .filter(move |op| {
-                        !in_guard || !matches!(op.value, SyntaxExpr::Atom(Expr::Var("=>")))
-                    })
-                    .then(inline.clone())
-                    .map(|(op, rhs)| OpStep { op, rhs })
-                    .repeated()
-                    .collect::<Vec<_>>(),
-            )
-            .map_with(|(first, rest), e| {
-                if rest.is_empty() {
-                    first
-                } else {
-                    Spanned::new(
-                        SyntaxExpr::Ops(Ops {
-                            first: Box::new(first),
-                            rest,
-                        }),
-                        e.span(),
-                    )
-                }
-            })
-    };
-    op.define(op_chain(false));
+    let before_else = nested_delimiters(
+        Token::OpenBrace,
+        Token::CloseBrace,
+        [
+            (Token::OpenParen, Token::CloseParen),
+            (Token::OpenBracket, Token::CloseBracket),
+        ],
+        |_| (),
+    )
+    .then_ignore(just(Token::Else));
+    let op_atom = unbraced_atom.or(before_else.not().ignore_then(block.clone()));
+    let op_chain =
+        |operand: Boxed<'toks, 'toks, I, Spanned<SyntaxExpr<'src>>, _>,
+         operator: Boxed<'toks, 'toks, I, Spanned<SyntaxExpr<'src>>, _>| {
+            operand
+                .clone()
+                .then(
+                    operator
+                        .then(operand)
+                        .map(|(op, rhs)| OpStep { op, rhs })
+                        .repeated()
+                        .collect::<Vec<_>>(),
+                )
+                .map_with(|(first, rest), e| {
+                    if rest.is_empty() {
+                        first
+                    } else {
+                        Spanned::new(
+                            SyntaxExpr::Ops(Ops {
+                                first: Box::new(first),
+                                rest,
+                            }),
+                            e.span(),
+                        )
+                    }
+                })
+        };
+    op.define(op_chain(inline.clone().boxed(), op_atom.clone().boxed()));
 
+    let arm_arrow = just(Token::Ident("=>"));
+    let arm_op_atom = op_atom.filter(|op| !matches!(op.value, SyntaxExpr::Atom(Expr::Var("=>"))));
+    // Share this chain so a template nested in a case arm guard leaves `=>` for the arm parser.
+    bare_guard.define(op_chain(
+        inline.clone().boxed(),
+        arm_op_atom.clone().boxed(),
+    ));
     let guard = just(Token::If)
-        .ignore_then(op_chain(true))
+        .ignore_then(bare_guard)
         .map(Box::new)
         .labelled("case arm guard");
-    let case_arm = patt
-        .then(guard.or_not())
-        .then_ignore(just(Token::Ident("=>")))
-        .then(inline.clone())
+    let case_arm_head = patt.then(guard.or_not()).then_ignore(arm_arrow).boxed();
+    // A new arm can start with `(` or a token that could be an infix operator.
+    // Leave its pattern for the arm parser, rather than taking it as a suffix.
+    let before_arm = case_arm_head.clone().ignored();
+    let arm_postfix = postfix(
+        just(Token::OpenParen)
+            .rewind()
+            .ignore_then(before_arm.clone().not())
+            .ignore_then(call_suffix.clone())
+            .boxed(),
+    );
+    let mut arm_inline = Recursive::declare();
+    let arm_op = op_chain(
+        arm_inline.clone().boxed(),
+        before_arm.clone().not().ignore_then(arm_op_atom).boxed(),
+    );
+    let arm_body = arm_op
+        .then_ignore(semi.clone().or(just(Token::CloseBrace).rewind()))
+        .or(block.then_ignore(before_arm.rewind()));
+    let case_arm = case_arm_head
+        .then(arm_body)
         .map(|((patt, guard), body)| CaseArm {
             patt,
             guard,
@@ -804,9 +851,16 @@ pub fn expr_and_item_parsers<
             "`import` declarations must appear before any bindings or expressions",
         ))
     });
+    arm_inline.define(choice((
+        misplaced_import.clone(),
+        arm_postfix,
+        r#fn.clone(),
+        case.clone(),
+        r#if.clone(),
+    )));
     inline.define(choice((
         misplaced_import,
-        postfix,
+        postfix(call_suffix),
         r#fn.clone(),
         case,
         r#if,
@@ -814,7 +868,8 @@ pub fn expr_and_item_parsers<
 
     let r#let = let_head
         .clone()
-        .then(inline.clone())
+        .then(expr.clone())
+        .then_ignore(semi.clone())
         .then(expr.clone())
         .map(|((patt, init), body)| {
             SyntaxExpr::Let(Let {
@@ -833,7 +888,8 @@ pub fn expr_and_item_parsers<
     let_bind.define(
         let_patt
             .then(just(Token::BindArrow).map_with(|_, e| e.span()))
-            .then(inline.clone())
+            .then(expr.clone())
+            .then_ignore(semi.clone())
             .then(expr.clone())
             .map_with(|(((patt, arrow), action), body), e| {
                 Spanned::new(
@@ -852,10 +908,12 @@ pub fn expr_and_item_parsers<
     let_rec_head.define(
         just(Token::Let).ignore_then(
             rec_binding
-                .repeated()
+                .separated_by(semi.clone())
                 .at_least(1)
+                .allow_trailing()
                 .collect::<Vec<_>>()
                 .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+                .then_ignore(semi.clone().or_not())
                 .validate(|bindings, _, emitter| {
                     let mut names = HashSet::new();
                     for binding in &bindings {
@@ -893,6 +951,7 @@ pub fn expr_and_item_parsers<
 
     let let_item = let_head
         .then(expr.clone())
+        .then_ignore(semi.or_not())
         .then_ignore(end())
         .map(|(patt, init)| ReplItem::Let(LetItem { patt, init }))
         .labelled("let item");
@@ -1078,7 +1137,7 @@ mod tests {
     #[test]
     fn test_if_expression() {
         assert_parse!(
-            "if n < 3 { n + 1 } else { let n = 0 n }",
+            "if n < 3 { n + 1 } else { let n = 0; n }",
             spanned(SyntaxExpr::If(If {
                 condition: Box::new(ops(var("n"), vec![("<", int(3))])),
                 then_branch: Box::new(ops(var("n"), vec![("+", int(1))])),
@@ -1196,8 +1255,8 @@ mod tests {
     #[test]
     fn array_patterns_reject_a_second_rest() {
         for (src, duplicate) in [
-            ("let [.., tail @ ..] = [] unit", "tail @ .."),
-            ("let [head @ .., ..] = [] unit", ".."),
+            ("let [.., tail @ ..] = []; unit", "tail @ .."),
+            ("let [head @ .., ..] = []; unit", ".."),
         ] {
             let toks = lex::lexer().parse(src).unwrap();
             let (expr, _) = expr_and_item_parsers();
@@ -1288,8 +1347,8 @@ mod tests {
     #[test]
     fn test_braced_fn_leaves_parenthesized_let_continuation() {
         for src in [
-            "let opl 1 sub = fn(a, b) { a - b }(10 sub 3) sub 2",
-            "let opl 1 sub = fn(a, b) { a - b }\n(10 sub 3) sub 2",
+            "let opl 1 sub = fn(a, b) { a - b };(10 sub 3) sub 2",
+            "let opl 1 sub = fn(a, b) { a - b };\n(10 sub 3) sub 2",
         ] {
             assert_parse!(
                 src,
@@ -1378,7 +1437,7 @@ mod tests {
         let zero = Patt::Lit(Value::Prim(Prim::Int(0)));
         let one = Patt::Lit(Value::Prim(Prim::Int(1)));
         assert_parse!(
-            "case x { tag@0 | tag@1 => tag _ => 2 }",
+            "case x { tag@0 | tag@1 => tag; _ => 2 }",
             case(
                 var("x"),
                 vec![
@@ -1410,8 +1469,8 @@ mod tests {
         assert_parse!(
             "
             case x {
-                w => 42
-                42 => x
+                w => 42;
+                42 => x;
                 y(z) => f(z)
             }
             ",
@@ -1498,7 +1557,7 @@ mod tests {
     fn test_let_simple_int_assignment() {
         assert_parse!(
             "
-            let x = 42
+            let x = 42;
             x
             ",
             binding(None, "x", int(42), var("x")),
@@ -1509,7 +1568,7 @@ mod tests {
     fn test_let_simple_var_assignment() {
         assert_parse!(
             "
-            let x = y
+            let x = y;
             y
             ",
             binding(None, "x", var("y"), var("y")),
@@ -1521,9 +1580,9 @@ mod tests {
         assert_parse!(
             "
             let x = {
-                let y = 42
+                let y = 42;
                 y
-            }
+            };
             x
             ",
             binding(
@@ -1539,8 +1598,8 @@ mod tests {
     fn test_let_with_op_assoc_and_precedence() {
         assert_parse!(
             "
-            let opl 0 x = 42
-            let opr 1 y = x
+            let opl 0 x = 42;
+            let opr 1 y = x;
             y
             ",
             binding(
@@ -1564,10 +1623,10 @@ mod tests {
     }
 
     #[test]
-    fn test_recursive_let_parses_bindings_without_separators() {
+    fn test_recursive_let_parses_semicolon_separated_bindings() {
         assert_parse!(
-            "let { first = fn(n) later opl 4 left = fn(a, b) { a }
-                   opr 2 later = fn(a, b) b } first",
+            "let { first = fn(n) later; opl 4 left = fn(a, b) { a };
+                    opr 2 later = fn(a, b) b; }; first",
             spanned(SyntaxExpr::LetRec(LetRec {
                 bindings: vec![
                     RecBinding {
@@ -1607,6 +1666,7 @@ mod tests {
             "let { f = 42 } unit",
             "let { f = other } unit",
             "let { T = #(x) (x, 0)(42) } unit",
+            "let { f = fn() { unit } g = fn() unit } unit",
             "let { f = fn() unit, g = fn() unit } unit",
             "let { f = fn() unit }",
         ] {
@@ -1625,7 +1685,7 @@ mod tests {
 
     #[test]
     fn test_recursive_let_reports_duplicate_at_second_name() {
-        let src = "let { f = fn() unit opr 2 f = #(a, b) (a, b) } unit";
+        let src = "let { f = fn() unit; opr 2 f = #(a, b) (a, b) } unit";
         let duplicate = src.find("f = #").unwrap();
         let toks = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
@@ -1646,7 +1706,7 @@ mod tests {
 
     #[test]
     fn test_recursive_let_allows_shadowing_across_group_boundaries() {
-        let src = "let f = 0 let { f = fn() { let { f = fn() 1 } f } } let f = 2 f";
+        let src = "let f = 0; let { f = fn() { let { f = fn() 1 } f } } let f = 2; f";
         let toks = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
         expr.parse(
@@ -1735,12 +1795,14 @@ mod tests {
 
     #[test]
     fn test_repl_item_accepts_standalone_let_with_infix_expr() {
-        let item = parse_repl_item("let x = 2 + 3 * 4").unwrap();
         let expected = ReplItem::Let(LetItem {
             patt: spanned(Patt::Var("x".into())),
             init: ops(int(2), vec![("+", int(3)), ("*", int(4))]),
         });
-        assert!(item.spanless_eq(&expected), "{item:?}");
+        for source in ["let x = 2 + 3 * 4", "let x = 2 + 3 * 4;"] {
+            let item = parse_repl_item(source).unwrap();
+            assert!(item.spanless_eq(&expected), "{item:?}");
+        }
     }
 
     #[test]
@@ -1765,7 +1827,7 @@ mod tests {
 
     #[test]
     fn test_repl_distinguishes_recursive_declarations_from_expressions() {
-        let declaration = "let { T = #(x) x f = fn() { let x = 42 T(x) } }";
+        let declaration = "let { T = #(x) x; f = fn() { let x = 42; T(x) } }";
         let item = parse_repl_item(declaration).unwrap();
         let ReplItem::LetRec(bindings) = item else {
             panic!("Expected recursive let declaration, got {item:?}");
@@ -1774,6 +1836,10 @@ mod tests {
         assert!(matches!(bindings[0].init.value, SyntaxExpr::Template(_)));
         assert_eq!(bindings[1].binder.value.name, "f");
         assert!(matches!(bindings[1].init.value, SyntaxExpr::Fn(_)));
+        assert!(matches!(
+            parse_repl_item(&format!("{declaration};")),
+            Ok(ReplItem::LetRec(_))
+        ));
 
         let expression = format!("{declaration} f().");
         assert!(matches!(
@@ -1789,7 +1855,7 @@ mod tests {
     fn test_repl_item_accepts_ordinary_expressions_and_lets_with_bodies() {
         for (src, expected) in [
             ("42", int(42)),
-            ("let x = 42\nx", binding(None, "x", int(42), var("x"))),
+            ("let x = 42;\nx", binding(None, "x", int(42), var("x"))),
         ] {
             let item = parse_repl_item(src).unwrap();
             assert!(item.spanless_eq(&ReplItem::Expr(expected)), "{item:?}");
@@ -1826,6 +1892,20 @@ mod tests {
     }
 
     #[test]
+    fn test_explicit_template_calls_require_grouping() {
+        assert!(parse_repl_item("#(x) x(42)").is_err());
+        for src in ["#(x) (x,)(42)", "#(x) x if { x > 0 }(42)"] {
+            let errors = parse_repl_item(src).unwrap_err();
+            assert!(
+                errors.iter().any(|error| {
+                    error == "Parenthesize an explicit template literal before calling it"
+                }),
+                "{src}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
     fn test_templates_require_hash() {
         for src in ["@(x) x", "case tag { @T => 42 }"] {
             assert!(parse_repl_item(src).is_err(), "{src}");
@@ -1855,12 +1935,12 @@ mod tests {
                 "let opr 3 sub = fn(a, b) {(a - b)}",
             ),
             (
-                "let {f = fn(){42} opl 2 g = fn(x){x}}",
-                "let { f = fn() { 42 } opl 2 g = fn(x) { x } }",
+                "let {f = fn(){42}; opl 2 g = fn(x){x}}",
+                "let { f = fn() { 42 }; opl 2 g = fn(x) { x }; }",
             ),
             (
-                "let {T = #(x)Pair(x,2) Pair = fn(a,b){a}}",
-                "let { T = #(x) Pair(x, 2) Pair = fn(a, b) { a } }",
+                "let {T = #(x)Pair(x,2); Pair = fn(a,b){a}}",
+                "let { T = #(x) Pair(x, 2); Pair = fn(a, b) { a }; }",
             ),
         ] {
             assert_eq!(parse_repl_item(src).unwrap().to_string(), expected, "{src}");
@@ -1869,16 +1949,16 @@ mod tests {
 
     #[test]
     fn test_repl_item_spanless_eq_preserves_structure() {
-        let src = "let { f = fn(x) x opl 2 g = fn() f(42) }";
+        let src = "let { f = fn(x) x; opl 2 g = fn() f(42) }";
         let shifted = format!("  {src}");
         let item = parse_repl_item(src).unwrap();
         assert!(item.spanless_eq(&parse_repl_item(&shifted).unwrap()));
 
         for different in [
-            "let { f = fn(x) x opr 2 g = fn() f(42) }",
-            "let { f = fn(x) x opl 2 g = fn() f(43) }",
-            "let { opl 2 g = fn() f(42) f = fn(x) x }",
-            "let { f = fn(x) x opl 2 g = fn() f(42) } g.",
+            "let { f = fn(x) x; opr 2 g = fn() f(42) }",
+            "let { f = fn(x) x; opl 2 g = fn() f(43) }",
+            "let { opl 2 g = fn() f(42); f = fn(x) x }",
+            "let { f = fn(x) x; opl 2 g = fn() f(42) } g.",
         ] {
             assert!(
                 !item.spanless_eq(&parse_repl_item(different).unwrap()),

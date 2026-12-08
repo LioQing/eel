@@ -7,11 +7,11 @@ fn literals_construct_str_and_match_exact_contents() {
     let source = SourceFile::new(
         r#"
         import std.str.Str
-        let str = unit
-        let text = "🦀\"".append('\n').
+        let str = unit;
+        let text = "🦀\"".append('\n').;
         case (text, "", text.len().) {
             (Str(), "", 3u) => case text {
-                "🦀\"" => 1
+                "🦀\"" => 1;
                 "🦀\"\n" => 42
             }
         }
@@ -24,7 +24,7 @@ fn literals_construct_str_and_match_exact_contents() {
 fn prints_string_contents_with_quotes_and_escapes() {
     let source = SourceFile::new(
         r#"
-        let Str = fn() unit
+        let Str = fn() unit;
         io.print(("🦀\"".append('\n')., str.new()., Str())).
         "#,
     );
@@ -38,13 +38,13 @@ fn str_counts_and_pops_unicode_scalars_without_mutating() {
         import std.str.{ Str, new }
         import std.opt.{ Option, Some, None }
 
-        let empty = new().
-        let single = empty.append('é').
-        let text = single.append('🦀').
-        let pair @ tuple.Tuple() = text.pop().
-        let (last, rest) = pair
-        let (first, exhausted) = rest.pop().
-        let (absent, still_empty) = exhausted.pop().
+        let empty = new().;
+        let single = empty.append('é').;
+        let text = single.append('🦀').;
+        let pair @ tuple.Tuple() = text.pop().;
+        let (last, rest) = pair;
+        let (first, exhausted) = rest.pop().;
+        let (absent, still_empty) = exhausted.pop().;
 
         case (last, first, absent, empty, text, rest, still_empty) {
             (Option(Some('🦀')), Option(Some('é')), Option(None()),
@@ -65,7 +65,7 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
         "
         import std.str.Str
 
-        let text = str.new()..append('a').
+        let text = str.new()..append('a').;
         case (text, text, text.len().) { (Str(), _(..), 1u) => 42 }
         ",
     );
@@ -96,7 +96,7 @@ fn str_backing_and_intrinsics_are_private() {
             "Struct has no field `__str_data`",
         ),
         (
-            "import std.str.Str\nlet text = Str().append('a').\ntext.__str_data",
+            "import std.str.Str\nlet text = Str().append('a').;\ntext.__str_data",
             "Struct has no field `__str_data`",
         ),
         (

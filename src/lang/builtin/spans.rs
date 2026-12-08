@@ -402,7 +402,7 @@ mod tests {
             ),
         ));
         assert_call_error(
-            "let f = b(). f(0).",
+            "let f = b().; f(0).",
             expr,
             eel_builtin("b", vec![], body),
             (8..9).into(),
@@ -446,7 +446,7 @@ mod tests {
             ),
         ));
         assert_call_error(
-            "let _ = b(0, 2). b(1, 2).",
+            "let _ = b(0, 2).; b(1, 2).",
             expr,
             eel_builtin("b", vec!["a", "b"], body),
             (17..18).into(),

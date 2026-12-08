@@ -1,17 +1,17 @@
 let {
-    Return = fn(value) unit
-    Print = fn(value) unit
-    Eprint = fn(value) unit
-    Bind = fn(Io(first), next @ fn(_)) unit
+    Return = fn(value) unit;
+    Print = fn(value) unit;
+    Eprint = fn(value) unit;
+    Bind = fn(Io(first), next @ fn(_)) unit;
 
     Io = fn(plan @ (Return(..) | Print(..) | Eprint(..) | Bind(..))) {
-        let bind = fn(next @ fn(_)) Io(Bind(Io(plan), next))
+        let bind = fn(next @ fn(_)) Io(Bind(Io(plan), next));
         plan
     }
 }
 
-let return = fn(value) Io(Return(value))
-let print = fn(value) Io(Print(value))
-let eprint = fn(value) Io(Eprint(value))
+let return = fn(value) Io(Return(value));
+let print = fn(value) Io(Print(value));
+let eprint = fn(value) Io(Eprint(value));
 
 unit

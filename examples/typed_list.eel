@@ -1,14 +1,13 @@
-// List(#T) matches either variant with element template T.
 let {
-    List = #(T) Nil(T) + Cons(T, ..);
-    Nil = fn(T) unit;
-    // T(..) checks the head; List(#T) checks the tail's element template.
-    Cons = fn(T, head @ T(..), tail @ List(#T)) unit
+    // T(..) checks the head; #T checks the tail's element template.
+    List = fn(T, Nil() + Cons(T(..), List(#T, ..))) unit;
+    Cons = fn(head, tail) unit;
+    Nil = fn() unit
 }
 
-let length = fn(xs @ List(..)) case xs {
-    Nil(_) => 0;
-    Cons(_, _, tail) => { 1 + length(tail). }
+let length = fn(List(_, xs)) case xs {
+    Nil() => 0;
+    Cons(_, tail) => { 1 + length(tail). }
 };
 
 let Integer = #{Int()};
@@ -18,13 +17,13 @@ let Scalar = #{Int() + Bool()};
 let AlsoScalar = #{Bool() + Int()};
 
 // Integer and AlsoInteger match even though only one names its hole.
-let integers = Cons(Integer, 1, Cons(AlsoInteger, 2, Nil(Integer)));
-let booleans = Cons(Boolean, true, Nil(Boolean));
+let integers = List(Integer, Cons(1, List(AlsoInteger, Cons(2, List(Integer, Nil())))));
+let booleans = List(Boolean, Cons(true, List(Boolean, Nil())));
 // Reordering the constructors does not change the element tag.
-let scalars = Cons(Scalar, 1, Cons(AlsoScalar, true, Nil(Scalar)));
+let scalars = List(Scalar, Cons(1, List(AlsoScalar, Cons(true, List(Scalar, Nil())))));
 
-// Cons(Integer, true, Nil(Integer))  // Rejected: the head is not an Int.
-// Cons(Integer, 1, Nil(Boolean))     // Rejected: the tail has a different tag.
+// List(Integer, Cons(true, List(Integer, Nil()))) // Rejected: the head is not an Int.
+// List(Integer, Cons(1, List(Boolean, Nil())))    // Rejected: the tail has a different tag.
 
 let _ <- io.print(length(integers).).;
 // 2

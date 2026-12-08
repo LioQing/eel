@@ -136,9 +136,10 @@ match the same template tag. Ordered `|` alternatives still compare in order.
 Use `tag @ #T` or `tag @ (#A | #B)` to keep the actual matched value. A bare
 `#T` in a template is match-only, since it does not supply a value to construct.
 
-The [typed list example](examples/typed_list.eel) uses `T(..)` to check each
-new element and `#T` to check that the tail carries a matching element
-template. Both checks happen at construction time, without forcing the list.
+In the [typed list example](examples/typed_list.eel), `List` wraps an element
+template and either `Nil()` or a `Cons` payload. For `Cons`, the `List`
+constructor uses `T(..)` to check the head and `#T` to check that the tail
+carries a matching element template.
 
 ## Primitive literals
 

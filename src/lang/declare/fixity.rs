@@ -226,14 +226,8 @@ impl<'src> fmt::Display for Value<'src> {
             }
             Value::Struct(applied) => {
                 if let Some((tag, elements)) = crate::lang::builtin::array::contents(applied) {
-                    write!(f, "Array({tag}) [")?;
-                    for (index, element) in elements.iter().enumerate() {
-                        if index > 0 {
-                            f.write_str(", ")?;
-                        }
-                        write!(f, "{element}")?;
-                    }
-                    return f.write_str("]");
+                    write!(f, "Array({tag}) ")?;
+                    return fmt_array(f, elements.iter());
                 }
                 if let Some(text) = crate::lang::builtin::str::contents(applied) {
                     return write!(f, "{text:?}");
@@ -284,6 +278,7 @@ pub enum Expr<'src> {
     Var(&'src str),
     Template(Rc<Template<'src, Self>>),
     Tuple(Vec<Spanned<Self>>),
+    Array(Vec<Spanned<Self>>),
     Call(Call<Self>),
     Eval(Eval<'src, Self>),
     Fn(FnExpr<'src, Rc<Spanned<Self>>>),
@@ -304,6 +299,7 @@ impl<'src> fmt::Display for Expr<'src> {
             Expr::Var(ident) => write!(f, "{ident}"),
             Expr::Template(template) => write!(f, "{template}"),
             Expr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
+            Expr::Array(elements) => fmt_array(f, elements.iter().map(|e| &e.value)),
             Expr::Call(Call { callee, args, .. }) => write!(
                 f,
                 "{}({})",
@@ -371,7 +367,7 @@ impl<'src> SpanlessPartialEq for Expr<'src> {
             (Expr::Str(l), Expr::Str(r)) => l == r,
             (Expr::Var(l), Expr::Var(r)) => l == r,
             (Expr::Template(l), Expr::Template(r)) => l.spanless_eq(r),
-            (Expr::Tuple(l), Expr::Tuple(r)) => l.spanless_eq(r),
+            (Expr::Tuple(l), Expr::Tuple(r)) | (Expr::Array(l), Expr::Array(r)) => l.spanless_eq(r),
             (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
             (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
             (Expr::Fn(l), Expr::Fn(r)) => l.spanless_eq(r),

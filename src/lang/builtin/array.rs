@@ -1,11 +1,48 @@
-use std::rc::Rc;
+use std::{ops::Range, rc::Rc};
 
 use rpds::Vector;
 
 use super::{intrinsic, tuple};
-use crate::lang::{declare::*, diagnostic::Diagnostic};
+use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 const DATA: &str = "__array_data";
+
+pub mod literal {
+    use super::*;
+
+    // Contains spaces so user-defined names cannot shadow the literal constructor.
+    pub const CTOR: &str = "array literal constructor";
+
+    pub fn create<'src>(
+        elements: Vector<Rc<Value<'src>>>,
+        env: &Env<'src>,
+        span: Span,
+    ) -> Result<Value<'src>, Diagnostic> {
+        let Some(Value::Closure(ctor)) = env.get(CTOR).map(Rc::as_ref) else {
+            return Err(Diagnostic::new(span, "Array constructor unavailable"));
+        };
+
+        // The checked template `#{_}` has no free names and accepts every value.
+        let tag = Value::Template(TemplateValue {
+            template: Rc::new(Template {
+                pattern: Spanned::new(
+                    Patt::Alias(AliasPatt {
+                        binder: Spanned::new(IMPLICIT_TEMPLATE_HOLE.into(), span),
+                        patt: Box::new(Spanned::new(Patt::Wildcard, span)),
+                    }),
+                    span,
+                ),
+                params: vec![IMPLICIT_TEMPLATE_HOLE],
+                constructible: true,
+                guard: None,
+            }),
+            scope: TemplateScope::Captured(Env::new()),
+        });
+        let mut applied = interp::apply_unary_closure(ctor, Rc::new(tag), span)?;
+        set_backing(&mut applied, elements);
+        Ok(Value::Struct(applied))
+    }
+}
 
 fn backing<'a, 'src>(value: Option<&'a Rc<Value<'src>>>) -> Option<&'a Vector<Rc<Value<'src>>>> {
     match value.map(Rc::as_ref) {
@@ -34,6 +71,25 @@ pub fn contents<'a, 'src>(
     (applied.ctor == ctor.definition().id).then_some((tag.value.as_ref(), elements))
 }
 
+fn set_backing<'src>(array: &mut Struct<'src>, elements: Vector<Rc<Value<'src>>>) {
+    array
+        .applied_env
+        .insert_mut(DATA, Rc::new(Value::Native(NativeValue::Array(elements))));
+}
+
+pub fn with_slice<'src>(
+    array: &Struct<'src>,
+    elements: &Vector<Rc<Value<'src>>>,
+    range: Range<usize>,
+) -> Value<'src> {
+    let mut result = array.clone();
+    if range.len() != elements.len() {
+        let slice = elements.iter().skip(range.start).take(range.len());
+        set_backing(&mut result, slice.cloned().collect());
+    }
+    Value::Struct(result)
+}
+
 fn with_backing<'src>(
     result: Option<&Rc<Value<'src>>>,
     elements: Vector<Rc<Value<'src>>>,
@@ -46,9 +102,7 @@ fn with_backing<'src>(
     require_backing(result.applied_env.get(DATA), span)?;
 
     let mut result = result.clone();
-    result
-        .applied_env
-        .insert_mut(DATA, Rc::new(Value::Native(NativeValue::Array(elements))));
+    set_backing(&mut result, elements);
     Ok(Value::Struct(result))
 }
 

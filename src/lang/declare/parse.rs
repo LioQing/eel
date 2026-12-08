@@ -157,6 +157,7 @@ mod patt {
         Lit(Value<'src>),
         Str(Rc<String>),
         Tuple(Vec<Spanned<Self>>),
+        Array(Vec<Spanned<Self>>),
         Struct(StructPatt<'src>),
         Or(Vec<Spanned<Self>>),
         Union(Vec<Spanned<Self>>),
@@ -164,6 +165,14 @@ mod patt {
     }
 
     impl<'src> Patt<'src> {
+        pub fn is_rest(&self) -> bool {
+            match self {
+                Self::Rest => true,
+                Self::Alias(alias) => matches!(alias.patt.value, Self::Rest),
+                _ => false,
+            }
+        }
+
         /// A union branch must test a single named outer constructor.
         pub fn union_path(&self) -> Option<&PattPath<'src>> {
             match self {
@@ -191,7 +200,7 @@ mod patt {
                     }
                     return;
                 }
-                Self::Tuple(elements) => elements.as_slice(),
+                Self::Tuple(elements) | Self::Array(elements) => elements.as_slice(),
                 Self::Struct(StructPatt { args, members, .. }) => {
                     for arg in &args.value {
                         arg.value.visit_binders(visit);
@@ -245,6 +254,7 @@ mod patt {
                 Patt::Lit(value) => write!(f, "{value}"),
                 Patt::Str(text) => write!(f, "{text:?}"),
                 Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
+                Patt::Array(elements) => fmt_array(f, elements.iter().map(|e| &e.value)),
                 Patt::Struct(StructPatt {
                     path,
                     args,
@@ -312,7 +322,9 @@ mod patt {
                 (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                 (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                 (Patt::Str(l), Patt::Str(r)) => l == r,
-                (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
+                (Patt::Tuple(l), Patt::Tuple(r)) | (Patt::Array(l), Patt::Array(r)) => {
+                    l.spanless_eq(r)
+                }
                 (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
                 (Patt::Or(l), Patt::Or(r)) | (Patt::Union(l), Patt::Union(r)) => l.spanless_eq(r),
                 (Patt::Alias(l), Patt::Alias(r)) => l.spanless_eq(r),
@@ -680,6 +692,7 @@ mod main {
         Block(Box<Spanned<Self>>),
         Group(Box<Spanned<Self>>),
         Tuple(Vec<Spanned<Self>>),
+        Array(Vec<Spanned<Self>>),
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
         Fn(FnExpr<'src, Box<Spanned<Self>>>),
@@ -699,6 +712,7 @@ mod main {
                 SyntaxExpr::Block(expr) => write!(f, "{{ {} }}", expr.value),
                 SyntaxExpr::Group(expr) => write!(f, "({})", expr.value),
                 SyntaxExpr::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
+                SyntaxExpr::Array(elements) => fmt_array(f, elements.iter().map(|e| &e.value)),
                 SyntaxExpr::Call(Call { callee, args, .. }) => write!(
                     f,
                     "{}({})",
@@ -747,6 +761,7 @@ mod main {
                 (SyntaxExpr::Block(l), SyntaxExpr::Block(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Group(l), SyntaxExpr::Group(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Tuple(l), SyntaxExpr::Tuple(r)) => l.spanless_eq(r),
+                (SyntaxExpr::Array(l), SyntaxExpr::Array(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Call(l), SyntaxExpr::Call(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Eval(l), SyntaxExpr::Eval(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Fn(l), SyntaxExpr::Fn(r)) => l.spanless_eq(r),

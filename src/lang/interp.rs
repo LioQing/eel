@@ -290,6 +290,13 @@ fn fill_template<'src>(
 
             builtin::tuple::literal::create(values, env, part.span)?
         }
+        Patt::Array(parts) => {
+            let values = parts
+                .iter()
+                .map(|p| fill_template(p, holes, env).map(Rc::new))
+                .collect::<Result<_, _>>()?;
+            builtin::array::literal::create(values, env, part.span)?
+        }
         Patt::Struct(StructPatt {
             path: Some(path),
             args,
@@ -490,6 +497,20 @@ pub fn apply_nullary_closure<'src>(
     prepare_closure_call(closure, std::iter::empty(), Ok, span, span)
 }
 
+pub fn apply_unary_closure<'src>(
+    closure: &Closure<'src>,
+    arg: Rc<Value<'src>>,
+    span: Span,
+) -> Result<Struct<'src>, Diagnostic> {
+    prepare_closure_call(
+        closure,
+        std::iter::once(arg),
+        |arg| Ok((arg, None)),
+        span,
+        span,
+    )
+}
+
 /// The equivalent of `f(arg).` for a native caller with an evaluated argument.
 pub fn eval_unary_function<'src>(
     function: &Value<'src>,
@@ -539,6 +560,13 @@ pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'s
                 .map(|element| eval(element, env.clone()).map(Rc::new))
                 .collect::<Result<_, _>>()?;
             builtin::tuple::literal::create(elements, &env, expr.span)?
+        }
+        Expr::Array(elements) => {
+            let elements = elements
+                .iter()
+                .map(|element| eval(element, env.clone()).map(Rc::new))
+                .collect::<Result<_, _>>()?;
+            builtin::array::literal::create(elements, &env, expr.span)?
         }
         Expr::Call(Call {
             callee,

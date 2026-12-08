@@ -27,7 +27,11 @@ pub fn lexer<'src>()
     };
 
     let ident_char = any().filter(|c: &char| {
-        !c.is_whitespace() && !matches!(c, '(' | ')' | '{' | '}' | ',' | '.' | '@' | '#' | '"')
+        !c.is_whitespace()
+            && !matches!(
+                c,
+                '(' | ')' | '{' | '}' | '[' | ']' | ',' | '.' | '@' | '#' | '"'
+            )
     });
 
     let int = just('-')
@@ -86,6 +90,8 @@ pub fn lexer<'src>()
         just(')').to(Token::CloseParen),
         just('{').to(Token::OpenBrace),
         just('}').to(Token::CloseBrace),
+        just('[').to(Token::OpenBracket),
+        just(']').to(Token::CloseBracket),
         just(',').to(Token::Comma),
         just('.').to(Token::Dot),
         just('@').to(Token::At),

@@ -4,7 +4,7 @@ For a first program, start with the [README](README.md).
 
 - **Running Eel:** [files and the REPL](#files-and-the-repl), [modules and imports](#modules-and-imports).
 - **Functions:** [definition and application](#defining-and-calling-functions), [field access](#field-access), [recursive groups](#recursive-let-groups).
-- **Values and expressions:** [templates](#templates), [primitive literals](#primitive-literals), [patterns](#structs-and-pattern-matching), [tuples](#tuples), [strings](#strings), [operators](#operators).
+- **Values and expressions:** [templates](#templates), [primitive literals](#primitive-literals), [patterns](#structs-and-pattern-matching), [tuples](#tuples), [arrays](#arrays), [strings](#strings), [operators](#operators).
 - **Working with actions and results:** [monadic binding](#monad-operations), [optional values and results](#optional-values-and-results), [I/O](#io-actions).
 
 ## Files and the REPL
@@ -215,9 +215,10 @@ as an argument and uses `f(x).` to compute each new element.
 ### Pattern forms
 
 - `_` matches any value without binding a name. `_name` is a normal binding.
-- `..` skips zero or more fields in a tuple, struct, or function signature
-  pattern. It can appear once per list, at either end or in the middle:
-  `(first, .., last)` requires at least two elements.
+- `..` skips zero or more fields in an array, tuple, struct, or function
+  signature pattern. It can appear once per list, at either end or in the
+  middle: `(first, .., last)` requires at least two elements. In an array
+  pattern, `rest @ ..` binds the skipped elements as an array.
 - `A { x, y = p }` binds `x` and matches `p` against `y`, using the same
   fields as `.x` and `.y`. Without `..`, the list must cover every visible
   field. End it with `..` to ignore other fields. You can also match arguments
@@ -568,10 +569,25 @@ let (last, rest) = text.pop().
 
 ## Arrays
 
-Use `array.Array(T)` or `array.new(T).` to construct an empty array. The
-prelude provides the `array` namespace; import `std.array.{ Array, new }`
-to use the names directly. `T` must be a template, but it can have any number
-of holes and may be guarded or match-only.
+Array literals use brackets: `[]` is empty, `[x]` has one element, and
+`[x, y,]` has two. A trailing comma is optional. Elements are evaluated left
+to right without forcing stored structs. Each literal constructs a
+`std.array.Array` with the tag `#{_}` (equivalent to `#(value) value @ _`),
+so it can hold values of different types. Rust's `[value; count]` repeat
+form is not supported. Brackets are reserved delimiters, not identifier
+characters.
+
+Array patterns match elements by position, regardless of the array's tag.
+`[]` matches only an empty array, and `[a, b]` requires exactly two
+elements. One `..` can skip any number of elements, including zero.
+`[first, middle @ .., last]` requires at least two elements and binds
+`middle` to a new array with the original tag. The original array is
+unchanged. Neither `[]` nor `[..]` matches `unit` or a tuple.
+
+Use `array.Array(T)` or `array.new(T).` to construct an empty array with
+an explicit element tag. The prelude provides the `array` namespace;
+import `std.array.{ Array, new }` to use the names directly. `T` must be a
+template, but it can have any number of holes and may be guarded or match-only.
 
 `items.append(value).` checks `value` against `T(..)` when the method is
 applied, then returns a new array. `items.pop().` returns `(Option, Array)`:

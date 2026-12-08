@@ -103,6 +103,20 @@ fn fmt_tuple(
     write!(f, ")")
 }
 
+fn fmt_array(
+    f: &mut fmt::Formatter<'_>,
+    elements: impl Iterator<Item = impl fmt::Display>,
+) -> fmt::Result {
+    f.write_str("[")?;
+    for (index, element) in elements.enumerate() {
+        if index > 0 {
+            f.write_str(", ")?;
+        }
+        write!(f, "{element}")?;
+    }
+    f.write_str("]")
+}
+
 fn fmt_let_rec<'src>(
     f: &mut fmt::Formatter<'_>,
     bindings: &[RecBinding<'src, SyntaxExpr<'src>>],

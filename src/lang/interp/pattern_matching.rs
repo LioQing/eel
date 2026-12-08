@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{ops::Range, rc::Rc};
 
 use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
@@ -85,21 +85,66 @@ pub(super) fn compare_unions<'a, 'src, K: Eq>(
     Ok(true)
 }
 
+enum FieldPosition {
+    Element(usize),
+    Rest(Range<usize>),
+}
+
+fn align_sequence<'a, 'src>(
+    patterns: &'a [Spanned<Patt<'src>>],
+    len: usize,
+) -> Option<impl Iterator<Item = (&'a Spanned<Patt<'src>>, FieldPosition)>> {
+    let (prefix, rest, suffix) = match patterns.iter().position(|p| p.value.is_rest()) {
+        Some(i) if patterns.len() - 1 <= len => {
+            (&patterns[..i], Some(&patterns[i]), &patterns[i + 1..])
+        }
+        None if patterns.len() == len => (patterns, None, &patterns[..0]),
+        _ => return None,
+    };
+    let suffix_start = len - suffix.len();
+    let rest = rest
+        .filter(|p| matches!(p.value, Patt::Alias(_)))
+        .map(|p| (p, FieldPosition::Rest(prefix.len()..suffix_start)));
+    Some(
+        prefix
+            .iter()
+            .zip((0..prefix.len()).map(FieldPosition::Element))
+            .chain(rest)
+            .chain(
+                suffix
+                    .iter()
+                    .zip((suffix_start..len).map(FieldPosition::Element)),
+            ),
+    )
+}
+
 fn align_fields<'a, 'src>(
     patterns: &'a [Spanned<Patt<'src>>],
     len: usize,
 ) -> Option<impl Iterator<Item = (&'a Spanned<Patt<'src>>, usize)>> {
-    let (prefix, suffix) = match patterns.iter().position(|p| matches!(p.value, Patt::Rest)) {
-        Some(i) if patterns.len() - 1 <= len => (&patterns[..i], &patterns[i + 1..]),
-        None if patterns.len() == len => (patterns, &patterns[..0]),
-        _ => return None,
-    };
     Some(
-        prefix
-            .iter()
-            .zip(0..prefix.len())
-            .chain(suffix.iter().zip(len - suffix.len()..len)),
+        align_sequence(patterns, len)?.filter_map(|(p, pos)| match pos {
+            FieldPosition::Element(i) => Some((p, i)),
+            FieldPosition::Rest(_) => None,
+        }),
     )
+}
+
+fn collect_field_bindings<'src, T>(
+    fields: impl Iterator<Item = T>,
+    mut match_field: impl FnMut(T) -> Option<Result<Bindings<'src>, Diagnostic>>,
+) -> Option<Result<Bindings<'src>, Diagnostic>> {
+    // A structural mismatch rules out this arm, even if an earlier field
+    // would be invalid as an operator. Report errors only for a matched arm.
+    let mut bindings = Ok(vec![]);
+    for position in fields {
+        let field = match_field(position)?;
+        bindings = bindings.and_then(|mut bindings| {
+            bindings.extend(field?);
+            Ok(bindings)
+        });
+    }
+    Some(bindings)
 }
 
 fn match_fields<'a, 'src: 'a, T>(
@@ -108,17 +153,9 @@ fn match_fields<'a, 'src: 'a, T>(
     value_of: impl Fn(&'a T) -> &'a Rc<Value<'src>>,
     env: &Env<'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
-    // A structural mismatch rules out this arm, even if an earlier field
-    // would be invalid as an operator. Report errors only for a matched arm.
-    let mut bindings = Ok(vec![]);
-    for (patt, index) in align_fields(patterns, values.len())? {
-        let field = match_patt(patt, value_of(&values[index]), env)?;
-        bindings = bindings.and_then(|mut bindings| {
-            bindings.extend(field?);
-            Ok(bindings)
-        });
-    }
-    Some(bindings)
+    collect_field_bindings(align_fields(patterns, values.len())?, |(patt, index)| {
+        match_patt(patt, value_of(&values[index]), env)
+    })
 }
 
 fn match_members<'src>(
@@ -288,9 +325,9 @@ fn match_signature_branch<'src>(
         (Patt::Str(q), Patt::Str(d)) => q == d,
         (Patt::TemplateTag(q), Patt::TemplateTag(d)) => paths_match(q, d, same_template_tag)?,
         (Patt::FnName(q), Patt::FnName(d)) => paths_match(q, d, constructor_matches)?,
-        (Patt::FnSignature(q), Patt::FnSignature(d)) | (Patt::Tuple(q), Patt::Tuple(d)) => {
-            match_signature_fields(q, d, env, scope)?
-        }
+        (Patt::FnSignature(q), Patt::FnSignature(d))
+        | (Patt::Tuple(q), Patt::Tuple(d))
+        | (Patt::Array(q), Patt::Array(d)) => match_signature_fields(q, d, env, scope)?,
         (Patt::Struct(q), Patt::Struct(d)) => {
             let same_ctor = constructor_checked
                 || match (&q.path, &d.path) {
@@ -405,6 +442,25 @@ fn match_patt_branch<'src>(
             match_fields(patterns, builtin::tuple::contents(applied)?, |v| v, env)
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
+        (Patt::Array(patterns), Value::Struct(applied))
+            if definition_id(builtin::array::literal::CTOR, env)? == applied.ctor =>
+        {
+            let (_, elements) = builtin::array::contents(applied)?;
+            let fields = align_sequence(patterns, elements.len())?;
+            collect_field_bindings(fields, |(patt, pos)| match pos {
+                FieldPosition::Element(i) => match_patt(patt, &elements[i], env),
+                FieldPosition::Rest(range) => {
+                    let Patt::Alias(alias) = &patt.value else {
+                        unreachable!("only named rest patterns are emitted");
+                    };
+                    let rest = Rc::new(builtin::array::with_slice(applied, elements, range));
+                    Some(
+                        validated_binding(alias.binder.value, rest, alias.binder.span)
+                            .map(|binding| vec![binding]),
+                    )
+                }
+            })
+        }
         (Patt::Struct(patt), _) => {
             let callee = if !constructor_checked && let Some(path) = &patt.path {
                 match resolve_path(path, env) {

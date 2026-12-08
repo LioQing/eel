@@ -124,6 +124,12 @@ pub fn resolve<'src>(
                 .map(|element| resolve(element, specs))
                 .collect(),
         ),
+        SyntaxExpr::Array(elements) => Expr::Array(
+            elements
+                .into_iter()
+                .map(|element| resolve(element, specs))
+                .collect(),
+        ),
         SyntaxExpr::LetBind(LetBind {
             patt,
             arrow,

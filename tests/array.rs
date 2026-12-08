@@ -134,3 +134,43 @@ fn prints_the_tag_and_elements_in_order() {
     );
     assert_exit(&source.run(), 0, "Array(#(x) x) [42, unit]\n", "");
 }
+
+#[test]
+fn literals_use_the_prelude_constructor_and_the_any_value_tag() {
+    let source = SourceFile::new(
+        "
+        import std.array.Array
+
+        let Any = #(value) value @ _
+        let values = {
+            let Array = unit
+            let array = unit
+            [true, 40 + 2, unit,].append(false).
+        }
+        let (last, rest) = values.pop().
+        case (values, rest, last.unwrap().) {
+            (Array(#Any), [true, answer, unit], false) => answer
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn named_rest_keeps_the_tag_and_methods_of_a_typed_array() {
+    let source = SourceFile::new(
+        "
+        import std.array.Array
+
+        let Positive = #(n) n @ Int() if { n > 0 }
+        let values = Array(Positive).append(1)..append(20)..append(22)..append(4).
+        let [1, middle @ .., 4] = values
+        let (last, rest) = middle.pop().
+        case (middle, rest, values.len().) {
+            (Array(#Positive), [first], 4u) => { first + last.unwrap(). }
+            _ => 0
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}

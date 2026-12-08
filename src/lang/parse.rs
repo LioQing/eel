@@ -105,6 +105,19 @@ where
         })
 }
 
+fn bracketed<'toks, 'src: 'toks, I, T>(
+    element: impl Parser<'toks, I, T, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone,
+) -> impl Parser<'toks, I, Vec<T>, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone
+where
+    I: ValueInput<'toks, Token = Token<'src>, Span = Span>,
+{
+    element
+        .separated_by(just(Token::Comma))
+        .allow_trailing()
+        .collect()
+        .delimited_by(just(Token::OpenBracket), just(Token::CloseBracket))
+}
+
 /// Imports are a prefix of a source unit, never part of an expression.
 pub fn with_imports<'toks, 'src: 'toks, I, T>(
     body: impl Parser<'toks, I, T, extra::Err<Rich<'toks, Token<'src>, Span>>>,
@@ -194,7 +207,9 @@ where
 fn template_constructible(patt: &Patt<'_>) -> bool {
     match patt {
         Patt::Var(_) | Patt::FnName(_) | Patt::Lit(_) | Patt::Str(_) => true,
-        Patt::Tuple(parts) => parts.iter().all(|p| template_constructible(&p.value)),
+        Patt::Tuple(parts) | Patt::Array(parts) => {
+            parts.iter().all(|p| template_constructible(&p.value))
+        }
         Patt::Struct(s) => {
             s.path.is_some()
                 && s.members.is_none()
@@ -204,7 +219,7 @@ fn template_constructible(patt: &Patt<'_>) -> bool {
                     .all(|p| template_constructible(&p.value))
         }
         // The argument supplies the whole value. Its constraint only has to match.
-        Patt::Alias(a) => sorted_binders(&a.patt.value).is_empty(),
+        Patt::Alias(a) => !patt.is_rest() && sorted_binders(&a.patt.value).is_empty(),
         Patt::Wildcard
         | Patt::Rest
         | Patt::TemplateTag(_)
@@ -268,7 +283,10 @@ pub fn expr_and_item_parsers<
         .recover_with(via_parser(nested_delimiters(
             Token::OpenBrace,
             Token::CloseBrace,
-            [(Token::OpenParen, Token::CloseParen)],
+            [
+                (Token::OpenParen, Token::CloseParen),
+                (Token::OpenBracket, Token::CloseBracket),
+            ],
             |span| Spanned::new(SyntaxExpr::Atom(Expr::Err), span),
         )))
         .labelled("block expression");
@@ -289,10 +307,17 @@ pub fn expr_and_item_parsers<
         .recover_with(via_parser(nested_delimiters(
             Token::OpenParen,
             Token::CloseParen,
-            [(Token::OpenBrace, Token::CloseBrace)],
+            [
+                (Token::OpenBrace, Token::CloseBrace),
+                (Token::OpenBracket, Token::CloseBracket),
+            ],
             |span| Spanned::new(SyntaxExpr::Atom(Expr::Err), span),
         )))
         .labelled("parenthesized expression");
+
+    let array = bracketed(expr.clone())
+        .map_with(|elements, e| Spanned::new(SyntaxExpr::Array(elements), e.span()))
+        .labelled("array literal");
 
     let dot = just(Token::Dot).map_with(|_, e| e.span());
     let dot_field = dot
@@ -318,11 +343,7 @@ pub fn expr_and_item_parsers<
         fn check_rest<'src>(
             fields: &[Spanned<Patt<'src>>],
         ) -> Result<(), Rich<'src, Token<'src>, Span>> {
-            if let Some(duplicate) = fields
-                .iter()
-                .filter(|p| matches!(p.value, Patt::Rest))
-                .nth(1)
-            {
+            if let Some(duplicate) = fields.iter().filter(|p| p.value.is_rest()).nth(1) {
                 return Err(Rich::custom(
                     duplicate.span,
                     "`..` can only appear once per pattern list",
@@ -380,7 +401,7 @@ pub fn expr_and_item_parsers<
             .then_ignore(just(Token::Comma))
             .repeated()
             .collect::<Vec<_>>()
-            .then(member.map(Some).or(rest.to(None)).or_not())
+            .then(member.map(Some).or(rest.clone().to(None)).or_not())
             .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
             .try_map(|(mut entries, last), _| {
                 let rest = matches!(last, Some(None));
@@ -428,7 +449,7 @@ pub fn expr_and_item_parsers<
             .labelled("variable pattern");
         let wildcard = just(Token::Wildcard).to(Patt::Wildcard);
         let lit = patt_lit.clone().labelled("literal pattern");
-        let paren = parenthesized(field)
+        let paren = parenthesized(field.clone())
             .try_map(|paren, span| {
                 Ok(match paren {
                     Parenthesized::Empty => Spanned::new(Patt::Lit(Value::Prim(Prim::Unit)), span),
@@ -444,9 +465,32 @@ pub fn expr_and_item_parsers<
             })
             .labelled("parenthesized pattern");
 
+        let bound_rest = binder
+            .clone()
+            .then_ignore(just(Token::At))
+            .then(rest)
+            .map_with(|(binder, rest), e| {
+                Spanned::new(
+                    Patt::Alias(AliasPatt {
+                        binder,
+                        patt: Box::new(rest),
+                    }),
+                    e.span(),
+                )
+            });
+        let array = bracketed(bound_rest.or(field))
+            .validate(|elements, e, emitter| {
+                if let Err(error) = check_rest(&elements) {
+                    emitter.emit(error);
+                }
+                Spanned::new(Patt::Array(elements), e.span())
+            })
+            .labelled("array pattern");
+
         let atom = choice((template_tag, fn_pattern, r#struct, var, wildcard, lit))
             .map_with(|patt, e| Spanned::new(patt, e.span()))
-            .or(paren);
+            .or(paren)
+            .or(array);
 
         let aliased = binder
             .clone()
@@ -545,7 +589,10 @@ pub fn expr_and_item_parsers<
     let before_else = nested_delimiters(
         Token::OpenBrace,
         Token::CloseBrace,
-        [(Token::OpenParen, Token::CloseParen)],
+        [
+            (Token::OpenParen, Token::CloseParen),
+            (Token::OpenBracket, Token::CloseBracket),
+        ],
         |_| (),
     )
     .then_ignore(just(Token::Else));
@@ -606,7 +653,8 @@ pub fn expr_and_item_parsers<
         .or(var)
         .map_with(|expr, e| Spanned::new(expr, e.span()))
         .or(template.clone())
-        .or(paren);
+        .or(paren)
+        .or(array);
 
     let atom = unbraced_atom.clone().or(block.clone());
 
@@ -1135,6 +1183,39 @@ mod tests {
         );
         assert_parse!("f(x,)", call(var("f"), vec![var("x")]));
         assert_parse!("f((x,))", call(var("f"), vec![singleton]));
+    }
+
+    #[test]
+    fn array_literals_accept_empty_and_trailing_comma_lists() {
+        let empty = spanned(SyntaxExpr::Array(vec![]));
+        assert_parse!("[]", empty.clone());
+        assert_parse!("[x]", spanned(SyntaxExpr::Array(vec![var("x")])));
+        assert_parse!("[x,[],]", spanned(SyntaxExpr::Array(vec![var("x"), empty])));
+    }
+
+    #[test]
+    fn array_patterns_reject_a_second_rest() {
+        for (src, duplicate) in [
+            ("let [.., tail @ ..] = [] unit", "tail @ .."),
+            ("let [head @ .., ..] = [] unit", ".."),
+        ] {
+            let toks = lex::lexer().parse(src).unwrap();
+            let (expr, _) = expr_and_item_parsers();
+            let errors = expr
+                .parse(
+                    toks.as_slice()
+                        .map((src.len()..src.len()).into(), Spanned::as_parts),
+                )
+                .into_errors();
+            assert!(
+                errors.iter().any(|error| {
+                    error.reason().to_string() == "`..` can only appear once per pattern list"
+                        && error.span().end == src.find(']').unwrap()
+                        && &src[error.span().into_range()] == duplicate
+                }),
+                "{errors:?}"
+            );
+        }
     }
 
     #[test]

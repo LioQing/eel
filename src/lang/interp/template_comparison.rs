@@ -278,6 +278,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                     && self.pattern_branch(&a.patt, &b.patt, holes, constructor_checked)?
             }
             (Patt::Tuple(a), Patt::Tuple(b))
+            | (Patt::Array(a), Patt::Array(b))
             | (Patt::Or(a), Patt::Or(b))
             | (Patt::FnSignature(a), Patt::FnSignature(b)) => compare_pairs(a, b, child)?,
             (Patt::Union(a), Patt::Union(b)) => compare_unions(
@@ -344,7 +345,9 @@ impl<'src> TemplateComparison<'_, 'src> {
             (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b, self.active)?,
             (Expr::Str(a), Expr::Str(b)) => a == b,
             (Expr::Template(a), Expr::Template(b)) => self.template(a, b)?,
-            (Expr::Tuple(a), Expr::Tuple(b)) => compare_pairs(a, b, |a, b| self.expr(a, b))?,
+            (Expr::Tuple(a), Expr::Tuple(b)) | (Expr::Array(a), Expr::Array(b)) => {
+                compare_pairs(a, b, |a, b| self.expr(a, b))?
+            }
             (Expr::Call(a), Expr::Call(b)) => {
                 a.origin == b.origin
                     && self.expr(&a.callee, &b.callee)?

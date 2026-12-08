@@ -24,7 +24,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_expr_span(guard, span);
                 }
             }
-            Expr::Tuple(elements) => {
+            Expr::Tuple(elements) | Expr::Array(elements) => {
                 for element in elements {
                     set_expr_span(element, span);
                 }
@@ -94,6 +94,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
         patt.span = span;
         match &mut patt.value {
             Patt::Tuple(elements)
+            | Patt::Array(elements)
             | Patt::Or(elements)
             | Patt::Union(elements)
             | Patt::FnSignature(elements) => {

@@ -91,6 +91,7 @@ bundled_modules! {
     Array: "array.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("array")),
         prelude_scope: PreludeScope::CORE_WITH_TUPLE,
+        literal_constructor: Some((builtin::array::literal::CTOR, "Array")),
         install_intrinsics: Some(builtin::array::install),
     };
     Io: "io.eel" {

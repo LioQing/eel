@@ -2,6 +2,7 @@ use chumsky::prelude::*;
 
 use super::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, lex, parse};
 
+mod arrays;
 mod evaluation;
 mod operators;
 mod patterns;
@@ -55,24 +56,36 @@ pub(super) fn ops_specs<'src>() -> Vec<OpSpec<'src>> {
 fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
     let syntax = parse_expr(src).unwrap_or_else(|errors| panic!("{src}: {errors:?}"));
     let (mut env, specs) = ops_scope();
-    // These tests don't load modules. Supply the constructor for tuple syntax;
-    // the bundled constructor and its fields are tested through the runner.
-    let ctor = Spanned::new(
-        Expr::Fn(FnExpr {
-            params: Spanned::new(vec![], usize::MAX..usize::MAX),
-            body: Spanned::new(Expr::Lit(Value::Prim(Prim::Unit)), 0..0).into(),
-        }),
-        0..0,
-    );
-    let mut tuple_env = Env::new();
-    builtin::tuple::install(&mut tuple_env);
-    interp::bind(
-        &Spanned::new(Patt::Var("Tuple".into()), 0..0),
-        &ctor,
-        &mut tuple_env,
-    )
-    .unwrap();
-    env.insert_mut(builtin::tuple::literal::CTOR, tuple_env["Tuple"].clone());
+    // These tests don't load modules. Supply minimal literal constructors;
+    // the bundled constructors and their fields are tested through the runner.
+    for (key, name, param, id, install) in [
+        (
+            builtin::tuple::literal::CTOR,
+            "Tuple",
+            None,
+            usize::MAX,
+            builtin::tuple::install as fn(&mut Env<'_>),
+        ),
+        (
+            builtin::array::literal::CTOR,
+            "Array",
+            Some("T"),
+            usize::MAX - 1,
+            builtin::array::install,
+        ),
+    ] {
+        let ctor = Spanned::new(
+            Expr::Fn(FnExpr {
+                params: Spanned::new(param.into_iter().map(Into::into).collect(), id..id),
+                body: Spanned::new(Expr::Lit(Value::Prim(Prim::Unit)), 0..0).into(),
+            }),
+            0..0,
+        );
+        let mut scope = Env::new();
+        install(&mut scope);
+        interp::bind(&name.into(), &ctor, &mut scope).unwrap();
+        env.insert_mut(key, scope[name].clone());
+    }
     interp::eval(&fixity::resolve(syntax, &specs), env)
 }
 

@@ -377,6 +377,77 @@ fn test_alternative_separator_is_contextual() {
 }
 
 #[test]
+fn test_constructor_union_dispatches_in_patterns() {
+    assert_returned(
+        "let Left = fn(x) missing
+         let Right = fn(x) { let probe = missing unit }
+         let Left(x) + Right(x) { probe = 0, .. } = Left(42)
+         case Left(x) {
+             Left(0) | Right(_) + Bool() => 0
+             Left(0 | 1) + Right(_) => 0
+             item @ (Right(_) + Left(_)) => { item.x + 0 }
+             _ => 0
+         }",
+        42,
+    );
+    assert_returned(
+        "let left = fn(x) missing let right = fn(x) missing
+         let extract = fn(left(x) + right(x)) x
+         extract(right(42)).",
+        42,
+    );
+    assert_returned("case 42 { + => + }", 42);
+}
+
+#[test]
+fn test_constructor_union_rejects_invalid_branches() {
+    for patt in ["Int() + _()", "Int() + (Bool() | Char())", "Int() + Bool"] {
+        let errors = parse_expr(&format!("case 0 {{ {patt} => 42 }}")).unwrap_err();
+        assert!(
+            errors
+                .join("\n")
+                .contains("Expected a named constructor pattern"),
+            "{errors:?}"
+        );
+    }
+    for (patt, message) in [
+        ("A(x) + B(y)", "Expected matching bind names"),
+        ("A(opl 1 x) + B(x)", "Expected matching bind annotations"),
+    ] {
+        let errors = parse_expr(&format!("case 0 {{ {patt} => 42 }}")).unwrap_err();
+        assert!(errors.join("\n").contains(message), "{errors:?}");
+    }
+    let source = "let Ns = fn(Ctor) unit let ns = Ns(Int)
+                  case true { Bool() + Int() + ns.Ctor() => 0 _ => 42 }";
+    let error = assert_error(source, "Duplicate constructor `ns.Ctor`");
+    assert_eq!(&source[error.primary_span.into_range()], "ns.Ctor()");
+    assert_eq!(&source[error.related_labels[0].span.into_range()], "Int()");
+    assert_error(
+        "case true { Bool() + Unknown() => 0 }",
+        "Constructor `Unknown` not found",
+    );
+    assert_error(
+        "let Number = #{Int()} case true { Bool() + Number(..) => 0 }",
+        "`Number` is not a constructor",
+    );
+}
+
+#[test]
+fn test_constructor_unions_in_signatures_match_by_constructor() {
+    assert_returned(
+        "let A = fn(x) unit let Alias = A
+         let accept = fn(value @ (Bool() + A(42))) value
+         case accept {
+             fn(A(0) + Bool()) => 0
+             fn(A(_)) => 0
+             fn(Alias(_) + Bool()) => { let A(n) = accept(A(42)). n }
+             _ => 0
+         }",
+        42,
+    );
+}
+
+#[test]
 fn test_case_arm_arrow_is_contextual() {
     assert_returned("let => = + case (1 => 2) { 3 => (40 => 2) }", 42);
     assert_returned("case 42 { => => => }", 42);

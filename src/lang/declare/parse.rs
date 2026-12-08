@@ -159,10 +159,20 @@ mod patt {
         Tuple(Vec<Spanned<Self>>),
         Struct(StructPatt<'src>),
         Or(Vec<Spanned<Self>>),
+        Union(Vec<Spanned<Self>>),
         Alias(AliasPatt<'src>),
     }
 
     impl<'src> Patt<'src> {
+        /// A union branch must test a single named outer constructor.
+        pub fn union_path(&self) -> Option<&PattPath<'src>> {
+            match self {
+                Self::Struct(s) => s.path.as_ref(),
+                Self::Alias(a) => a.patt.value.union_path(),
+                _ => None,
+            }
+        }
+
         /// Visits bindings in pattern order, using the first branch of each alternative.
         pub fn visit_binders(&self, visit: &mut impl FnMut(Binder<'src>)) {
             let children = match self {
@@ -175,7 +185,7 @@ mod patt {
                     patt.value.visit_binders(visit);
                     return;
                 }
-                Self::Or(alternatives) => {
+                Self::Or(alternatives) | Self::Union(alternatives) => {
                     if let Some(first) = alternatives.first() {
                         first.value.visit_binders(visit);
                     }
@@ -259,10 +269,15 @@ mod patt {
                     }
                     Ok(())
                 }
-                Patt::Or(alternatives) => {
+                Patt::Or(alternatives) | Patt::Union(alternatives) => {
+                    let separator = if matches!(self, Patt::Or(_)) {
+                        " | "
+                    } else {
+                        " + "
+                    };
                     for (index, patt) in alternatives.iter().enumerate() {
                         if index > 0 {
-                            write!(f, " | ")?;
+                            write!(f, "{separator}")?;
                         }
                         match &patt.value {
                             inner @ Patt::Or(_) => write!(f, "({inner})")?,
@@ -277,7 +292,9 @@ mod patt {
                     write!(f, "{}", patt.value)
                 }
                 Patt::Alias(AliasPatt { binder, patt }) => match &patt.value {
-                    inner @ Patt::Or(_) => write!(f, "{} @ ({inner})", binder.value),
+                    inner @ (Patt::Or(_) | Patt::Union(_)) => {
+                        write!(f, "{} @ ({inner})", binder.value)
+                    }
                     inner => write!(f, "{} @ {inner}", binder.value),
                 },
             }
@@ -297,7 +314,7 @@ mod patt {
                 (Patt::Str(l), Patt::Str(r)) => l == r,
                 (Patt::Tuple(l), Patt::Tuple(r)) => l.spanless_eq(r),
                 (Patt::Struct(l), Patt::Struct(r)) => l.spanless_eq(r),
-                (Patt::Or(l), Patt::Or(r)) => l.spanless_eq(r),
+                (Patt::Or(l), Patt::Or(r)) | (Patt::Union(l), Patt::Union(r)) => l.spanless_eq(r),
                 (Patt::Alias(l), Patt::Alias(r)) => l.spanless_eq(r),
                 _ => false,
             }

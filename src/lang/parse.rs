@@ -23,6 +23,63 @@ fn sorted_binders<'src>(patt: &Patt<'src>) -> Vec<Binder<'src>> {
     binders
 }
 
+fn check_alternative_binders<'src>(
+    alternatives: &[Spanned<Patt<'src>>],
+    mut emit: impl FnMut(Rich<'src, Token<'src>, Span>),
+) {
+    let expected = sorted_binders(&alternatives[0].value);
+    for alternative in &alternatives[1..] {
+        let actual = sorted_binders(&alternative.value);
+        if expected
+            .iter()
+            .map(|b| b.name)
+            .ne(actual.iter().map(|b| b.name))
+        {
+            let message = if expected.len() != actual.len() {
+                format!(
+                    "Expected {} names to bind to, but got {}",
+                    expected.len(),
+                    actual.len()
+                )
+            } else {
+                let differences = expected
+                    .iter()
+                    .zip(actual)
+                    .filter(|(expected, actual)| expected.name != actual.name)
+                    .map(|(expected, actual)| {
+                        format!("expected {}, but got {}", expected.name, actual.name)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                format!("Expected matching bind names: {differences}")
+            };
+            emit(Rich::custom(alternative.span, message));
+        } else if expected != actual {
+            let describe = |binder: &Binder<'_>| match binder.fixity {
+                Some(_) => format!("`{binder}`"),
+                None => format!("unannotated `{binder}`"),
+            };
+            let differences = expected
+                .iter()
+                .zip(actual)
+                .filter(|(expected, actual)| expected.fixity != actual.fixity)
+                .map(|(expected, actual)| {
+                    format!(
+                        "expected {}, but got {}",
+                        describe(expected),
+                        describe(&actual)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            emit(Rich::custom(
+                alternative.span,
+                format!("Expected matching bind annotations: {differences}"),
+            ));
+        }
+    }
+}
+
 fn parenthesized<'toks, 'src: 'toks, I, T>(
     element: impl Parser<'toks, I, T, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone,
 ) -> impl Parser<'toks, I, Parenthesized<T>, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone
@@ -148,9 +205,12 @@ fn template_constructible(patt: &Patt<'_>) -> bool {
         }
         // The argument supplies the whole value. Its constraint only has to match.
         Patt::Alias(a) => sorted_binders(&a.patt.value).is_empty(),
-        Patt::Wildcard | Patt::Rest | Patt::TemplateTag(_) | Patt::FnSignature(_) | Patt::Or(_) => {
-            false
-        }
+        Patt::Wildcard
+        | Patt::Rest
+        | Patt::TemplateTag(_)
+        | Patt::FnSignature(_)
+        | Patt::Or(_)
+        | Patt::Union(_) => false,
     }
 }
 
@@ -388,7 +448,7 @@ pub fn expr_and_item_parsers<
             .map_with(|patt, e| Spanned::new(patt, e.span()))
             .or(paren);
 
-        let alternative = binder
+        let aliased = binder
             .clone()
             .then_ignore(just(Token::At))
             .map_with(|binder, e| {
@@ -411,70 +471,45 @@ pub fn expr_and_item_parsers<
                 })
             });
 
-        alternative
+        let union = aliased
+            .separated_by(just(Token::Ident("+")))
+            .at_least(1)
+            .collect::<Vec<_>>()
+            .validate(|mut variants, e, emitter| {
+                if variants.len() == 1 {
+                    return variants.pop().unwrap();
+                }
+
+                let mut flattened = Vec::with_capacity(variants.len());
+                for variant in variants {
+                    match variant.value {
+                        Patt::Union(inner) => flattened.extend(inner),
+                        _ => {
+                            if variant.value.union_path().is_none() {
+                                emitter.emit(Rich::custom(
+                                    variant.span,
+                                    "Expected a named constructor pattern in a `+` union",
+                                ));
+                            }
+                            flattened.push(variant);
+                        }
+                    }
+                }
+                check_alternative_binders(&flattened, |err| emitter.emit(err));
+                Spanned::new(Patt::Union(flattened), e.span())
+            })
+            .boxed();
+
+        union
             .separated_by(just(Token::Ident("|")))
             .at_least(1)
             .collect::<Vec<_>>()
-            .validate(move |mut alternatives, e, emitter| {
+            .validate(|mut alternatives, e, emitter| {
                 if alternatives.len() == 1 {
                     return alternatives.pop().unwrap();
                 }
 
-                let expected = sorted_binders(&alternatives[0].value);
-                for alternative in alternatives[1..].iter() {
-                    let actual = sorted_binders(&alternative.value);
-                    if expected
-                        .iter()
-                        .map(|b| b.name)
-                        .ne(actual.iter().map(|b| b.name))
-                    {
-                        let message = if expected.len() != actual.len() {
-                            format!(
-                                "Expected {} names to bind to, but got {}",
-                                expected.len(),
-                                actual.len()
-                            )
-                        } else {
-                            let differences = expected
-                                .iter()
-                                .zip(actual)
-                                .filter(|(expected, actual)| expected.name != actual.name)
-                                .map(|(expected, actual)| {
-                                    format!("expected {}, but got {}", expected.name, actual.name)
-                                })
-                                .collect::<Vec<_>>()
-                                .join("; ");
-                            format!("Expected matching bind names: {differences}")
-                        };
-
-                        emitter.emit(Rich::custom(alternative.span, message));
-                    } else if expected != actual {
-                        let describe = |binder: &Binder<'_>| match binder.fixity {
-                            Some(_) => format!("`{binder}`"),
-                            None => format!("unannotated `{binder}`"),
-                        };
-
-                        let differences = expected
-                            .iter()
-                            .zip(actual)
-                            .filter(|(expected, actual)| expected.fixity != actual.fixity)
-                            .map(|(expected, actual)| {
-                                format!(
-                                    "expected {}, but got {}",
-                                    describe(&expected),
-                                    describe(&actual)
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join("; ");
-
-                        emitter.emit(Rich::custom(
-                            alternative.span,
-                            format!("Expected matching bind annotations: {differences}",),
-                        ));
-                    }
-                }
-
+                check_alternative_binders(&alternatives, |err| emitter.emit(err));
                 Spanned::new(Patt::Or(alternatives), e.span())
             })
             .labelled("pattern")

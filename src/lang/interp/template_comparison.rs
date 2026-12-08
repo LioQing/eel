@@ -2,7 +2,10 @@ use std::rc::Rc;
 
 use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
-use super::{resolve_path, same_constructor};
+use super::{
+    pattern_matching::{compare_unions, require_union_constructor},
+    resolve_path, same_constructor,
+};
 
 pub(super) fn same_template_tag<'src>(
     left: &Value<'src>,
@@ -151,6 +154,12 @@ struct TemplateComparison<'a, 'src> {
 
 type TemplateHoles<'a> = Option<(&'a [&'a str], &'a [&'a str])>;
 
+#[derive(PartialEq, Eq)]
+enum UnionKey<'a, 'src> {
+    Constructor(DefinitionId<'src>),
+    Local(usize, &'a [&'src str]),
+}
+
 fn same_template_binder(left: Binder<'_>, right: Binder<'_>, holes: TemplateHoles<'_>) -> bool {
     match holes {
         Some((l, r)) => {
@@ -179,6 +188,29 @@ fn expr_path<'src>(expr: &Expr<'src>) -> Option<PattPath<'src>> {
 }
 
 impl<'src> TemplateComparison<'_, 'src> {
+    fn union_key<'a>(
+        &self,
+        path: &'a PattPath<'src>,
+        span: Span,
+        left: bool,
+    ) -> Result<Option<UnionKey<'a, 'src>>, Diagnostic> {
+        let local = self
+            .locals
+            .iter()
+            .rposition(|&(a, b)| path.root == if left { a } else { b });
+        // A constructor mentioned inside a guard can refer to a local that
+        // won't have a value until the guard runs. Compare its lexical path.
+        let key = match local {
+            Some(index) => UnionKey::Local(index, &path.fields),
+            None => UnionKey::Constructor(require_union_constructor(
+                path,
+                span,
+                if left { self.left } else { self.right },
+            )?),
+        };
+        Ok(Some(key))
+    }
+
     fn paths(
         &self,
         a: &PattPath<'src>,
@@ -224,6 +256,16 @@ impl<'src> TemplateComparison<'_, 'src> {
         b: &Spanned<Patt<'src>>,
         holes: TemplateHoles<'_>,
     ) -> Result<bool, Diagnostic> {
+        self.pattern_branch(a, b, holes, false)
+    }
+
+    fn pattern_branch(
+        &self,
+        a: &Spanned<Patt<'src>>,
+        b: &Spanned<Patt<'src>>,
+        holes: TemplateHoles<'_>,
+        constructor_checked: bool,
+    ) -> Result<bool, Diagnostic> {
         let spans = (a.span, b.span);
         let child = |a: &Spanned<Patt<'src>>, b: &Spanned<Patt<'src>>| self.pattern(a, b, holes);
         Ok(match (&a.value, &b.value) {
@@ -233,11 +275,18 @@ impl<'src> TemplateComparison<'_, 'src> {
             (Patt::Str(a), Patt::Str(b)) => a == b,
             (Patt::Alias(a), Patt::Alias(b)) => {
                 same_template_binder(a.binder.value, b.binder.value, holes)
-                    && child(&a.patt, &b.patt)?
+                    && self.pattern_branch(&a.patt, &b.patt, holes, constructor_checked)?
             }
             (Patt::Tuple(a), Patt::Tuple(b))
             | (Patt::Or(a), Patt::Or(b))
             | (Patt::FnSignature(a), Patt::FnSignature(b)) => compare_pairs(a, b, child)?,
+            (Patt::Union(a), Patt::Union(b)) => compare_unions(
+                a,
+                b,
+                |path, span| self.union_key(path, span, true),
+                |path, span| self.union_key(path, span, false),
+                |a, b| self.pattern_branch(a, b, holes, true),
+            )?,
             (Patt::FnName(a), Patt::FnName(b)) => {
                 self.paths(a, b, spans, |a, b| Ok(same_constructor(a, b)))?
             }
@@ -245,14 +294,16 @@ impl<'src> TemplateComparison<'_, 'src> {
                 self.paths(a, b, spans, |a, b| compare_tags(a, b, self.active))?
             }
             (Patt::Struct(a), Patt::Struct(b)) => {
-                compare_optional(&a.path, &b.path, |a, b| {
-                    self.paths(a, b, spans, |a, b| match (a, b) {
-                        (Value::Template(a), Value::Template(b)) => {
-                            compare_templates(a, b, self.active)
-                        }
-                        _ => Ok(same_constructor(a, b)),
-                    })
-                })? && compare_pairs(&a.args.value, &b.args.value, child)?
+                (constructor_checked
+                    || compare_optional(&a.path, &b.path, |a, b| {
+                        self.paths(a, b, spans, |a, b| match (a, b) {
+                            (Value::Template(a), Value::Template(b)) => {
+                                compare_templates(a, b, self.active)
+                            }
+                            _ => Ok(same_constructor(a, b)),
+                        })
+                    })?)
+                    && compare_pairs(&a.args.value, &b.args.value, child)?
                     && compare_optional(&a.members, &b.members, |a, b| {
                         Ok(a.rest == b.rest
                             && compare_pairs(&a.fields, &b.fields, |(n, a), (m, b)| {

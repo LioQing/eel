@@ -8,6 +8,83 @@ use super::{
     template_comparison::same_template_tag, validated_binding,
 };
 
+fn union_constructor<'src>(
+    path: &PattPath<'src>,
+    span: Span,
+    env: &Env<'src>,
+) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
+    resolve_path(path, env)?
+        .map(|value| {
+            constructor_id(&value).ok_or_else(|| {
+                Diagnostic::new(
+                    span,
+                    format!("`{path}` is not a constructor for a `+` union"),
+                )
+            })
+        })
+        .transpose()
+}
+
+pub(super) fn require_union_constructor<'src>(
+    path: &PattPath<'src>,
+    span: Span,
+    env: &Env<'src>,
+) -> Result<DefinitionId<'src>, Diagnostic> {
+    union_constructor(path, span, env)?
+        .ok_or_else(|| Diagnostic::new(span, format!("Constructor `{path}` not found")))
+}
+
+type UnionBranches<'a, 'src, K> = Vec<(K, &'a Spanned<Patt<'src>>)>;
+
+fn resolve_union<'a, 'src, K: Eq>(
+    branches: &'a [Spanned<Patt<'src>>],
+    resolve: impl Fn(&'a PattPath<'src>, Span) -> Result<Option<K>, Diagnostic>,
+) -> Result<Option<UnionBranches<'a, 'src, K>>, Diagnostic> {
+    let mut resolved: UnionBranches<'_, '_, K> = Vec::with_capacity(branches.len());
+    for branch in branches {
+        let path = branch.value.union_path().expect("checked union branch");
+        let Some(key) = resolve(path, branch.span)? else {
+            return Ok(None);
+        };
+        if let Some((_, first)) = resolved.iter().find(|(ctor, _)| *ctor == key) {
+            return Err(Diagnostic::new(
+                branch.span,
+                format!("Duplicate constructor `{path}` in `+` union"),
+            )
+            .with_related(first.span, "First branch with this constructor"));
+        }
+        resolved.push((key, branch));
+    }
+    Ok(Some(resolved))
+}
+
+pub(super) fn compare_unions<'a, 'src, K: Eq>(
+    left: &'a [Spanned<Patt<'src>>],
+    right: &'a [Spanned<Patt<'src>>],
+    resolve_left: impl Fn(&'a PattPath<'src>, Span) -> Result<Option<K>, Diagnostic>,
+    resolve_right: impl Fn(&'a PattPath<'src>, Span) -> Result<Option<K>, Diagnostic>,
+    compare: impl Fn(&Spanned<Patt<'src>>, &Spanned<Patt<'src>>) -> Result<bool, Diagnostic>,
+) -> Result<bool, Diagnostic> {
+    let Some(left) = resolve_union(left, resolve_left)? else {
+        return Ok(false);
+    };
+    let Some(right) = resolve_union(right, resolve_right)? else {
+        return Ok(false);
+    };
+    if left.len() != right.len() {
+        return Ok(false);
+    }
+    for (ctor, left) in left {
+        let Some((_, right)) = right.iter().find(|(key, _)| *key == ctor) else {
+            return Ok(false);
+        };
+        if !compare(left, right)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn align_fields<'a, 'src>(
     patterns: &'a [Spanned<Patt<'src>>],
     len: usize,
@@ -142,6 +219,16 @@ fn match_signature<'src>(
     env: &Env<'src>,
     scope: &Env<'src>,
 ) -> Result<bool, Diagnostic> {
+    match_signature_branch(query, declared, env, scope, false)
+}
+
+fn match_signature_branch<'src>(
+    query: &Patt<'src>,
+    declared: &Patt<'src>,
+    env: &Env<'src>,
+    scope: &Env<'src>,
+    constructor_checked: bool,
+) -> Result<bool, Diagnostic> {
     let paths_match = |q: &PattPath<'src>,
                        d: &PattPath<'src>,
                        compare: fn(&Value<'src>, &Value<'src>) -> Result<bool, Diagnostic>|
@@ -179,7 +266,9 @@ fn match_signature<'src>(
 
     Ok(match (query, declared) {
         (Patt::Wildcard, _) => true,
-        (_, Patt::Alias(alias)) => match_signature(query, &alias.patt.value, env, scope)?,
+        (_, Patt::Alias(alias)) => {
+            match_signature_branch(query, &alias.patt.value, env, scope, constructor_checked)?
+        }
         (Patt::Or(alts), _) => {
             for p in alts {
                 if match_signature(&p.value, declared, env, scope)? {
@@ -188,6 +277,13 @@ fn match_signature<'src>(
             }
             false
         }
+        (Patt::Union(q), Patt::Union(d)) => compare_unions(
+            q,
+            d,
+            |path, span| union_constructor(path, span, env),
+            |path, span| union_constructor(path, span, scope),
+            |q, d| match_signature_branch(&q.value, &d.value, env, scope, true),
+        )?,
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
         (Patt::TemplateTag(q), Patt::TemplateTag(d)) => paths_match(q, d, same_template_tag)?,
@@ -196,11 +292,12 @@ fn match_signature<'src>(
             match_signature_fields(q, d, env, scope)?
         }
         (Patt::Struct(q), Patt::Struct(d)) => {
-            let same_ctor = match (&q.path, &d.path) {
-                (None, _) => true,
-                (Some(q), Some(d)) => paths_match(q, d, constructor_matches)?,
-                (Some(_), None) => false,
-            };
+            let same_ctor = constructor_checked
+                || match (&q.path, &d.path) {
+                    (None, _) => true,
+                    (Some(q), Some(d)) => paths_match(q, d, constructor_matches)?,
+                    (Some(_), None) => false,
+                };
             same_ctor
                 && match_signature_fields(&q.args.value, &d.args.value, env, scope)?
                 && members_match(&q.members, &d.members)?
@@ -213,6 +310,15 @@ pub(super) fn match_patt<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &Rc<Value<'src>>,
     env: &Env<'src>,
+) -> Option<Result<Bindings<'src>, Diagnostic>> {
+    match_patt_branch(patt, value, env, false)
+}
+
+fn match_patt_branch<'src>(
+    patt: &Spanned<Patt<'src>>,
+    value: &Rc<Value<'src>>,
+    env: &Env<'src>,
+    constructor_checked: bool,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
@@ -266,8 +372,25 @@ pub(super) fn match_patt<'src>(
         (Patt::Or(alternatives), _) => alternatives
             .iter()
             .find_map(|alternative| match_patt(alternative, value, env)),
+        (Patt::Union(branches), _) => {
+            let branches = match resolve_union(branches, |path, span| {
+                require_union_constructor(path, span, env).map(Some)
+            })
+            .transpose()?
+            {
+                Ok(branches) => branches,
+                Err(err) => return Some(Err(err)),
+            };
+            let ctor = match value.as_ref() {
+                Value::Struct(s) => s.ctor,
+                Value::Prim(p) => DefinitionId::Primitive(p.prim_type()),
+                _ => return None,
+            };
+            let (_, branch) = branches.into_iter().find(|(id, _)| *id == ctor)?;
+            match_patt_branch(branch, value, env, true)
+        }
         (Patt::Alias(AliasPatt { binder, patt }), _) => {
-            let matched = match_patt(patt, value, env)?;
+            let matched = match_patt_branch(patt, value, env, constructor_checked)?;
             Some(
                 validated_binding(binder.value, Rc::clone(value), binder.span).and_then(|alias| {
                     let mut bindings = vec![alias];
@@ -283,7 +406,7 @@ pub(super) fn match_patt<'src>(
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
         (Patt::Struct(patt), _) => {
-            let callee = if let Some(path) = &patt.path {
+            let callee = if !constructor_checked && let Some(path) = &patt.path {
                 match resolve_path(path, env) {
                     Ok(value) => Some(value?),
                     Err(err) => return Some(Err(err)),

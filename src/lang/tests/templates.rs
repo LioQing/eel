@@ -145,6 +145,46 @@ fn alternatives_expose_holes_from_the_matching_branch() {
 }
 
 #[test]
+fn constructor_union_templates_extract_or_check_but_do_not_choose_a_constructor() {
+    let defs = "let A = fn(x) unit let B = fn(x) unit let T = #(x) A(x) + B(x)";
+    assert_returned(&format!("{defs} let T(x) = B(42) x"), 42);
+    assert_error(&format!("{defs} T(42)"), "match-only template");
+    assert_returned("let Scalar = #{Int() + Bool()} Scalar(42)", 42);
+    assert_error("#{Int() + Bool()}('x')", "did not match");
+}
+
+#[test]
+fn tag_patterns_compare_union_variants_by_resolved_constructor() {
+    assert_returned(
+        "let Cell = fn(x, y) unit let Alias = Cell let Integer = Int
+         let A = #(x) (x @ Int()) + Cell(x, 1)
+         let B = #(y) Alias(y, 1) + (y @ Integer())
+         let DifferentPayload = #(p) Alias(p, 2) + (p @ Int())
+         let Ordered = #(q) Alias(q, 1) | (q @ Int())
+         let Cell = fn(x, y) unit
+         let Shadowed = #(r) Cell(r, 1) + (r @ Int())
+         case A { #DifferentPayload | #Ordered | #Shadowed => 0 #B => 42 _ => 0 }",
+        42,
+    );
+    assert_returned(
+        "let A = #{Int() + (Bool() + Char())}
+         let B = #{(Bool() + Char()) + Int()}
+         case B { #A => 42 _ => 0 }",
+        42,
+    );
+    assert_returned(
+        "let A = #{Int() | Bool()} let B = #{Bool() | Int()}
+         case B { #A => 0 _ => 42 }",
+        42,
+    );
+    assert_error(
+        "let Alias = Int let A = #{Int() + Bool()} let B = #{Int() + Alias()}
+         case B { #A => 0 _ => 42 }",
+        "Duplicate constructor `Alias`",
+    );
+}
+
+#[test]
 fn named_patterns_and_rest_do_not_expose_holes_or_compare_values() {
     assert_returned(
         "let tag = 20 let Tagged = #(x) (_, .., x)

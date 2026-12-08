@@ -93,10 +93,11 @@ next arm. When constructing, `Positive(42)` returns `42`, but `Positive(0)`
 reports an error. In either use the guard must return a boolean.
 Use the explicit form if the guard needs to refer to the hole.
 
-Outside a hole constraint, `_` ignores a value and `..` ignores a run of fields. Either makes the template
-**match-only**: `#(x) Pair(_, x)` extracts the second field, but cannot build a
-pair. Alternatives, anonymous constructors, member tests and function signature
-tests are also match-only outside constraints. A constraint that binds another
+Outside a hole constraint, `_` ignores a value and `..` ignores a run of fields.
+Either makes the template **match-only**: `#(x) Pair(_, x)` extracts the second
+field, but cannot build a pair. Alternatives, constructor unions, anonymous
+constructors, member tests and function signature tests are also match-only
+outside constraints. A constraint that binds another
 parameter, such as `#(x, y) x @ (y, ..)`, is match-only: it extracts both the
 whole tuple and its first element. `Swapped(..)` checks the template without extracting
 its holes. Member tests on `Swapped` itself are not supported.
@@ -122,6 +123,10 @@ Hole names can differ, but their parameter positions matter. During comparison,
 constructor paths and free names are resolved where each template was defined.
 Captured functions match by closure identity, and captured structs match by
 constructor and stored arguments. A missing free name reports a lookup error.
+
+Constructor unions compare by resolved constructor and then by payload pattern,
+not by variant order. For example, `#{Int() + Bool()}` and `#{Bool() + Int()}`
+match the same template tag. Ordered `|` alternatives still compare in order.
 
 Use `tag @ #T` or `tag @ (#A | #B)` to keep the actual matched value. A bare
 `#T` in a template is match-only, since it does not supply a value to construct.
@@ -237,9 +242,16 @@ as an argument and uses `f(x).` to compute each new element.
 - `p | q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.
+- `A(...) + B(...)` is an unordered constructor union. Every branch must name
+  a single outer constructor and follow the same binding rules as `|`.
+  When the union is tried, constructor names are resolved in the pattern's
+  scope. Two branches with the same constructor, even through aliases, are an
+  error. Only the payload pattern for the value's constructor is tried. If it
+  fails or no branch has that constructor, the union does not match.
+  Use `|` inside a payload for ordered alternatives, as in `A(0 | 1) + B(_)`.
 - `name @ p` binds the entire matched value to `name`, in addition to any
-  names bound by `p`. `@` binds more tightly than `|`, so write
-  `name @ (p | q)` to capture whichever alternative matched.
+  names bound by `p`. Write `name @ (p | q)` or `name @ (A() + B())` to
+  capture the whole value whichever branch matched.
 
 ```eel
 case (1, 42) {
@@ -250,10 +262,14 @@ case (1, 42) {
 ```
 
 These patterns also work in `let`, function parameters, and `let ... <- ...`.
-Only a standalone `|` token between patterns separates alternatives. In
-expressions, `|` is still the bitwise OR operator. `or` is an ordinary
-identifier, `@` is reserved for alias patterns, and `#` is reserved for
-template expressions and tag patterns.
+In function signature tests, a `+` pattern checks a declared union with the
+same constructors in any order and matches their payload patterns.
+
+Only standalone `|` and `+` tokens between patterns separate alternatives
+and union branches. `@` binds more tightly than `+`, which binds more tightly
+than `|`. In expressions, `|` is still bitwise OR and `+` is still addition.
+`or` is an ordinary identifier, `@` is reserved for alias patterns, and `#` is
+reserved for template expressions and tag patterns.
 
 ### Pattern guards
 

@@ -147,11 +147,36 @@ mod patt {
     }
 
     #[derive(Debug, Clone, PartialEq)]
+    pub enum TemplateTag<'src> {
+        Named(PattPath<'src>),
+        Inline(Rc<Template<'src, Expr<'src>>>),
+    }
+
+    impl fmt::Display for TemplateTag<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Named(path) => write!(f, "#{path}"),
+                Self::Inline(template) => write!(f, "#{template}"),
+            }
+        }
+    }
+
+    impl SpanlessPartialEq for TemplateTag<'_> {
+        fn spanless_eq(&self, other: &Self) -> bool {
+            match (self, other) {
+                (Self::Named(l), Self::Named(r)) => l == r,
+                (Self::Inline(l), Self::Inline(r)) => l.spanless_eq(r),
+                _ => false,
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
     pub enum Patt<'src> {
         Var(Binder<'src>),
         Wildcard,
         Rest,
-        TemplateTag(PattPath<'src>),
+        TemplateTag(TemplateTag<'src>),
         FnName(PattPath<'src>),
         FnSignature(Vec<Spanned<Self>>),
         Lit(Value<'src>),
@@ -238,7 +263,7 @@ mod patt {
                 Patt::Var(ident) => write!(f, "{ident}"),
                 Patt::Wildcard => write!(f, "_"),
                 Patt::Rest => write!(f, ".."),
-                Patt::TemplateTag(path) => write!(f, "#{path}"),
+                Patt::TemplateTag(tag) => write!(f, "{tag}"),
                 Patt::FnName(name) => write!(f, "fn {name}"),
                 Patt::FnSignature(params) => {
                     write!(
@@ -317,7 +342,7 @@ mod patt {
                 (Patt::Var(l), Patt::Var(r)) => l == r,
                 (Patt::Wildcard, Patt::Wildcard) => true,
                 (Patt::Rest, Patt::Rest) => true,
-                (Patt::TemplateTag(l), Patt::TemplateTag(r)) => l == r,
+                (Patt::TemplateTag(l), Patt::TemplateTag(r)) => l.spanless_eq(r),
                 (Patt::FnName(l), Patt::FnName(r)) => l == r,
                 (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                 (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),

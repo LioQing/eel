@@ -1,9 +1,7 @@
 import opt.{ none, some }
 
 let (Array, new) = {
-    let ElementTag = #(tag) tag if { __array_is_template(tag). };
-
-    let Array = fn(T @ ElementTag(..)) {
+    let Array = fn(T) {
         let len = fn() __array_len(__array_data).;
 
         let append = fn(value @ T(..)) __array_append(__array_data, value, Array(T)).;
@@ -17,7 +15,7 @@ let (Array, new) = {
         unit
     };
 
-    let new = fn(T @ ElementTag(..)) { Array(T) };
+    let new = fn(T) { Array(T) };
 
     (Array, new)
 };

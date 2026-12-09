@@ -119,6 +119,34 @@ let Integer = #(n) n @ Int();
 unbox_as(Number, Box(Integer, 42)).   // 42
 ```
 
+Use `##{pattern}` in a pattern to compare against `#{pattern}` without naming
+the template. Like `#{pattern}` in an expression, the pattern inside the
+braces must bind no names.
+
+```eel
+let Pair = fn(T, left @ T(..), right @ T(..)) unit;
+Pair(#{Pair(##{Int()}, ..)}, Pair(#{Int()}, 1, 2), Pair(#{Int()}, 3, 4))
+```
+
+Each inner `Pair` must store a tag structurally equivalent to `#{Int()}`.
+Neither `#{Int() | Bool()}` nor `#{1 | 2}` matches that tag, even if the
+payloads are `1` and `2`.
+
+Use `##(parameters) pattern` to compare against the explicit template
+`#(parameters) pattern`. Its parameters are template holes, not bindings in
+the surrounding pattern. For example:
+
+```eel
+case #(left, right) (left, right) {
+    ##(a, b) (a, b) => true;
+    _ => false
+}
+```
+
+Group the whole tag pattern to separate it from an outer alternative, as in
+`(##(a, b) (a, b)) | #Other`. Inline tag patterns compare against unguarded
+templates. Use `#T` to compare against a named template with a guard.
+
 `#tags.Number` looks up `tags.Number` the same way as `tags.Number(..)` or
 `fn tags.Number`. Qualified references inside a template's pattern or guard
 also use ordinary field lookup, which can evaluate field declarations.
@@ -133,8 +161,9 @@ Constructor unions compare by resolved constructor and then by payload pattern,
 not by variant order. For example, `#{Int() + Bool()}` and `#{Bool() + Int()}`
 match the same template tag. Ordered `|` alternatives still compare in order.
 
-Use `tag @ #T` or `tag @ (#A | #B)` to keep the actual matched value. A bare
-`#T` in a template is match-only, since it does not supply a value to construct.
+Use `tag @ #T`, `tag @ ##{Int()}`, or `tag @ (#A | #B)` to keep the actual
+matched value. A bare tag pattern in a template is match-only, since it does
+not supply a value to construct.
 
 In the [typed list example](examples/typed_list.eel), `List` wraps an element
 template and either `Nil()` or a `Cons` payload. For `Cons`, the `List`
@@ -589,11 +618,14 @@ unchanged. Neither `[]` nor `[..]` matches `unit` or a tuple.
 
 Use `array.Array(T)` or `array.new(T).` to construct an empty array with
 an explicit element tag. The prelude provides the `array` namespace;
-import `std.array.{ Array, new }` to use the names directly. `T` must be a
-template, but it can have any number of holes and may be guarded or match-only.
+import `std.array.{ Array, new }` to use the names directly. Construction does
+not check the tag. It can be a constructor such as `Int` or a template, including
+a guarded or match-only template with any number of holes.
 
 `items.append(value).` checks `value` against `T(..)` when the method is
-applied, then returns a new array. `items.pop().` returns `(Option, Array)`:
+applied, then returns a new array. A tag that cannot match anything, such as
+`42`, allows an empty array but rejects every append.
+`items.pop().` returns `(Option, Array)`:
 `(Option(Some(value)), remaining)` for a nonempty array, or
 `(Option(None()), empty)` otherwise. `unit` is a valid element if the tag
 accepts it. Both operations preserve the tag and leave the original array
@@ -613,7 +645,8 @@ case rest {
 ```
 
 `Array(tag)` binds the tag, not the elements. `Array(#T)` compares the tag
-structurally, as in the typed list example. Arrays use a persistent vector:
+structurally when both tags are templates, as in the typed list example.
+Arrays use a persistent vector:
 `len` is constant time, and appending or popping touches only a logarithmic
 number of nodes rather than copying all elements. This does not include the
 cost of checking the element template.

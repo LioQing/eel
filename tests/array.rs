@@ -54,17 +54,37 @@ fn arrays_accept_match_only_and_zero_hole_tags_and_store_unit() {
 }
 
 #[test]
-fn rejects_non_template_tags_and_elements_that_fail_the_template() {
+fn arrays_accept_constructor_tags_and_allow_empty_arrays_with_other_tags() {
+    let source = SourceFile::new(
+        "
+        import std.array.Array
+
+        let empty = Array(42);
+        let numbers = array.new(Int)..append(42).;
+        let (last, rest) = numbers.pop().;
+        case (empty, empty.len()., rest.append(last.unwrap().).) {
+            (Array(42), 0u, [answer]) => answer
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn rejects_wrong_arity_and_elements_that_fail_the_tag_pattern() {
     for (program, diagnostic) in [
         (
             "array.Array()",
             "Expected 1 arguments for function `Array`, but got 0",
         ),
         (
-            "array.Array(fn(x) x)",
-            "Pattern T @ ElementTag(..) did not match",
+            "array.new(Int)..append(true)",
+            "Pattern value @ T(..) did not match value true",
         ),
-        ("array.new(Int)", "Pattern T @ ElementTag(..) did not match"),
+        (
+            "array.Array(42).append(1)",
+            "Pattern value @ T(..) did not match value 1",
+        ),
         (
             "let Integer = #(n) n @ Int();\narray.Array(Integer).append(true)",
             "Pattern value @ T(..) did not match value true",
@@ -84,10 +104,6 @@ fn array_helpers_and_storage_are_private() {
         (
             "import std.array.__array_append\nunit",
             "Module does not export `__array_append`",
-        ),
-        (
-            "import std.array.ElementTag\nunit",
-            "Module does not export `ElementTag`",
         ),
         ("Array", "Variable `Array` not found"),
         ("new", "Variable `new` not found"),

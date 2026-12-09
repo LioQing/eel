@@ -40,7 +40,7 @@ fn test_list_example_prints_lists_without_unit_bodies() {
 
 #[test]
 fn test_typed_list_example_prints_integer_boolean_and_scalar_lengths() {
-    assert_example("examples/typed_list.eel", 0, "2\n1\n2\n");
+    assert_example("examples/typed_list.eel", 0, "3\n1\n2\n");
 }
 
 #[test]

@@ -5,7 +5,8 @@ use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 use super::{
     constructor_id, definition_id, eval_guard, field_scope, insert_bindings,
     insert_recursive_bindings, resolve_path, same_constructor,
-    template_comparison::same_template_tag, validated_binding,
+    template_comparison::{resolve_tag, same_template_tag},
+    validated_binding,
 };
 
 fn union_constructor<'src>(
@@ -323,7 +324,15 @@ fn match_signature_branch<'src>(
         )?,
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
-        (Patt::TemplateTag(q), Patt::TemplateTag(d)) => paths_match(q, d, same_template_tag)?,
+        (Patt::TemplateTag(q), Patt::TemplateTag(d)) => {
+            let Some(q) = resolve_tag(q, env)? else {
+                return Ok(false);
+            };
+            let Some(d) = resolve_tag(d, scope)? else {
+                return Ok(false);
+            };
+            same_template_tag(&q, &d)?
+        }
         (Patt::FnName(q), Patt::FnName(d)) => paths_match(q, d, constructor_matches)?,
         (Patt::FnSignature(q), Patt::FnSignature(d))
         | (Patt::Tuple(q), Patt::Tuple(d))
@@ -359,8 +368,8 @@ fn match_patt_branch<'src>(
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
-        (Patt::TemplateTag(path), Value::Template(_)) => {
-            let matched = resolve_path(path, env)
+        (Patt::TemplateTag(tag), Value::Template(_)) => {
+            let matched = resolve_tag(tag, env)
                 .transpose()?
                 .and_then(|tag| same_template_tag(&tag, value));
             match matched {

@@ -17,13 +17,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
     fn set_expr_span(expr: &mut Spanned<Expr<'_>>, span: Span) {
         expr.span = span;
         match &mut expr.value {
-            Expr::Template(template) => {
-                let template = Rc::make_mut(template);
-                set_patt_span(&mut template.pattern, span);
-                if let Some(guard) = &mut template.guard {
-                    set_expr_span(guard, span);
-                }
-            }
+            Expr::Template(template) => set_template_span(Rc::make_mut(template), span),
             Expr::Tuple(elements) | Expr::Array(elements) => {
                 for element in elements {
                     set_expr_span(element, span);
@@ -83,6 +77,13 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
         }
     }
 
+    fn set_template_span(template: &mut Template<'_, Expr<'_>>, span: Span) {
+        set_patt_span(&mut template.pattern, span);
+        if let Some(guard) = &mut template.guard {
+            set_expr_span(guard, span);
+        }
+    }
+
     fn set_param_spans(params: &mut Params<'_>, span: Span) {
         params.span = span;
         for patt in &mut params.value {
@@ -114,8 +115,11 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                 binder.span = span;
                 set_patt_span(patt, span);
             }
+            Patt::TemplateTag(TemplateTag::Inline(template)) => {
+                set_template_span(Rc::make_mut(template), span);
+            }
             Patt::Var(_)
-            | Patt::TemplateTag(_)
+            | Patt::TemplateTag(TemplateTag::Named(_))
             | Patt::FnName(_)
             | Patt::Wildcard
             | Patt::Lit(_)

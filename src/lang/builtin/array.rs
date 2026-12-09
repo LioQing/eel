@@ -113,20 +113,6 @@ pub fn install(env: &mut Env<'_>) {
         Rc::new(Value::Native(NativeValue::Array(Vector::new()))),
     );
     env.insert_mut(
-        "__array_is_template",
-        intrinsic(
-            "__array_is_template",
-            Env::new(),
-            &["tag"],
-            Expr::Builtin(|_, env| {
-                Ok(Value::Prim(Prim::Bool(matches!(
-                    env.get("tag").map(Rc::as_ref),
-                    Some(Value::Template(_))
-                ))))
-            }),
-        ),
-    );
-    env.insert_mut(
         "__array_len",
         intrinsic(
             "__array_len",

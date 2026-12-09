@@ -7,6 +7,19 @@ use super::{
     resolve_path, same_constructor,
 };
 
+pub(super) fn resolve_tag<'src>(
+    tag: &TemplateTag<'src>,
+    env: &Env<'src>,
+) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+    match tag {
+        TemplateTag::Named(path) => resolve_path(path, env),
+        TemplateTag::Inline(template) => Ok(Some(Rc::new(Value::Template(TemplateValue {
+            template: Rc::clone(template),
+            scope: TemplateScope::Captured(env.clone()),
+        })))),
+    }
+}
+
 pub(super) fn same_template_tag<'src>(
     left: &Value<'src>,
     right: &Value<'src>,
@@ -28,19 +41,34 @@ fn compare_tags<'src>(
 struct TemplatePair<'a, 'src> {
     left: &'a TemplateValue<'src>,
     right: &'a TemplateValue<'src>,
+    locals: &'a [LocalPair<'src>],
     parent: Option<&'a Self>,
 }
+
+type LocalPair<'src> = (Option<&'src str>, Option<&'src str>);
 
 fn compare_templates<'src>(
     left: &TemplateValue<'src>,
     right: &TemplateValue<'src>,
     active: Option<&TemplatePair<'_, 'src>>,
 ) -> Result<bool, Diagnostic> {
+    compare_templates_with_locals(left, right, active, &[])
+}
+
+fn compare_templates_with_locals<'src>(
+    left: &TemplateValue<'src>,
+    right: &TemplateValue<'src>,
+    active: Option<&TemplatePair<'_, 'src>>,
+    locals: &[LocalPair<'src>],
+) -> Result<bool, Diagnostic> {
     // A recursive reference may bring us back to the same pair. Its enclosing
     // comparison still checks the rest of both definitions for differences.
     let mut ancestor = active;
     while let Some(pair) = ancestor {
-        if left.same_definition(pair.left) && right.same_definition(pair.right) {
+        if left.same_definition(pair.left)
+            && right.same_definition(pair.right)
+            && locals == pair.locals
+        {
             return Ok(true);
         }
         ancestor = pair.parent;
@@ -48,13 +76,14 @@ fn compare_templates<'src>(
     let pair = TemplatePair {
         left,
         right,
+        locals,
         parent: active,
     };
     TemplateComparison {
         left: &left.definition_scope(),
         right: &right.definition_scope(),
-        locals: Vec::new(),
-        active: Some(&pair),
+        locals: locals.to_vec(),
+        active: &pair,
     }
     .template(&left.template, &right.template)
 }
@@ -148,8 +177,8 @@ struct TemplateComparison<'a, 'src> {
     left: &'a Env<'src>,
     right: &'a Env<'src>,
     // Paired lexical bindings, oldest first. Only template holes may be renamed.
-    locals: Vec<(&'src str, &'src str)>,
-    active: Option<&'a TemplatePair<'a, 'src>>,
+    locals: Vec<LocalPair<'src>>,
+    active: &'a TemplatePair<'a, 'src>,
 }
 
 type TemplateHoles<'a> = Option<(&'a [&'a str], &'a [&'a str])>;
@@ -197,7 +226,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         let local = self
             .locals
             .iter()
-            .rposition(|&(a, b)| path.root == if left { a } else { b });
+            .rposition(|&(a, b)| Some(path.root) == if left { a } else { b });
         // A constructor mentioned inside a guard can refer to a local that
         // won't have a value until the guard runs. Compare its lexical path.
         let key = match local {
@@ -218,8 +247,8 @@ impl<'src> TemplateComparison<'_, 'src> {
         spans: (Span, Span),
         compare: impl FnOnce(&Value<'src>, &Value<'src>) -> Result<bool, Diagnostic>,
     ) -> Result<bool, Diagnostic> {
-        let l = self.locals.iter().rposition(|(n, _)| *n == a.root);
-        let r = self.locals.iter().rposition(|(_, n)| *n == b.root);
+        let l = self.locals.iter().rposition(|(n, _)| *n == Some(a.root));
+        let r = self.locals.iter().rposition(|(_, n)| *n == Some(b.root));
         if l.is_some() || r.is_some() {
             return Ok(l == r && a.fields == b.fields);
         }
@@ -228,6 +257,65 @@ impl<'src> TemplateComparison<'_, 'src> {
         let b = resolve_path(b, self.right)?
             .ok_or_else(|| Diagnostic::new(spans.1, format!("Variable `{b}` not found")))?;
         compare(&a, &b)
+    }
+
+    fn tags(
+        &self,
+        a: &TemplateTag<'src>,
+        b: &TemplateTag<'src>,
+        spans: (Span, Span),
+    ) -> Result<bool, Diagnostic> {
+        let (named, inline, left) = match (a, b) {
+            (TemplateTag::Named(a), TemplateTag::Named(b)) => {
+                return self.paths(a, b, spans, |a, b| compare_tags(a, b, Some(self.active)));
+            }
+            (TemplateTag::Inline(a), TemplateTag::Inline(b)) => return self.template(a, b),
+            (TemplateTag::Named(named), TemplateTag::Inline(inline)) => (named, inline, true),
+            (TemplateTag::Inline(inline), TemplateTag::Named(named)) => (named, inline, false),
+        };
+
+        // A local tag has no value until the enclosing guard runs.
+        if self
+            .locals
+            .iter()
+            .any(|&(a, b)| Some(named.root) == if left { a } else { b })
+        {
+            return Ok(false);
+        }
+        let (env, span, inline_scope) = if left {
+            (self.left, spans.0, &self.active.right.scope)
+        } else {
+            (self.right, spans.1, &self.active.left.scope)
+        };
+        let named = resolve_path(named, env)?
+            .ok_or_else(|| Diagnostic::new(span, format!("Variable `{named}` not found")))?;
+        let Value::Template(named) = named.as_ref() else {
+            return Ok(false);
+        };
+        // Use the enclosing template's scope identity for recursive comparisons.
+        let inline = TemplateValue {
+            template: Rc::clone(inline),
+            scope: inline_scope.clone(),
+        };
+        // The named tag brings its own scope. Keep lexical bindings only on
+        // the inline side, so it cannot fall back to a shadowed capture.
+        let locals: Vec<_> = self
+            .locals
+            .iter()
+            .filter_map(|&(a, b)| {
+                if left {
+                    b.map(|b| (None, Some(b)))
+                } else {
+                    a.map(|a| (Some(a), None))
+                }
+            })
+            .collect();
+        let (a, b) = if left {
+            (named, &inline)
+        } else {
+            (&inline, named)
+        };
+        compare_templates_with_locals(a, b, Some(self.active), &locals)
     }
 
     fn template(
@@ -243,9 +331,12 @@ impl<'src> TemplateComparison<'_, 'src> {
         }
         compare_optional(&a.guard, &b.guard, |l, r| {
             let mut scope = self.clone();
-            scope
-                .locals
-                .extend(a.params.iter().copied().zip(b.params.iter().copied()));
+            scope.locals.extend(
+                a.params
+                    .iter()
+                    .zip(&b.params)
+                    .map(|(&a, &b)| (Some(a), Some(b))),
+            );
             scope.expr(l, r)
         })
     }
@@ -271,7 +362,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         Ok(match (&a.value, &b.value) {
             (Patt::Var(a), Patt::Var(b)) => same_template_binder(*a, *b, holes),
             (Patt::Wildcard, Patt::Wildcard) | (Patt::Rest, Patt::Rest) => true,
-            (Patt::Lit(a), Patt::Lit(b)) => compare_captured_values(a, b, self.active)?,
+            (Patt::Lit(a), Patt::Lit(b)) => compare_captured_values(a, b, Some(self.active))?,
             (Patt::Str(a), Patt::Str(b)) => a == b,
             (Patt::Alias(a), Patt::Alias(b)) => {
                 same_template_binder(a.binder.value, b.binder.value, holes)
@@ -291,15 +382,13 @@ impl<'src> TemplateComparison<'_, 'src> {
             (Patt::FnName(a), Patt::FnName(b)) => {
                 self.paths(a, b, spans, |a, b| Ok(same_constructor(a, b)))?
             }
-            (Patt::TemplateTag(a), Patt::TemplateTag(b)) => {
-                self.paths(a, b, spans, |a, b| compare_tags(a, b, self.active))?
-            }
+            (Patt::TemplateTag(a), Patt::TemplateTag(b)) => self.tags(a, b, spans)?,
             (Patt::Struct(a), Patt::Struct(b)) => {
                 (constructor_checked
                     || compare_optional(&a.path, &b.path, |a, b| {
                         self.paths(a, b, spans, |a, b| match (a, b) {
                             (Value::Template(a), Value::Template(b)) => {
-                                compare_templates(a, b, self.active)
+                                compare_templates(a, b, Some(self.active))
                             }
                             _ => Ok(same_constructor(a, b)),
                         })
@@ -317,7 +406,7 @@ impl<'src> TemplateComparison<'_, 'src> {
     }
 
     fn introduce(&mut self, patt: &Patt<'src>) {
-        patt.visit_binders(&mut |b| self.locals.push((b.name, b.name)));
+        patt.visit_binders(&mut |b| self.locals.push((Some(b.name), Some(b.name))));
     }
 
     fn function(
@@ -338,11 +427,11 @@ impl<'src> TemplateComparison<'_, 'src> {
     fn expr(&self, a: &Spanned<Expr<'src>>, b: &Spanned<Expr<'src>>) -> Result<bool, Diagnostic> {
         if let (Some(l), Some(r)) = (expr_path(&a.value), expr_path(&b.value)) {
             return self.paths(&l, &r, (a.span, b.span), |a, b| {
-                compare_captured_values(a, b, self.active)
+                compare_captured_values(a, b, Some(self.active))
             });
         }
         Ok(match (&a.value, &b.value) {
-            (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b, self.active)?,
+            (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b, Some(self.active))?,
             (Expr::Str(a), Expr::Str(b)) => a == b,
             (Expr::Template(a), Expr::Template(b)) => self.template(a, b)?,
             (Expr::Tuple(a), Expr::Tuple(b)) | (Expr::Array(a), Expr::Array(b)) => {
@@ -393,7 +482,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                 compare_pairs(&a.bindings, &b.bindings, |a, b| {
                     scope
                         .locals
-                        .push((a.binder.value.name, b.binder.value.name));
+                        .push((Some(a.binder.value.name), Some(b.binder.value.name)));
                     Ok(a.binder.value == b.binder.value)
                 })? && compare_pairs(&a.bindings, &b.bindings, |a, b| {
                     scope.expr(&a.init, &b.init)

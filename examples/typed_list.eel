@@ -16,8 +16,10 @@ let Boolean = #{Bool()};
 let Scalar = #{Int() + Bool()};
 let AlsoScalar = #{Bool() + Int()};
 
+// Pass the third element's tag directly as an inline template.
+let integer_tail = List(#{Int()}, Cons(3, List(Integer, Nil())));
 // Integer and AlsoInteger match even though only one names its hole.
-let integers = List(Integer, Cons(1, List(AlsoInteger, Cons(2, List(Integer, Nil())))));
+let integers = List(Integer, Cons(1, List(AlsoInteger, Cons(2, integer_tail))));
 let booleans = List(Boolean, Cons(true, List(Boolean, Nil())));
 // Reordering the constructors does not change the element tag.
 let scalars = List(Scalar, Cons(1, List(AlsoScalar, Cons(true, List(Scalar, Nil())))));
@@ -26,7 +28,7 @@ let scalars = List(Scalar, Cons(1, List(AlsoScalar, Cons(true, List(Scalar, Nil(
 // List(Integer, Cons(1, List(Boolean, Nil())))    // Rejected: the tail has a different tag.
 
 let _ <- io.print(length(integers).).;
-// 2
+// 3
 
 let _ <- io.print(length(booleans).).;
 // 1

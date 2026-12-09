@@ -220,6 +220,84 @@ where
         .map(|(imports, body)| WithImports { imports, body })
 }
 
+fn template_pattern<'toks, 'src: 'toks, I>(
+    patt: impl Parser<'toks, I, Spanned<Patt<'src>>, extra::Err<Rich<'toks, Token<'src>, Span>>> + Clone,
+) -> impl Parser<
+    'toks,
+    I,
+    (Vec<Spanned<&'src str>>, Spanned<Patt<'src>>),
+    extra::Err<Rich<'toks, Token<'src>, Span>>,
+> + Clone
+where
+    I: ValueInput<'toks, Token = Token<'src>, Span = Span>,
+{
+    let params = select! { Token::Ident(name) => name }
+        .labelled("identifier")
+        .map_with(|name, e| Spanned::new(name, e.span()))
+        .separated_by(just(Token::Comma))
+        .allow_trailing()
+        .collect::<Vec<_>>()
+        .delimited_by(just(Token::OpenParen), just(Token::CloseParen));
+    let checked = patt
+        .clone()
+        .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+        .try_map(|pattern, span: Span| {
+            if !sorted_binders(&pattern.value).is_empty() {
+                return Err(Rich::custom(
+                    pattern.span,
+                    "A checked template pattern must not bind names",
+                ));
+            }
+
+            let param = Spanned::new(IMPLICIT_TEMPLATE_HOLE, span.start..span.start);
+            let alias = Patt::Alias(AliasPatt {
+                binder: Spanned::new(param.value.into(), param.span),
+                patt: Box::new(pattern),
+            });
+            Ok((vec![param], Spanned::new(alias, span)))
+        });
+    params.then(patt).or(checked)
+}
+
+fn build_template<'toks, 'src: 'toks, E>(
+    params: Vec<Spanned<&'src str>>,
+    pattern: Spanned<Patt<'src>>,
+    guard: Option<Box<Spanned<E>>>,
+) -> Result<Template<'src, E>, Rich<'toks, Token<'src>, Span>> {
+    let mut unused = std::collections::BTreeSet::new();
+    for param in &params {
+        if !unused.insert(param.value) {
+            return Err(Rich::custom(
+                param.span,
+                format!("Duplicate template parameter `{}`", param.value),
+            ));
+        }
+    }
+
+    for binder in sorted_binders(&pattern.value) {
+        if !unused.remove(binder.name) {
+            return Err(Rich::custom(
+                pattern.span,
+                format!("Undeclared or repeated template hole `{}`", binder.name),
+            ));
+        }
+    }
+
+    if let Some(name) = unused.first() {
+        return Err(Rich::custom(
+            pattern.span,
+            format!("Unused template parameter `{name}`"),
+        ));
+    }
+
+    Ok(Template {
+        constructible: template_constructible(&pattern.value),
+        params: params.into_iter().map(|p| p.value).collect(),
+        pattern,
+        guard,
+    })
+}
+
 fn template_constructible(patt: &Patt<'_>) -> bool {
     match patt {
         Patt::Var(_) | Patt::FnName(_) | Patt::Lit(_) | Patt::Str(_) => true,
@@ -401,8 +479,14 @@ pub fn expr_and_item_parsers<
             Ok(Patt::FnSignature(params.value))
         });
         let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
+        let inline_tag = just(Token::Hash)
+            .ignore_then(template_pattern(case_patt.clone()))
+            .try_map(|(params, pattern), _| {
+                let template = build_template(params, pattern, None)?;
+                Ok(TemplateTag::Inline(template.into()))
+            });
         let template_tag = just(Token::Hash)
-            .ignore_then(path.clone())
+            .ignore_then(path.clone().map(TemplateTag::Named).or(inline_tag))
             .map(Patt::TemplateTag);
         let member = ident
             .map_with(|name, e| Spanned::new(name, e.span()))
@@ -578,78 +662,16 @@ pub fn expr_and_item_parsers<
     })
     .boxed();
 
-    let template_params = ident
-        .map_with(|name, e| Spanned::new(name, e.span()))
-        .separated_by(just(Token::Comma))
-        .allow_trailing()
-        .collect::<Vec<_>>()
-        .delimited_by(just(Token::OpenParen), just(Token::CloseParen));
-
-    let checked_template = patt
-        .clone()
-        .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
-        .try_map(|pattern, span: Span| {
-            if !sorted_binders(&pattern.value).is_empty() {
-                return Err(Rich::custom(
-                    pattern.span,
-                    "A checked template pattern must not bind names",
-                ));
-            }
-
-            let param = Spanned::new(IMPLICIT_TEMPLATE_HOLE, span.start..span.start);
-            let alias = Patt::Alias(AliasPatt {
-                binder: Spanned::new(param.value.into(), param.span),
-                patt: Box::new(pattern),
-            });
-            Ok((vec![param], Spanned::new(alias, span)))
-        });
-
     // A leading brace still delimits the entire guard, even before a call.
     let template_guard = just(Token::If)
         .ignore_then(braced_expr.clone().or(bare_guard.clone()))
         .map(Box::new)
         .labelled("template guard");
     let template = just(Token::Hash)
-        .ignore_then(template_params.then(patt.clone()).or(checked_template))
+        .ignore_then(template_pattern(patt.clone()))
         .then(template_guard.or_not())
         .try_map(|((params, pattern), guard), span| {
-            let mut unused = std::collections::BTreeSet::new();
-
-            for param in &params {
-                if !unused.insert(param.value) {
-                    return Err(Rich::custom(
-                        param.span,
-                        format!("Duplicate template parameter `{}`", param.value),
-                    ));
-                }
-            }
-
-            for binder in sorted_binders(&pattern.value) {
-                if !unused.remove(binder.name) {
-                    return Err(Rich::custom(
-                        pattern.span,
-                        format!("Undeclared or repeated template hole `{}`", binder.name),
-                    ));
-                }
-            }
-
-            if let Some(name) = unused.first() {
-                return Err(Rich::custom(
-                    pattern.span,
-                    format!("Unused template parameter `{name}`"),
-                ));
-            }
-
-            let params = params.into_iter().map(|p| p.value).collect();
-
-            let constructible = template_constructible(&pattern.value);
-
-            let template = Template {
-                pattern,
-                params,
-                constructible,
-                guard,
-            };
+            let template = build_template(params, pattern, guard)?;
             Ok(Spanned::new(SyntaxExpr::Template(template.into()), span))
         })
         .labelled("template expression")

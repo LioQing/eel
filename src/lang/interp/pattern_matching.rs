@@ -386,6 +386,9 @@ fn match_patt_branch<'src>(
                 Err(err) => Err(err),
             })
         }
+        (Patt::FnSignature(query), Value::PrimCtor(_)) if align_fields(query, 0).is_some() => {
+            Some(Ok(vec![]))
+        }
         (Patt::FnSignature(query), Value::Template(value)) => {
             let fields = align_fields(query, value.template.params.len())?;
             let scope = value.definition_scope();

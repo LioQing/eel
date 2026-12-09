@@ -275,6 +275,8 @@ as an argument and uses `f(x).` to compute each new element.
   declared as `fn(x) x` does not match it. Use `f @ fn(_)` to bind the matched
   function to `f`. A named constructor in a signature pattern cannot match a
   constructor supplied by an earlier parameter, whose value is not yet known.
+  Primitive constructors such as `Int` have an empty signature, so `fn()` and
+  `fn(..)` match them, but they still cannot be called.
 - `p | q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.

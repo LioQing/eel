@@ -208,9 +208,26 @@ fn test_primitive_constructor_patterns_resolve_aliases_and_shadowing() {
 }
 
 #[test]
+fn test_primitive_constructors_match_zero_parameter_signatures() {
+    assert_returned(
+        "let Integer = Int;
+         case (Integer, Int, 42) {
+             (fn(_), _, _) | (_, _, fn(..)) => 0;
+             (fn(), fn(..), Int()) => 42;
+             _ => 0
+         }",
+        42,
+    );
+}
+
+#[test]
 fn test_primitive_constructors_are_not_callable() {
     assert_error(
         "Int()",
+        "Expected a function, but got <constructor for Int>",
+    );
+    assert_error(
+        "let call = fn(f @ fn()) f().; call(Int).",
         "Expected a function, but got <constructor for Int>",
     );
 }

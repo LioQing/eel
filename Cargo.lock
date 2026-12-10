@@ -71,6 +71,7 @@ version = "0.1.0"
 dependencies = [
  "ariadne",
  "chumsky",
+ "reblessive",
  "rpds",
  "typed-arena",
 ]
@@ -136,6 +137,12 @@ checksum = "1885c039570dc00dcb4ff087a89e185fd56bae234ddc7f056a945bf36467248d"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "reblessive"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbc4a4ea2a66a41a1152c4b3d86e8954dc087bdf33af35446e6e176db4e73c8c"
 
 [[package]]
 name = "regex-automata"

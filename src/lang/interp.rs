@@ -46,13 +46,16 @@ fn insert_bindings<'src>(env: &mut Env<'src>, bindings: impl IntoIterator<Item =
     }
 }
 
-fn prepare_closure_call<'src, T>(
+async fn prepare_closure_call<'src, T, F>(
     closure: &Closure<'src>,
     args: impl ExactSizeIterator<Item = T>,
-    mut evaluate: impl FnMut(T) -> Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>,
+    mut evaluate: impl FnMut(T) -> F,
     call_span: Span,
     callee_span: Span,
-) -> Result<Struct<'src>, Diagnostic> {
+) -> Result<Struct<'src>, Diagnostic>
+where
+    F: Future<Output = Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>>,
+{
     let name = closure.name;
     let ClosureDef { params, body, .. } = closure.definition();
     if params.len() != args.len() {
@@ -73,35 +76,31 @@ fn prepare_closure_call<'src, T>(
     insert_recursive_bindings(&mut applied_env, &closure.group);
 
     let mut param_names = Vec::new();
-    let args = params
-        .iter()
-        .zip(args)
-        .map(|(patt, arg)| {
-            // Evaluate in the caller's scope, then match with earlier parameters in scope.
-            let (value, span) = evaluate(arg)?;
-            let bindings =
-                require_match(patt, &value, &applied_env).map_err(|error| match span {
-                    Some(span) => error.with_related(span, "Argument passed here"),
-                    None => error,
-                })?;
-            param_names.extend(bindings.iter().map(|binding| binding.name));
-            insert_bindings(&mut applied_env, bindings);
+    let mut values = Vec::with_capacity(args.len());
+    for (patt, arg) in params.iter().zip(args) {
+        // Evaluate in the caller's scope, then match with earlier parameters in scope.
+        let (value, span) = evaluate(arg).await?;
+        let bindings = require_match(patt, &value, &applied_env).map_err(|error| match span {
+            Some(span) => error.with_related(span, "Argument passed here"),
+            None => error,
+        })?;
+        param_names.extend(bindings.iter().map(|binding| binding.name));
+        insert_bindings(&mut applied_env, bindings);
 
-            let name = match patt.value {
-                Patt::Var(binder) => Some(binder.name),
-                Patt::Alias(AliasPatt { binder, .. }) => Some(binder.value.name),
-                _ => None,
-            };
+        let name = match patt.value {
+            Patt::Var(binder) => Some(binder.name),
+            Patt::Alias(AliasPatt { binder, .. }) => Some(binder.value.name),
+            _ => None,
+        };
 
-            Ok(StructArg { name, value })
-        })
-        .collect::<Result<_, Diagnostic>>()?;
+        values.push(StructArg { name, value });
+    }
 
     Ok(Struct {
         ctor: closure.definition().id,
         name,
         body,
-        args,
+        args: values.into(),
         applied_env,
         initial_fields: param_names.into(),
     })
@@ -119,13 +118,21 @@ fn lookup_field<'src>(
 pub fn field_scope<'src>(
     applied: &Struct<'src>,
 ) -> Result<(Env<'src>, std::collections::HashSet<&'src str>), Diagnostic> {
+    EvalStack::new()
+        .enter(|_| field_scope_frame(applied))
+        .finish()
+}
+
+async fn field_scope_frame<'src>(
+    applied: &Struct<'src>,
+) -> Result<(Env<'src>, std::collections::HashSet<&'src str>), Diagnostic> {
     let mut applied_env = applied.applied_env.clone();
     let mut names: std::collections::HashSet<_> = applied.initial_fields.iter().copied().collect();
     let mut expr = applied.body.as_ref();
     loop {
         expr = match &expr.value {
             Expr::Let(Let { patt, init, body }) => {
-                bind(patt, init, &mut applied_env)?;
+                bind_frame(patt, init, &mut applied_env).await?;
                 patt.value.visit_binders(&mut |binder| {
                     names.insert(binder.name);
                 });
@@ -190,7 +197,14 @@ fn same_constructor<'src>(left: &Value<'src>, right: &Value<'src>) -> bool {
 }
 
 fn eval_guard<'src>(guard: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<bool, Diagnostic> {
-    match eval(guard, env)? {
+    EvalStack::new().enter(|_| guard_frame(guard, env)).finish()
+}
+
+async fn guard_frame<'src>(
+    guard: &Spanned<Expr<'src>>,
+    env: Env<'src>,
+) -> Result<bool, Diagnostic> {
+    match eval_child(guard, env).await? {
         Value::Prim(Prim::Bool(b)) => Ok(b),
         v => Err(Diagnostic::new(
             guard.span,
@@ -250,7 +264,7 @@ fn forceable_struct<'src>(value: Value<'src>, span: Span) -> Result<Struct<'src>
 
 /// Construct the same tree that `match_patt` takes apart. Hole arguments
 /// have already been evaluated in the caller's scope and checked exactly once.
-fn fill_template<'src>(
+async fn fill_template<'src>(
     part: &Spanned<Patt<'src>>,
     holes: &Env<'src>,
     env: &Env<'src>,
@@ -282,20 +296,18 @@ fn fill_template<'src>(
             constructor.as_ref().clone()
         }
         Patt::Str(text) => builtin::str::literal::create(Rc::clone(text), env, part.span)?,
-        Patt::Tuple(parts) => {
-            let values = parts
-                .iter()
-                .map(|p| fill_template(p, holes, env).map(Rc::new))
-                .collect::<Result<_, _>>()?;
-
-            builtin::tuple::literal::create(values, env, part.span)?
-        }
-        Patt::Array(parts) => {
-            let values = parts
-                .iter()
-                .map(|p| fill_template(p, holes, env).map(Rc::new))
-                .collect::<Result<_, _>>()?;
-            builtin::array::literal::create(values, env, part.span)?
+        Patt::Tuple(parts) | Patt::Array(parts) => {
+            let mut values = Vec::with_capacity(parts.len());
+            for p in parts {
+                values.push(Rc::new(
+                    EvalFrame::enter_run(|_| fill_template(p, holes, env)).await?,
+                ));
+            }
+            if matches!(part.value, Patt::Tuple(_)) {
+                builtin::tuple::literal::create(values.into(), env, part.span)?
+            } else {
+                builtin::array::literal::create(values.into_iter().collect(), env, part.span)?
+            }
         }
         Patt::Struct(StructPatt {
             path: Some(path),
@@ -306,27 +318,37 @@ fn fill_template<'src>(
                 Diagnostic::new(part.span, format!("Constructor `{path}` not found"))
             })?;
 
-            apply_function(
-                &callee,
-                args.value.iter(),
-                |p| fill_template(p, holes, env).map(|v| (Rc::new(v), Some(p.span))),
-                CallOrigin::Ordinary,
-                part.span,
-                part.span,
-            )?
+            EvalFrame::enter_run(|_| {
+                apply_function(
+                    &callee,
+                    args.value.iter(),
+                    |p| async move {
+                        fill_template(p, holes, env)
+                            .await
+                            .map(|v| (Rc::new(v), Some(p.span)))
+                    },
+                    CallOrigin::Ordinary,
+                    part.span,
+                    part.span,
+                )
+            })
+            .await?
         }
         _ => unreachable!("non-constructible template"),
     })
 }
 
-fn apply_function<'src, T>(
+async fn apply_function<'src, T, F>(
     callee: &Value<'src>,
     args: impl ExactSizeIterator<Item = T>,
-    mut evaluate: impl FnMut(T) -> Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>,
+    mut evaluate: impl FnMut(T) -> F,
     origin: CallOrigin,
     call_span: Span,
     callee_span: Span,
-) -> Result<Value<'src>, Diagnostic> {
+) -> Result<Value<'src>, Diagnostic>
+where
+    F: Future<Output = Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>>,
+{
     if origin == CallOrigin::Infix {
         let arity = callee.arity().ok_or_else(|| {
             Diagnostic::new(
@@ -344,13 +366,9 @@ fn apply_function<'src, T>(
     }
 
     match callee {
-        Value::Closure(closure) => Ok(Value::Struct(prepare_closure_call(
-            closure,
-            args,
-            evaluate,
-            call_span,
-            callee_span,
-        )?)),
+        Value::Closure(closure) => Ok(Value::Struct(
+            prepare_closure_call(closure, args, evaluate, call_span, callee_span).await?,
+        )),
         Value::Template(value_def) => {
             let template = &value_def.template;
             if !template.constructible {
@@ -373,12 +391,13 @@ fn apply_function<'src, T>(
             let scope = value_def.definition_scope();
             let mut holes = scope.clone();
             for (name, arg) in template.params.iter().zip(args) {
-                holes.insert_mut(*name, evaluate(arg)?.0);
+                holes.insert_mut(*name, evaluate(arg).await?.0);
             }
 
-            let value = fill_template(&template.pattern, &holes, &scope)?;
+            let value =
+                EvalFrame::enter_run(|_| fill_template(&template.pattern, &holes, &scope)).await?;
             if let Some(guard) = &template.guard
-                && !eval_guard(guard, holes)?
+                && !guard_frame(guard, holes).await?
             {
                 return Err(Diagnostic::new(guard.span, "Template guard was false")
                     .with_related(call_span, "Construction attempted here"));
@@ -404,8 +423,18 @@ pub fn bind<'src>(
     expr: &Spanned<Expr<'src>>,
     env: &mut Env<'src>,
 ) -> Result<(), Diagnostic> {
+    EvalStack::new()
+        .enter(|_| bind_frame(patt, expr, env))
+        .finish()
+}
+
+async fn bind_frame<'src>(
+    patt: &Spanned<Patt<'src>>,
+    expr: &Spanned<Expr<'src>>,
+    env: &mut Env<'src>,
+) -> Result<(), Diagnostic> {
     let Patt::Var(binder) = patt.value else {
-        let value = Rc::new(eval(expr, env.clone())?);
+        let value = Rc::new(eval_child(expr, env.clone()).await?);
         let bindings = require_match(patt, &value, env)
             .map_err(|error| error.with_related(expr.span, "Initializer supplied here"))?;
 
@@ -430,7 +459,7 @@ pub fn bind<'src>(
             closure_index: 0,
         }),
         _ => {
-            let mut v = eval(expr, env.clone())?;
+            let mut v = eval_child(expr, env.clone()).await?;
             // An alias changes the display and struct name, not the scope.
             if let Value::Closure(closure) = &mut v {
                 closure.name = Some(binder.name);
@@ -494,7 +523,11 @@ pub fn apply_nullary_closure<'src>(
     closure: &Closure<'src>,
     span: Span,
 ) -> Result<Struct<'src>, Diagnostic> {
-    prepare_closure_call(closure, std::iter::empty(), Ok, span, span)
+    EvalStack::new()
+        .enter(|_| {
+            prepare_closure_call(closure, std::iter::empty(), std::future::ready, span, span)
+        })
+        .finish()
 }
 
 /// The equivalent of `f(arg).` for a native caller with an evaluated argument.
@@ -503,24 +536,30 @@ pub fn eval_unary_function<'src>(
     arg: Rc<Value<'src>>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
-    let applied = apply_function(
-        function,
-        std::iter::once(arg),
-        |arg| Ok((arg, None)),
-        CallOrigin::Ordinary,
-        span,
-        span,
-    )?;
+    let applied = EvalStack::new()
+        .enter(|_| {
+            apply_function(
+                function,
+                std::iter::once(arg),
+                |arg| std::future::ready(Ok((arg, None))),
+                CallOrigin::Ordinary,
+                span,
+                span,
+            )
+        })
+        .finish()?;
 
     let applied = forceable_struct(applied, span)?;
     eval(&applied.body, applied.applied_env)
 }
 
-pub fn eval_field<'src>(
+async fn field_frame<'src>(
     applied: &Struct<'src>,
     field: Spanned<&'src str>,
 ) -> Result<Value<'src>, Diagnostic> {
-    lookup_field(applied, field.value)?
+    let (env, names) = field_scope_frame(applied).await?;
+    env.get(field.value)
+        .filter(|_| names.contains(field.value))
         .map(|value| value.as_ref().clone())
         .ok_or_else(|| {
             Diagnostic::new(field.span, format!("Struct has no field `{}`", field.value))
@@ -528,7 +567,19 @@ pub fn eval_field<'src>(
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
-pub fn eval<'src>(
+pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
+    EvalStack::new().enter(|_| eval_frame(expr, env)).finish()
+}
+
+// Suspend the caller on the evaluator stack until its child has a value.
+async fn eval_child<'src>(
+    expr: &Spanned<Expr<'src>>,
+    env: Env<'src>,
+) -> Result<Value<'src>, Diagnostic> {
+    EvalFrame::enter_run(|_| eval_frame(expr, env)).await
+}
+
+async fn eval_frame<'src>(
     expr: &Spanned<Expr<'src>>,
     mut env: Env<'src>,
 ) -> Result<Value<'src>, Diagnostic> {
@@ -549,37 +600,46 @@ pub fn eval<'src>(
                 .get(*x)
                 .map(|v| v.as_ref().clone())
                 .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
-            Expr::Tuple(elements) => {
-                let elements = elements
-                    .iter()
-                    .map(|element| eval(element, env.clone()).map(Rc::new))
-                    .collect::<Result<_, _>>()?;
-                builtin::tuple::literal::create(elements, &env, expr.span)?
-            }
-            Expr::Array(elements) => {
-                let elements = elements
-                    .iter()
-                    .map(|element| eval(element, env.clone()).map(Rc::new))
-                    .collect::<Result<_, _>>()?;
-                builtin::array::literal::create(elements, &env, expr.span)?
+            Expr::Tuple(elements) | Expr::Array(elements) => {
+                let mut values = Vec::with_capacity(elements.len());
+                for element in elements {
+                    values.push(Rc::new(eval_child(element, env.clone()).await?));
+                }
+                if matches!(expr.value, Expr::Tuple(_)) {
+                    builtin::tuple::literal::create(values.into(), &env, expr.span)?
+                } else {
+                    builtin::array::literal::create(values.into_iter().collect(), &env, expr.span)?
+                }
             }
             Expr::Call(Call {
                 callee,
                 args,
                 origin,
-            }) => apply_function(
-                &eval(callee, env.clone())?,
-                args.value.iter(),
-                |arg| eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span))),
-                *origin,
-                expr.span,
-                callee.span,
-            )?,
-            Expr::Eval(Eval { operand, field }) => match eval(operand, env)? {
+            }) => {
+                apply_function(
+                    &eval_child(callee, env.clone()).await?,
+                    args.value.iter(),
+                    |arg| {
+                        let env = env.clone();
+                        async move {
+                            eval_child(arg, env)
+                                .await
+                                .map(|value| (Rc::new(value), Some(arg.span)))
+                        }
+                    },
+                    *origin,
+                    expr.span,
+                    callee.span,
+                )
+                .await?
+            }
+            Expr::Eval(Eval { operand, field }) => match eval_child(operand, env).await? {
                 Value::Prim(receiver) if let Some(field) = field => {
                     builtin::eval_primitive_field(receiver, *field)?
                 }
-                Value::Struct(applied) if let Some(field) = field => eval_field(&applied, *field)?,
+                Value::Struct(applied) if let Some(field) = field => {
+                    field_frame(&applied, *field).await?
+                }
                 v => {
                     let applied = forceable_struct(v, expr.span)?;
                     forced_body = applied.body;
@@ -607,7 +667,7 @@ pub fn eval<'src>(
                 then_branch,
                 else_branch,
             }) => {
-                let v = eval(condition, env.clone())?;
+                let v = eval_child(condition, env.clone()).await?;
                 let Value::Prim(Prim::Bool(b)) = v else {
                     return Err(Diagnostic::new(
                         condition.span,
@@ -619,7 +679,7 @@ pub fn eval<'src>(
                 continue;
             }
             Expr::Case(Case { scrutinee, arms }) => {
-                let v = Rc::new(eval(scrutinee, env.clone())?);
+                let v = Rc::new(eval_child(scrutinee, env.clone()).await?);
 
                 for CaseArm { patt, guard, body } in &arms.value {
                     let Some(bindings) = match_patt(patt, &v, &env) else {
@@ -633,7 +693,7 @@ pub fn eval<'src>(
                     let mut arm_env = env.clone();
                     insert_bindings(&mut arm_env, bindings);
                     if let Some(guard) = guard
-                        && !eval_guard(guard, arm_env.clone())?
+                        && !guard_frame(guard, arm_env.clone()).await?
                     {
                         continue;
                     }
@@ -648,7 +708,7 @@ pub fn eval<'src>(
                 ));
             }
             Expr::Let(Let { patt, init, body }) => {
-                bind(patt, init, &mut env)?;
+                bind_frame(patt, init, &mut env).await?;
                 expr = body;
                 continue;
             }

@@ -1,6 +1,14 @@
 use super::*;
 
 #[test]
+fn deep_non_tail_calls() {
+    assert_returned(
+        "let count = fn(n) { case n { 0 => 0; _ => 1 + count(n - 1). } }; count(10000).",
+        10000,
+    );
+}
+
+#[test]
 fn deep_mutual_tail_calls() {
     assert_returned(
         "let {

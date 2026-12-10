@@ -1,5 +1,8 @@
 use super::*;
 
+pub type EvalStack = reblessive::Stack;
+pub type EvalFrame = reblessive::Stk;
+
 pub type Env<'src> = rpds::HashTrieMap<&'src str, Rc<Value<'src>>>;
 
 #[derive(Debug, Clone, PartialEq)]

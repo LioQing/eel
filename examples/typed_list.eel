@@ -1,3 +1,4 @@
+// A list that carries and enforces its element template at runtime.
 let {
     // T(..) checks the head; #T checks the tail's element template.
     List = fn(T, Nil() + Cons(T(..), List(#T, ..))) unit;

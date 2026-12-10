@@ -225,8 +225,7 @@ impl<'src> fmt::Display for Value<'src> {
                 Ok(())
             }
             Value::Struct(applied) => {
-                if let Some((tag, elements)) = crate::lang::builtin::array::contents(applied) {
-                    write!(f, "Array({tag}) ")?;
+                if let Some(elements) = crate::lang::builtin::array::contents(applied) {
                     return fmt_array(f, elements.iter());
                 }
                 if let Some(text) = crate::lang::builtin::str::contents(applied) {

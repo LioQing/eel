@@ -135,13 +135,12 @@ fn compare_captured_values<'src>(
         }
         (Value::Struct(a), Value::Struct(b))
             if a.ctor == b.ctor
-                && let (Some((a_tag, a)), Some((b_tag, b))) =
+                && let (Some(a), Some(b)) =
                     (builtin::array::contents(a), builtin::array::contents(b)) =>
         {
-            compare_captured_values(a_tag, b_tag, active)?
-                && compare_items(a.iter(), b.iter(), |a, b| {
-                    compare_captured_values(a, b, active)
-                })?
+            compare_items(a.iter(), b.iter(), |a, b| {
+                compare_captured_values(a, b, active)
+            })?
         }
         (Value::Struct(a), Value::Struct(b)) if a.ctor == b.ctor => {
             match (builtin::str::contents(a), builtin::str::contents(b)) {

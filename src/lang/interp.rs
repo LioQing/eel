@@ -497,20 +497,6 @@ pub fn apply_nullary_closure<'src>(
     prepare_closure_call(closure, std::iter::empty(), Ok, span, span)
 }
 
-pub fn apply_unary_closure<'src>(
-    closure: &Closure<'src>,
-    arg: Rc<Value<'src>>,
-    span: Span,
-) -> Result<Struct<'src>, Diagnostic> {
-    prepare_closure_call(
-        closure,
-        std::iter::once(arg),
-        |arg| Ok((arg, None)),
-        span,
-        span,
-    )
-}
-
 /// The equivalent of `f(arg).` for a native caller with an evaluated argument.
 pub fn eval_unary_function<'src>(
     function: &Value<'src>,

@@ -22,23 +22,7 @@ pub mod literal {
             return Err(Diagnostic::new(span, "Array constructor unavailable"));
         };
 
-        // The checked template `#{_}` has no free names and accepts every value.
-        let tag = Value::Template(TemplateValue {
-            template: Rc::new(Template {
-                pattern: Spanned::new(
-                    Patt::Alias(AliasPatt {
-                        binder: Spanned::new(IMPLICIT_TEMPLATE_HOLE.into(), span),
-                        patt: Box::new(Spanned::new(Patt::Wildcard, span)),
-                    }),
-                    span,
-                ),
-                params: vec![IMPLICIT_TEMPLATE_HOLE],
-                constructible: true,
-                guard: None,
-            }),
-            scope: TemplateScope::Captured(Env::new()),
-        });
-        let mut applied = interp::apply_unary_closure(ctor, Rc::new(tag), span)?;
+        let mut applied = interp::apply_nullary_closure(ctor, span)?;
         set_backing(&mut applied, elements);
         Ok(Value::Struct(applied))
     }
@@ -58,17 +42,12 @@ fn require_backing<'a, 'src>(
     backing(value).ok_or_else(|| Diagnostic::new(span, "Expected native Array backing"))
 }
 
-pub fn contents<'a, 'src>(
-    applied: &'a Struct<'src>,
-) -> Option<(&'a Value<'src>, &'a Vector<Rc<Value<'src>>>)> {
+pub fn contents<'a, 'src>(applied: &'a Struct<'src>) -> Option<&'a Vector<Rc<Value<'src>>>> {
     let elements = backing(applied.applied_env.get(DATA))?;
     let Some(Value::Closure(ctor)) = applied.applied_env.get("Array").map(Rc::as_ref) else {
         return None;
     };
-    let [tag] = applied.args.as_ref() else {
-        return None;
-    };
-    (applied.ctor == ctor.definition().id).then_some((tag.value.as_ref(), elements))
+    (applied.ctor == ctor.definition().id).then_some(elements)
 }
 
 fn set_backing<'src>(array: &mut Struct<'src>, elements: Vector<Rc<Value<'src>>>) {
@@ -95,7 +74,7 @@ fn with_backing<'src>(
     elements: Vector<Rc<Value<'src>>>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
-    // The bundled wrapper supplies a fresh Array(T) to preserve the constructor and tag.
+    // The bundled wrapper supplies a fresh Array() to preserve the constructor.
     let Some(Value::Struct(result)) = result.map(Rc::as_ref) else {
         return Err(Diagnostic::new(span, "Expected a fresh Array"));
     };

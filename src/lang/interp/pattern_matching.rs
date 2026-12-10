@@ -457,7 +457,7 @@ fn match_patt_branch<'src>(
         (Patt::Array(patterns), Value::Struct(applied))
             if definition_id(builtin::array::literal::CTOR, env)? == applied.ctor =>
         {
-            let (_, elements) = builtin::array::contents(applied)?;
+            let elements = builtin::array::contents(applied)?;
             let fields = align_sequence(patterns, elements.len())?;
             collect_field_bindings(fields, |(patt, pos)| match pos {
                 FieldPosition::Element(i) => match_patt(patt, &elements[i], env),

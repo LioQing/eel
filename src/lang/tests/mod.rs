@@ -58,25 +58,23 @@ fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
     let (mut env, specs) = ops_scope();
     // These tests don't load modules. Supply minimal literal constructors;
     // the bundled constructors and their fields are tested through the runner.
-    for (key, name, param, id, install) in [
+    for (key, name, id, install) in [
         (
             builtin::tuple::literal::CTOR,
             "Tuple",
-            None,
             usize::MAX,
             builtin::tuple::install as fn(&mut Env<'_>),
         ),
         (
             builtin::array::literal::CTOR,
             "Array",
-            Some("T"),
             usize::MAX - 1,
             builtin::array::install,
         ),
     ] {
         let ctor = Spanned::new(
             Expr::Fn(FnExpr {
-                params: Spanned::new(param.into_iter().map(Into::into).collect(), id..id),
+                params: Spanned::new(Vec::new(), id..id),
                 body: Spanned::new(Expr::Lit(Value::Prim(Prim::Unit)), 0..0).into(),
             }),
             0..0,

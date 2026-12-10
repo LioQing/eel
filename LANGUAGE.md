@@ -165,10 +165,11 @@ Use `tag @ #T`, `tag @ #{Int()}`, or `tag @ (#A | #B)` to keep the actual
 matched value. A bare tag pattern in a template is match-only, since it does
 not supply a value to construct.
 
-In the [typed list example](examples/typed_list.eel), `List` wraps an element
-template and either `Nil()` or a `Cons` payload. For `Cons`, the `List`
-constructor uses `T(..)` to check the head and `#T` to check that the tail
-carries a matching element template.
+The [typed list example](examples/typed_list.eel) builds a runtime-checked
+collection. `List` wraps an element template and either `Nil()` or a `Cons`
+payload. For `Cons`, the `List` constructor uses `T(..)` to check the head and
+`#T` to check that the tail carries a matching element template. Standard
+arrays do not carry element templates.
 
 ## Primitive literals
 
@@ -610,53 +611,42 @@ let (last, rest) = text.pop().;
 
 Array literals use brackets: `[]` is empty, `[x]` has one element, and
 `[x, y,]` has two. A trailing comma is optional. Elements are evaluated left
-to right without forcing stored structs. Each literal constructs a
-`std.array.Array` with the tag `#{_}` (equivalent to `#(value) value @ _`),
-so it can hold values of different types. Rust's `[value; count]` repeat
-form is not supported. Brackets are reserved delimiters, not identifier
-characters.
+to right without forcing stored structs. Arrays have no runtime element tag
+and can hold values of different types, including `unit`. They print in
+brackets, for example `[42, unit]`. Rust's `[value; count]` repeat form is
+not supported. Brackets are reserved delimiters, not identifier characters.
 
-Array patterns match elements by position, regardless of the array's tag.
-`[]` matches only an empty array, and `[a, b]` requires exactly two
-elements. One `..` can skip any number of elements, including zero.
-`[first, middle @ .., last]` requires at least two elements and binds
-`middle` to a new array with the original tag. The original array is
-unchanged. Neither `[]` nor `[..]` matches `unit` or a tuple.
+Array patterns match elements by position. `[]` matches only an empty array,
+and `[a, b]` requires exactly two elements. One `..` can skip any number of
+elements, including zero. `[first, middle @ .., last]` requires at least two
+elements and binds `middle` to a new array containing the skipped elements.
+The original array is unchanged. Neither `[]` nor `[..]` matches `unit` or
+a tuple.
 
-Use `array.Array(T)` or `array.new(T).` to construct an empty array with
-an explicit element tag. The prelude provides the `array` namespace;
-import `std.array.{ Array, new }` to use the names directly. The tag must
-match `fn(..)`. It can be a constructor such as `Int` or a template, including
-a guarded or match-only template with any number of holes.
+Use `array.Array()` or `array.new().` to construct an empty array. The prelude
+provides the `array` namespace; import `std.array.{ Array, new }` to use the
+names directly. As a pattern, `Array()` matches any array, not just an empty
+one. Use `[]` to test for emptiness.
 
-`items.append(value).` checks `value` against `T(..)` when the method is
-applied, then returns a new array.
+`items.append(value).` returns a new array with `value` added at the end.
 `items.pop().` returns `(Option, Array)`:
 `(Option(Some(value)), remaining)` for a nonempty array, or
-`(Option(None()), empty)` otherwise. Popping does not recheck the element
-against `T`. `unit` is a valid element if the tag accepts it. Both operations
-preserve the tag on the returned array and leave the original array unchanged.
+`(Option(None()), empty)` otherwise. Both operations leave the original
+array unchanged.
 `items.len().` returns the element count as a `uint`.
 
 ```eel
 import std.array.Array
 
-let Integer = #{Int()};
-let numbers = Array(Integer).append(1)..append(2).;
+let numbers = Array().append(1)..append(2).;
 let (last, rest) = numbers.pop().;
-case rest {
-    Array(#Integer) => (last.unwrap()., rest.len()., numbers.len().);
-    _ => unit
-}
+{ (last.unwrap()., rest.len()., numbers.len().) }
 // (2, 1u, 2u)
 ```
 
-`Array(tag)` binds the tag, not the elements. `Array(#T)` compares the tag
-structurally when both tags are templates, as in the typed list example.
 Arrays use a persistent vector:
 `len` is constant time, and appending or popping touches only a logarithmic
-number of nodes rather than copying all elements. This does not include the
-cost of checking the element template.
+number of nodes rather than copying all elements.
 
 ## I/O actions
 

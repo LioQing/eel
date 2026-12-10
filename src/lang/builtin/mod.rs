@@ -15,8 +15,16 @@ pub fn env<'src>() -> Env<'src> {
     let error = intrinsic(
         "error",
         Env::new(),
-        &[],
-        Expr::Builtin(|expr, _| Err(Diagnostic::new(expr.span, "Explicit error"))),
+        &["message"],
+        Expr::Builtin(|expr, env| {
+            let message = match env.get("message").map(Rc::as_ref) {
+                Some(Value::Struct(value)) => str::contents(value),
+                Some(Value::Native(NativeValue::Str(text))) => Some(text.as_str()),
+                _ => None,
+            }
+            .ok_or_else(|| Diagnostic::new(expr.span, "Expected a Str error message"))?;
+            Err(Diagnostic::new(expr.span, message))
+        }),
     );
 
     let mut env = Env::new().insert("error", error);
@@ -157,10 +165,16 @@ mod tests {
 
     #[test]
     fn test_error_reports_a_runtime_error_only_when_forced() {
-        assert_returned("let pending = error(); 42", 42);
+        assert_returned(r#"let pending = error("not raised"); 42"#, 42);
 
-        let source = "let fail = fn() { error(). }; fail().";
-        let diagnostic = assert_error(source, "Explicit error");
+        let source = r#"let fail = fn() { error("something failed"). }; fail()."#;
+        let diagnostic = assert_error(source, "something failed");
         assert_eq!(&source[diagnostic.primary_span.into_range()], "error");
+    }
+
+    #[test]
+    fn test_error_requires_a_string_message() {
+        assert_error("error().", "Expected 1 arguments for function `error`");
+        assert_error("error(42).", "Expected a Str error message");
     }
 }

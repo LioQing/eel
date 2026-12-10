@@ -11,10 +11,10 @@ let {
 
         let unwrap = fn() case variant {
             Ok(value) => value;
-            Err(_) => error().
+            Err(_) => error("Result.unwrap() called on Err").
         };
         let unwrap_err = fn() case variant {
-            Ok(_) => error().;
+            Ok(_) => error("Result.unwrap_err() called on Ok").;
             Err(reason) => reason
         };
         let unwrap_or = fn(default) case variant {

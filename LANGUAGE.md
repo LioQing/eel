@@ -17,10 +17,10 @@ unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
 value, it reports an error and exits with code `1`. Use `io.print(value).`
 to print a value and exit with code `0`.
 
-Call `error().` to stop evaluation with a runtime error. When running a file,
-this reports where the error occurred and exits with code `1`. In the REPL,
-it stops only the current evaluation. The trailing dot is required: `error()`
-alone creates a struct without raising an error.
+Call `error("message").` to stop evaluation with a runtime error. When running
+a file, this reports the message and where the error occurred, then exits with
+code `1`. In the REPL, it stops only the current evaluation. The trailing dot
+is required: `error("message")` alone creates a struct without raising an error.
 
 The REPL prints each expression result and saves it as `it`. A standalone
 `let` or `let { ... }` adds immutable bindings without changing `it`.
@@ -559,10 +559,11 @@ skips the rest of the expression on `None` or `Err`.
 runs one that returns a plain value. These callbacks take no arguments for
 `Option` and receive the error reason for `Result`. Use `unwrap_or` if you
 already have a default value. `unwrap` raises an error on `None` or `Err`.
+The message names the variant without printing the `Err` payload.
 
 `Option` also has `is_some`, `is_none`, and `filter`. `Result` also has
 `is_ok`, `is_err`, `map_err` to transform an error reason, and `unwrap_err`
-to extract the reason or raise an error on `Ok`.
+to extract the reason or raise an error that names the `Ok` variant.
 
 Run [the Option example](examples/option.eel) with
 `cargo run -- examples/option.eel`, and [the Result example](examples/result.eel)

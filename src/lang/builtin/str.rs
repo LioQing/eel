@@ -17,7 +17,9 @@ pub mod literal {
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
         let Some(Value::Closure(ctor)) = env.get(CTOR).map(Rc::as_ref) else {
-            return Err(Diagnostic::new(span, "String constructor unavailable"));
+            // Core bundled scopes (such as std.opt) load before std.str.
+            // Preserve literal text there for diagnostics without importing Str.
+            return Ok(Value::Native(NativeValue::Str(text)));
         };
 
         let mut applied = interp::apply_nullary_closure(ctor, span)?;

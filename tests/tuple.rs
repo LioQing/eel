@@ -36,7 +36,7 @@ fn get_returns_an_option_without_forcing_elements() {
     let source = SourceFile::new(
         "
         import std.opt.{ Option, Some, None }
-        let Delayed = fn(value) error().;
+        let Delayed = fn(value) error(\"tuple element was forced\").;
         let t = (Delayed(20), unit, 22);
         let empty @ tuple.Tuple() = tuple.Tuple();
         case (t.get(0)., t.get(1u)., t.get(2)., t.get(3).,

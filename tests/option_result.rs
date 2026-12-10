@@ -11,17 +11,17 @@ fn option_preserves_absence_and_recovers_lazily() {
         let missing = none().;
         let skipped = {
             let (x, y) <- missing;
-            error().
+            error(\"absent binding ran its continuation\").
         };
         let recovered = skipped.or_else(fn() some(42).).;
         let filtered = recovered.filter(fn(n) n.eq(42).).;
         let discarded = filtered.filter(fn(_) false).;
 
         if skipped.is_none(). {
-            if discarded.is_some(). { error(). } else {
-                filtered.unwrap_or_else(fn() error().).
+            if discarded.is_some(). { error(\"filter kept the value\"). } else {
+                filtered.unwrap_or_else(fn() error(\"present option ran the fallback\").).
             }
-        } else { error(). }
+        } else { error(\"unexpected variant\"). }
         ",
     );
     assert_exit(&source.run(), 42, "", "");
@@ -34,16 +34,16 @@ fn result_preserves_and_transforms_errors() {
         import std.res.{ ok, err }
 
         let failed = err(40).;
-        let skipped = failed.map(fn(_) error().).;
+        let skipped = failed.map(fn(_) error(\"map ran on Err\").).;
         let mapped = skipped.map_err(fn(n) n.add(2).).;
         let recovered = mapped.or_else(fn(n) ok(n).).;
-        let preserved = recovered.map_err(fn(_) error().).;
+        let preserved = recovered.map_err(fn(_) error(\"map_err ran on Ok\").).;
 
         if mapped.is_err(). {
             if (mapped.unwrap_err().).eq(42). {
-                preserved.unwrap_or_else(fn(_) error().).
-            } else { error(). }
-        } else { error(). }
+                preserved.unwrap_or_else(fn(_) error(\"Ok ran the fallback\").).
+            } else { error(\"expected the mapped reason\"). }
+        } else { error(\"expected Err\"). }
         ",
     );
     assert_exit(&source.run(), 42, "", "");
@@ -87,9 +87,9 @@ fn map_can_change_payload_types_and_skips_absence_and_errors() {
         import std.res.{ Result, Ok, Err, ok, err }
 
         let present = some(20)..map(fn(n) (n, true)).;
-        let missing = none()..map(fn(_) error().).;
+        let missing = none()..map(fn(_) error(\"map ran on None\").).;
         let success = ok('x')..map(fn(_) 22).;
-        let failure = err(true)..map(fn(_) error().).;
+        let failure = err(true)..map(fn(_) error(\"map ran on Err\").).;
         case (present, missing, success, failure) {
             (Option(Some((a @ Int(), true))), Option(None()),
              Result(Ok(b @ Int())), Result(Err(true))) => a + b
@@ -101,16 +101,25 @@ fn map_can_change_payload_types_and_skips_absence_and_errors() {
 
 #[test]
 fn unwrapping_the_wrong_variant_raises_an_error() {
-    for expression in [
-        "Option(None()).unwrap().",
-        "Result(Err('Z')).unwrap().",
-        "Result(Ok(42)).unwrap_err().",
+    for (expression, message) in [
+        ("Option(None()).unwrap().", "Option.unwrap() called on None"),
+        (
+            r#"let failure = Result(Err("private reason")); failure.unwrap()."#,
+            "Result.unwrap() called on Err",
+        ),
+        (
+            "Result(Ok(42)).unwrap_err().",
+            "Result.unwrap_err() called on Ok",
+        ),
     ] {
         let source = SourceFile::new(format!(
             "import std.opt.{{ Option, None }}\n\
              import std.res.{{ Result, Ok, Err }}\n{expression}"
         ));
-        assert_failure(&source.run(), "Explicit error");
+        let output = source.run();
+        assert_failure(&output, message);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("private reason"), "{stderr}");
     }
 }
 

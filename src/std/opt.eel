@@ -11,7 +11,7 @@ let {
 
         let unwrap = fn() case variant {
             Some(value) => value;
-            None() => error().
+            None() => error("Option.unwrap() called on None").
         };
         let unwrap_or = fn(default) case variant {
             Some(value) => value;

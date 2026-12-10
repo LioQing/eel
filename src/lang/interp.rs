@@ -238,9 +238,9 @@ fn validated_binding<'src>(
     })
 }
 
-fn force<'src>(value: Value<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
+fn forceable_struct<'src>(value: Value<'src>, span: Span) -> Result<Struct<'src>, Diagnostic> {
     match value {
-        Value::Struct(s) if builtin::tuple::contents(&s).is_none() => eval(&s.body, s.applied_env),
+        Value::Struct(s) if builtin::tuple::contents(&s).is_none() => Ok(s),
         v => Err(Diagnostic::new(
             span,
             format!("Expected a struct, but got {v}"),
@@ -512,7 +512,8 @@ pub fn eval_unary_function<'src>(
         span,
     )?;
 
-    force(applied, span)
+    let applied = forceable_struct(applied, span)?;
+    eval(&applied.body, applied.applied_env)
 }
 
 pub fn eval_field<'src>(
@@ -527,121 +528,142 @@ pub fn eval_field<'src>(
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
-pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
-    Ok(match &expr.value {
-        Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
-        Expr::Lit(v) => v.clone(),
-        Expr::Template(template) => Value::Template(TemplateValue {
-            template: Rc::clone(template),
-            scope: TemplateScope::Captured(env),
-        }),
-        Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
-        Expr::Var(x) => env
-            .get(*x)
-            .map(|v| v.as_ref().clone())
-            .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
-        Expr::Tuple(elements) => {
-            let elements = elements
-                .iter()
-                .map(|element| eval(element, env.clone()).map(Rc::new))
-                .collect::<Result<_, _>>()?;
-            builtin::tuple::literal::create(elements, &env, expr.span)?
-        }
-        Expr::Array(elements) => {
-            let elements = elements
-                .iter()
-                .map(|element| eval(element, env.clone()).map(Rc::new))
-                .collect::<Result<_, _>>()?;
-            builtin::array::literal::create(elements, &env, expr.span)?
-        }
-        Expr::Call(Call {
-            callee,
-            args,
-            origin,
-        }) => apply_function(
-            &eval(callee, env.clone())?,
-            args.value.iter(),
-            |arg| eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span))),
-            *origin,
-            expr.span,
-            callee.span,
-        )?,
-        Expr::Eval(Eval { operand, field }) => match eval(operand, env)? {
-            Value::Prim(receiver) if let Some(field) = field => {
-                builtin::eval_primitive_field(receiver, *field)?
-            }
-            Value::Struct(applied) if let Some(field) = field => eval_field(&applied, *field)?,
-            v => force(v, expr.span)?,
-        },
-        Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
-            name: None,
-            group: Rc::new(RecursionGroup {
-                outer_env: env,
-                templates: Box::default(),
-                closures: Box::new([ClosureDef {
-                    rec_name: None,
-                    id: DefinitionId::Source(params.span),
-                    params: params.value.clone(),
-                    body: Rc::clone(body),
-                }]),
+pub fn eval<'src>(
+    expr: &Spanned<Expr<'src>>,
+    mut env: Env<'src>,
+) -> Result<Value<'src>, Diagnostic> {
+    // Tail positions borrow subexpressions. A force switches to a new body,
+    // so retain its Rc while walking that body's subexpressions.
+    let mut forced_body;
+    let mut expr = expr;
+    'tail: loop {
+        return Ok(match &expr.value {
+            Expr::Err => unreachable!(), // Valid AST does not contain Expr::Err
+            Expr::Lit(v) => v.clone(),
+            Expr::Template(template) => Value::Template(TemplateValue {
+                template: Rc::clone(template),
+                scope: TemplateScope::Captured(env),
             }),
-            closure_index: 0,
-        }),
-        Expr::If(If {
-            condition,
-            then_branch,
-            else_branch,
-        }) => {
-            let v = eval(condition, env.clone())?;
-            let Value::Prim(Prim::Bool(b)) = v else {
-                return Err(Diagnostic::new(
-                    condition.span,
-                    format!("Expected a boolean condition, but got {v}"),
-                ));
-            };
-
-            let branch = if b { then_branch } else { else_branch };
-            eval(branch, env)?
-        }
-        Expr::Case(Case { scrutinee, arms }) => {
-            let v = Rc::new(eval(scrutinee, env.clone())?);
-
-            for CaseArm { patt, guard, body } in &arms.value {
-                let Some(bindings) = match_patt(patt, &v, &env) else {
-                    continue;
-                };
-
-                let bindings = bindings
-                    .map_err(|error| error.with_related(scrutinee.span, "Value matched here"))?;
-
-                let mut arm_env = env.clone();
-                insert_bindings(&mut arm_env, bindings);
-                if let Some(guard) = guard
-                    && !eval_guard(guard, arm_env.clone())?
-                {
+            Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
+            Expr::Var(x) => env
+                .get(*x)
+                .map(|v| v.as_ref().clone())
+                .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
+            Expr::Tuple(elements) => {
+                let elements = elements
+                    .iter()
+                    .map(|element| eval(element, env.clone()).map(Rc::new))
+                    .collect::<Result<_, _>>()?;
+                builtin::tuple::literal::create(elements, &env, expr.span)?
+            }
+            Expr::Array(elements) => {
+                let elements = elements
+                    .iter()
+                    .map(|element| eval(element, env.clone()).map(Rc::new))
+                    .collect::<Result<_, _>>()?;
+                builtin::array::literal::create(elements, &env, expr.span)?
+            }
+            Expr::Call(Call {
+                callee,
+                args,
+                origin,
+            }) => apply_function(
+                &eval(callee, env.clone())?,
+                args.value.iter(),
+                |arg| eval(arg, env.clone()).map(|value| (Rc::new(value), Some(arg.span))),
+                *origin,
+                expr.span,
+                callee.span,
+            )?,
+            Expr::Eval(Eval { operand, field }) => match eval(operand, env)? {
+                Value::Prim(receiver) if let Some(field) = field => {
+                    builtin::eval_primitive_field(receiver, *field)?
+                }
+                Value::Struct(applied) if let Some(field) = field => eval_field(&applied, *field)?,
+                v => {
+                    let applied = forceable_struct(v, expr.span)?;
+                    forced_body = applied.body;
+                    expr = &forced_body;
+                    env = applied.applied_env;
                     continue;
                 }
-                return eval(body, arm_env);
-            }
+            },
+            Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
+                name: None,
+                group: Rc::new(RecursionGroup {
+                    outer_env: env,
+                    templates: Box::default(),
+                    closures: Box::new([ClosureDef {
+                        rec_name: None,
+                        id: DefinitionId::Source(params.span),
+                        params: params.value.clone(),
+                        body: Rc::clone(body),
+                    }]),
+                }),
+                closure_index: 0,
+            }),
+            Expr::If(If {
+                condition,
+                then_branch,
+                else_branch,
+            }) => {
+                let v = eval(condition, env.clone())?;
+                let Value::Prim(Prim::Bool(b)) = v else {
+                    return Err(Diagnostic::new(
+                        condition.span,
+                        format!("Expected a boolean condition, but got {v}"),
+                    ));
+                };
 
-            return Err(Diagnostic::new(
-                expr.span,
-                format!("No pattern matched for value {v}"),
-            ));
-        }
-        Expr::Let(Let { patt, init, body }) => {
-            let mut new_env = env;
-            bind(patt, init, &mut new_env)?;
-            eval(body, new_env)?
-        }
-        Expr::LetRec(LetRec { bindings, body }) => {
-            let mut new_env = env;
-            bind_rec_group(bindings, &mut new_env)?;
-            eval(body, new_env)?
-        }
-        Expr::Scope(body) => eval(body, env)?,
-        Expr::Builtin(f) => f(expr, &env)?,
-    })
+                expr = if b { then_branch } else { else_branch };
+                continue;
+            }
+            Expr::Case(Case { scrutinee, arms }) => {
+                let v = Rc::new(eval(scrutinee, env.clone())?);
+
+                for CaseArm { patt, guard, body } in &arms.value {
+                    let Some(bindings) = match_patt(patt, &v, &env) else {
+                        continue;
+                    };
+
+                    let bindings = bindings.map_err(|error| {
+                        error.with_related(scrutinee.span, "Value matched here")
+                    })?;
+
+                    let mut arm_env = env.clone();
+                    insert_bindings(&mut arm_env, bindings);
+                    if let Some(guard) = guard
+                        && !eval_guard(guard, arm_env.clone())?
+                    {
+                        continue;
+                    }
+                    expr = body;
+                    env = arm_env;
+                    continue 'tail;
+                }
+
+                return Err(Diagnostic::new(
+                    expr.span,
+                    format!("No pattern matched for value {v}"),
+                ));
+            }
+            Expr::Let(Let { patt, init, body }) => {
+                bind(patt, init, &mut env)?;
+                expr = body;
+                continue;
+            }
+            Expr::LetRec(LetRec { bindings, body }) => {
+                bind_rec_group(bindings, &mut env)?;
+                expr = body;
+                continue;
+            }
+            Expr::Scope(body) => {
+                expr = body;
+                continue;
+            }
+            Expr::Builtin(f) => f(expr, &env)?,
+        });
+    }
 }
 
 #[cfg(test)]

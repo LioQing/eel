@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn deep_mutual_tail_calls() {
+    assert_returned(
+        "let {
+             even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } };
+             odd = fn(n) { let next = n - 1; even(next). }
+         }
+         even(10000).",
+        1,
+    );
+}
+
+#[test]
 fn test_mutual_recursion_works_in_both_declaration_orders() {
     let odd = "odd = fn(n) { case n { 0 => 0; _ => even(n - 1). } }";
     let even = "even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } }";

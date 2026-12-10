@@ -211,6 +211,19 @@ fn test_invalid_io_result_preserves_earlier_output() {
 }
 
 #[test]
+fn test_io_constructor_declares_a_union_of_bundled_plans() {
+    let source = SourceFile::new(
+        "
+        case io.Io {
+            fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)) => 42;
+            _ => 0
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn test_io_constructor_patterns_are_checked_at_application() {
     for (source, message) in [
         ("let _ = io.Io(42); 0", "did not match value 42"),

@@ -54,16 +54,16 @@ fn arrays_accept_match_only_and_zero_hole_tags_and_store_unit() {
 }
 
 #[test]
-fn arrays_accept_constructor_tags_and_allow_empty_arrays_with_other_tags() {
+fn arrays_accept_primitive_constructor_tags() {
     let source = SourceFile::new(
         "
         import std.array.Array
 
-        let empty = Array(42);
+        let empty = Array(Int);
         let numbers = array.new(Int)..append(42).;
         let (last, rest) = numbers.pop().;
         case (empty, empty.len()., rest.append(last.unwrap().).) {
-            (Array(42), 0u, [answer]) => answer
+            (Array(fn Int), 0u, [answer]) => answer
         }
         ",
     );
@@ -82,9 +82,10 @@ fn rejects_wrong_arity_and_elements_that_fail_the_tag_pattern() {
             "Pattern value @ T(..) did not match value true",
         ),
         (
-            "array.Array(42).append(1)",
-            "Pattern value @ T(..) did not match value 1",
+            "array.Array(42)",
+            "Pattern T @ fn(..) did not match value 42",
         ),
+        ("array.new(42)", "Pattern T @ fn(..) did not match value 42"),
         (
             "let Integer = #(n) n @ Int();\narray.Array(Integer).append(true)",
             "Pattern value @ T(..) did not match value true",

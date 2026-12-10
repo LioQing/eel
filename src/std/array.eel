@@ -1,23 +1,19 @@
 import opt.{ none, some }
 
-let (Array, new) = {
-    let Array = fn(T) {
-        let len = fn() __array_len(__array_data).;
+let Array = fn(T @ fn(..)) {
+    let len = fn() __array_len(__array_data).;
 
-        let append = fn(value @ T(..)) __array_append(__array_data, value, Array(T)).;
+    let append = fn(value @ T(..)) __array_append(__array_data, value, Array(T)).;
 
-        let pop = fn() {
-            let (present, value, rest) = __array_pop(__array_data, Array(T)).;
-            let last = if present { some(value). } else { none(). };
-            (last, rest)
-        };
-
-        unit
+    let pop = fn() {
+        let (present, value, rest) = __array_pop(__array_data, Array(T)).;
+        let last = if present { some(value). } else { none(). };
+        (last, rest)
     };
 
-    let new = fn(T) { Array(T) };
-
-    (Array, new)
+    unit
 };
+
+let new = fn(T @ fn(..)) Array(T);
 
 unit

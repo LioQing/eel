@@ -2,7 +2,7 @@ let {
     Ok = fn(value) unit;
     Err = fn(reason) unit;
 
-    Result = fn(variant @ (Ok(_) | Err(_))) {
+    Result = fn(variant @ (Ok(_) + Err(_))) {
         let is_ok = fn() case variant {
             Ok(_) => true;
             Err(_) => false

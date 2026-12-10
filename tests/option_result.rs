@@ -66,6 +66,40 @@ fn constructors_and_continuations_reject_wrong_wrappers() {
 }
 
 #[test]
+fn map_rejects_wrong_callback_arity_at_application() {
+    for expression in [
+        "Option(None()).map(fn() 42)",
+        "Result(Err(unit)).map(fn(x, y) (x, y))",
+    ] {
+        let source = SourceFile::new(format!(
+            "import std.opt.{{ Option, None }}\n\
+             import std.res.{{ Result, Err }}\n{expression}"
+        ));
+        assert_failure(&source.run(), "Pattern f @ fn(_) did not match value");
+    }
+}
+
+#[test]
+fn map_can_change_payload_types_and_skips_absence_and_errors() {
+    let source = SourceFile::new(
+        "
+        import std.opt.{ Option, Some, None, some, none }
+        import std.res.{ Result, Ok, Err, ok, err }
+
+        let present = some(20)..map(fn(n) (n, true)).;
+        let missing = none()..map(fn(_) error().).;
+        let success = ok('x')..map(fn(_) 22).;
+        let failure = err(true)..map(fn(_) error().).;
+        case (present, missing, success, failure) {
+            (Option(Some((a @ Int(), true))), Option(None()),
+             Result(Ok(b @ Int())), Result(Err(true))) => a + b
+        }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn unwrapping_the_wrong_variant_raises_an_error() {
     for expression in [
         "Option(None()).unwrap().",

@@ -523,12 +523,16 @@ doesn't call the continuation, the pattern is not matched.
 
 Import `std.opt.{ Option, Some, None }` for values that may be absent.
 Construct them with `Option(Some(value))` or `Option(None())`, or import
-`std.opt.{ some, none }` and use the shorthand `some(value).` or `none().`.
+`std.opt.{ some, none }` and use `some(value).` or `none().`.
 
 Import `std.res.{ Result, Ok, Err }` for computations that can fail with a reason.
 Construct them with `Result(Ok(value))` or `Result(Err(reason))`, or import
-`std.res.{ ok, err }` and use the shorthand `ok(value).` or `err(reason).`.
+`std.res.{ ok, err }` and use `ok(value).` or `err(reason).`.
 Both modules require an explicit import.
+
+The wrappers check the variant when constructed, but `Some`, `Ok`, and `Err`
+can hold any value. To check a payload when you use it, match it with a pattern
+such as `Option(Some(n @ Int()))`.
 
 ```eel
 import std.opt.{ Option, Some, None, some }
@@ -543,10 +547,11 @@ case doubled {
 ```
 
 Both wrappers provide `map`, `and_then`, `or_else`, `unwrap`, `unwrap_or`,
-and `unwrap_or_else`. `map` transforms a `Some` or `Ok` payload. `and_then`
-also takes a payload but expects the callback to return the same kind of
-wrapper. `bind` is an alias for `and_then`, so `let ... <- ...` skips the
-rest of the expression on `None` or `Err` and returns that value unchanged.
+and `unwrap_or_else`. `map(f).` transforms a `Some` or `Ok` payload. The result
+can be a different kind of value. On `None` or `Err`, it skips `f` and preserves
+the variant. `and_then` takes a callback that receives the payload and returns
+the same kind of wrapper. `bind` is an alias for `and_then`, so `let ... <- ...`
+skips the rest of the expression on `None` or `Err`.
 
 `or_else` runs a fallback that returns a wrapper, while `unwrap_or_else`
 runs one that returns a plain value. These callbacks take no arguments for
@@ -620,18 +625,18 @@ unchanged. Neither `[]` nor `[..]` matches `unit` or a tuple.
 
 Use `array.Array(T)` or `array.new(T).` to construct an empty array with
 an explicit element tag. The prelude provides the `array` namespace;
-import `std.array.{ Array, new }` to use the names directly. Construction does
-not check the tag. It can be a constructor such as `Int` or a template, including
+import `std.array.{ Array, new }` to use the names directly. The tag must
+match `fn(..)`. It can be a constructor such as `Int` or a template, including
 a guarded or match-only template with any number of holes.
 
 `items.append(value).` checks `value` against `T(..)` when the method is
-applied, then returns a new array. A tag that cannot match anything, such as
-`42`, allows an empty array but rejects every append.
+applied, then returns a new array.
 `items.pop().` returns `(Option, Array)`:
 `(Option(Some(value)), remaining)` for a nonempty array, or
-`(Option(None()), empty)` otherwise. `unit` is a valid element if the tag
-accepts it. Both operations preserve the tag and leave the original array
-unchanged. `items.len().` returns the element count as a `uint`.
+`(Option(None()), empty)` otherwise. Popping does not recheck the element
+against `T`. `unit` is a valid element if the tag accepts it. Both operations
+preserve the tag on the returned array and leave the original array unchanged.
+`items.len().` returns the element count as a `uint`.
 
 ```eel
 import std.array.Array

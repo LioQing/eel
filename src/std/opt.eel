@@ -2,7 +2,7 @@ let {
     Some = fn(value) unit;
     None = fn() unit;
 
-    Option = fn(variant @ (Some(_) | None())) {
+    Option = fn(variant @ (Some(_) + None())) {
         let is_some = fn() case variant {
             Some(_) => true;
             None() => false

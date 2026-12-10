@@ -41,8 +41,8 @@ fn get_returns_an_option_without_forcing_elements() {
         let empty @ tuple.Tuple() = tuple.Tuple();
         case (t.get(0)., t.get(1u)., t.get(2)., t.get(3).,
               t.get(-1)., t.get(18446744073709551615u)., empty.get(0).) {
-            (Option(Some(Delayed(a))), Option(Some(unit)), Option(Some(b)), Option(None()),
-             Option(None()), Option(None()), Option(None())) => { a + b }
+            (Option(Some(Delayed(a))), Option(Some(unit)), Option(Some(b)),
+             Option(None()), Option(None()), Option(None()), Option(None())) => { a + b }
         }
         ",
     );

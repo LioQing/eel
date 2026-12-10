@@ -292,15 +292,15 @@ fn explicit_inline_tags_compare_hole_positions_without_binding_them() {
         "let T = #(x, y) (x, y);
          let a = 40;
          case T {
-             ##(b, a) (a, b) => 0;
-             ##(a, b) (a, b) => a + 2;
+             #(b, a) (a, b) => 0;
+             #(a, b) (a, b) => a + 2;
              _ => 0
          }",
         42,
     );
     assert_returned(
         "case (#() 42, #{Int()}) {
-             (##() 42, ##(n) n @ Int()) if true => 42;
+             (#() 42, #(n) n @ Int()) if true => 42;
              _ => 0
          }",
         42,
@@ -310,10 +310,10 @@ fn explicit_inline_tags_compare_hole_positions_without_binding_them() {
 #[test]
 fn explicit_inline_tags_validate_holes_like_template_expressions() {
     for (tag, message) in [
-        ("##(x, x) x", "Duplicate template parameter `x`"),
-        ("##(x) (x, x)", "Undeclared or repeated template hole `x`"),
-        ("##() x", "Undeclared or repeated template hole `x`"),
-        ("##(x) 42", "Unused template parameter `x`"),
+        ("#(x, x) x", "Duplicate template parameter `x`"),
+        ("#(x) (x, x)", "Undeclared or repeated template hole `x`"),
+        ("#() x", "Undeclared or repeated template hole `x`"),
+        ("#(x) 42", "Unused template parameter `x`"),
     ] {
         let errors = parse_expr(&format!("fn({tag}) unit")).unwrap_err();
         assert!(
@@ -321,13 +321,12 @@ fn explicit_inline_tags_validate_holes_like_template_expressions() {
             "{errors:?}"
         );
     }
-    assert!(parse_expr("##(x) x").is_err());
 }
 
 #[test]
 fn inline_tag_patterns_check_each_stored_pair_tag() {
     let defs = "let Pair = fn(T, left @ T(..), right @ T(..)) unit;";
-    let outer_tag = "#{Pair(##{Int()}, ..)}";
+    let outer_tag = "#{Pair(#{Int()}, ..)}";
     let ints = "Pair(#{Int()}, 1, 2)";
     eval(&format!(
         "{defs} Pair({outer_tag}, {ints}, Pair(#{{Int()}}, 3, 4))"
@@ -352,16 +351,14 @@ fn inline_tag_patterns_resolve_constructors_in_their_own_scope() {
          let Stored = #(x) x @ Item();
          let Alias = Item;
          let Item = fn() unit;
-         case Stored { ##{Item()} => 0; ##{Alias()} => 42 }",
+         case Stored { #{Item()} => 0; #{Alias()} => 42 }",
         42,
     );
     assert_returned(
-        "case (42, #{Int()} if { true }) { (##{Int()}, _) | (_, ##{Int()}) => 0; _ => 42 }",
+        "case (42, #{Int()} if { true }) { (#{Int()}, _) | (_, #{Int()}) => 0; _ => 42 }",
         42,
     );
-    assert!(parse_expr("fn(##{x}) unit").is_err());
-    assert!(parse_expr("fn(#{Int()}) unit").is_err());
-    assert!(parse_expr("##{Int()}").is_err());
+    assert!(parse_expr("fn(#{x}) unit").is_err());
 }
 
 #[test]
@@ -369,14 +366,14 @@ fn inline_and_named_tags_compare_in_templates_and_signatures() {
     assert_returned(
         "let T = #{Int()};
          let Named = #{(#T,)};
-         let Inline = #{(##{Int()},)};
-         let f = fn(##{Int()}) unit;
+         let Inline = #{(#{Int()},)};
+         let f = fn(#{Int()}) unit;
          let g = fn(#T) unit;
-         case (Inline, Named, f, g) { (#Named, #Inline, fn(#T), fn(##{Int()})) => 42 }",
+         case (Inline, Named, f, g) { (#Named, #Inline, fn(#T), fn(#{Int()})) => 42 }",
         42,
     );
     assert_returned(
-        "let { A = #{(#A,)}; B = #{(##{(#B,)},)} }
+        "let { A = #{(#A,)}; B = #{(#{(#B,)},)} }
          case A { #B => 42; _ => 0 }",
         42,
     );
@@ -386,7 +383,7 @@ fn inline_and_named_tags_compare_in_templates_and_signatures() {
 fn composed_inline_tags_respect_unbound_guard_locals() {
     assert_returned(
         "let T = #{Int()};
-         let A = #() unit if { let Int = Bool; case T { ##{Int()} => true; _ => false } };
+         let A = #() unit if { let Int = Bool; case T { #{Int()} => true; _ => false } };
          let B = #() unit if { let Int = Bool; case T { #T => true; _ => false } };
          case A { #B => 0; _ => 42 }",
         42,

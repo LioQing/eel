@@ -156,7 +156,7 @@ mod patt {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 Self::Named(path) => write!(f, "#{path}"),
-                Self::Inline(template) => write!(f, "#{template}"),
+                Self::Inline(template) => write!(f, "{template}"),
             }
         }
     }
@@ -194,6 +194,14 @@ mod patt {
             match self {
                 Self::Rest => true,
                 Self::Alias(alias) => matches!(alias.patt.value, Self::Rest),
+                _ => false,
+            }
+        }
+
+        fn ends_with_explicit_template(&self) -> bool {
+            match self {
+                Self::TemplateTag(TemplateTag::Inline(template)) => !template.is_shorthand(),
+                Self::Alias(alias) => alias.patt.value.ends_with_explicit_template(),
                 _ => false,
             }
         }
@@ -316,6 +324,13 @@ mod patt {
                         }
                         match &patt.value {
                             inner @ Patt::Or(_) => write!(f, "({inner})")?,
+                            // An explicit template body would consume the next alternative.
+                            inner
+                                if index + 1 < alternatives.len()
+                                    && inner.ends_with_explicit_template() =>
+                            {
+                                write!(f, "({inner})")?
+                            }
                             inner => write!(f, "{inner}")?,
                         }
                     }

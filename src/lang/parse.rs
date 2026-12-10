@@ -479,12 +479,10 @@ pub fn expr_and_item_parsers<
             Ok(Patt::FnSignature(params.value))
         });
         let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
-        let inline_tag = just(Token::Hash)
-            .ignore_then(template_pattern(case_patt.clone()))
-            .try_map(|(params, pattern), _| {
-                let template = build_template(params, pattern, None)?;
-                Ok(TemplateTag::Inline(template.into()))
-            });
+        let inline_tag = template_pattern(case_patt.clone()).try_map(|(params, pattern), _| {
+            let template = build_template(params, pattern, None)?;
+            Ok(TemplateTag::Inline(template.into()))
+        });
         let template_tag = just(Token::Hash)
             .ignore_then(path.clone().map(TemplateTag::Named).or(inline_tag))
             .map(Patt::TemplateTag);
@@ -1935,6 +1933,17 @@ mod tests {
     }
 
     #[test]
+    fn test_inline_template_patterns_reject_double_hash() {
+        for src in ["##{Int()}", "##(x) x"] {
+            assert!(parse_repl_item(src).is_err(), "{src}");
+            assert!(
+                parse_repl_item(&format!("case tag {{ {src} => 42 }}")).is_err(),
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
     fn test_repl_item_display() {
         for (src, expected) in [
             ("1 + 2", "(1 + 2)"),
@@ -1945,6 +1954,18 @@ mod tests {
             (
                 "case value { tag@#tags.T => tag }",
                 "case value { tag @ #tags.T => tag }",
+            ),
+            (
+                "case value { tag@#{Int()} => tag }",
+                "case value { tag @ #{Int()} => tag }",
+            ),
+            (
+                "case value { (#(x)x) | #T => 42 }",
+                "case value { (#(x) x) | #T => 42 }",
+            ),
+            (
+                "case value { tag@(#(x)x) | tag@#T => tag }",
+                "case value { (tag @ #(x) x) | tag @ #T => tag }",
             ),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
             (

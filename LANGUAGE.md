@@ -119,32 +119,32 @@ let Integer = #(n) n @ Int();
 unbox_as(Number, Box(Integer, 42)).   // 42
 ```
 
-Use `##{pattern}` in a pattern to compare against `#{pattern}` without naming
-the template. Like `#{pattern}` in an expression, the pattern inside the
-braces must bind no names.
+Use `#{pattern}` in a pattern to compare against a template without naming it.
+The same syntax creates a template in an expression. In both positions, the
+pattern inside the braces must bind no names.
 
 ```eel
 let Pair = fn(T, left @ T(..), right @ T(..)) unit;
-Pair(#{Pair(##{Int()}, ..)}, Pair(#{Int()}, 1, 2), Pair(#{Int()}, 3, 4))
+Pair(#{Pair(#{Int()}, ..)}, Pair(#{Int()}, 1, 2), Pair(#{Int()}, 3, 4))
 ```
 
 Each inner `Pair` must store a tag structurally equivalent to `#{Int()}`.
 Neither `#{Int() | Bool()}` nor `#{1 | 2}` matches that tag, even if the
 payloads are `1` and `2`.
 
-Use `##(parameters) pattern` to compare against the explicit template
-`#(parameters) pattern`. Its parameters are template holes, not bindings in
-the surrounding pattern. For example:
+Use `#(parameters) pattern` in a pattern to compare against an explicit
+template. Its parameters are template holes, not bindings in the
+surrounding pattern. For example:
 
 ```eel
 case #(left, right) (left, right) {
-    ##(a, b) (a, b) => true;
+    #(a, b) (a, b) => true;
     _ => false
 }
 ```
 
 Group the whole tag pattern to separate it from an outer alternative, as in
-`(##(a, b) (a, b)) | #Other`. Inline tag patterns compare against unguarded
+`(#(a, b) (a, b)) | #Other`. Inline tag patterns compare against unguarded
 templates. Use `#T` to compare against a named template with a guard.
 
 `#tags.Number` looks up `tags.Number` the same way as `tags.Number(..)` or
@@ -161,7 +161,7 @@ Constructor unions compare by resolved constructor and then by payload pattern,
 not by variant order. For example, `#{Int() + Bool()}` and `#{Bool() + Int()}`
 match the same template tag. Ordered `|` alternatives still compare in order.
 
-Use `tag @ #T`, `tag @ ##{Int()}`, or `tag @ (#A | #B)` to keep the actual
+Use `tag @ #T`, `tag @ #{Int()}`, or `tag @ (#A | #B)` to keep the actual
 matched value. A bare tag pattern in a template is match-only, since it does
 not supply a value to construct.
 

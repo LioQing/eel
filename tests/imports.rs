@@ -352,6 +352,21 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
 }
 
 #[test]
+fn imports_accept_optional_semicolons() {
+    let project = Project::new();
+    project.write("child.eel", "let value = 20;\nunit");
+    project.write(
+        "m.eel",
+        "import child;let first = 10;\nlet second = 12;\nlet third = child.value;\nunit",
+    );
+    project.write(
+        "main.eel",
+        "import m;import m.{ first };import m.second;first + second + m.third",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
 fn imports_are_checked_statically_and_only_allowed_before_the_body() {
     let project = Project::new();
     project.write("m.eel", "let value = 42;\nunit");
@@ -364,6 +379,7 @@ fn imports_are_checked_statically_and_only_allowed_before_the_body() {
         "import m.{ value,, }\nunit",
         "import m.value.",
         "import m.value(42).",
+        "import m;; unit",
     ] {
         project.write("main.eel", source);
         assert_failure(&project.run("main.eel"), "Parsing failed");
@@ -456,7 +472,7 @@ fn repl_keeps_imports_for_later_submissions_and_io_actions() {
     let output = project.repl(
         "import first\n\
          let xs = first.nil()\n\
-         import second.value\n\
+         import second.value;\n\
          let x <- io.return(first.value(xs).).; io.return(x + value).\n\
          first.value(xs). + it\n",
     );

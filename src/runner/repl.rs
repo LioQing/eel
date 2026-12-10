@@ -22,6 +22,7 @@ const HELP: &str = "\
 Enter an expression to evaluate it, `let pattern = expression` to bind the matched names,
 or `let { ... }` to bind a recursive group of functions and templates.
 Use `import path` or `import path.{ name, other }` at the start of a submission.
+An import may end with a semicolon.
 :help       Show this help
 :quit, :q   Exit the REPL
 :{          Begin multiline input

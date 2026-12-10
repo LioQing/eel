@@ -373,13 +373,14 @@ The modules `std.io` and `std.ops` do not load the prelude themselves.
 `std.opt` and `std.tuple` load only `io` and the operators.
 
 Put `import` declarations at the top of the file, before any bindings or
-expressions. Import one symbol with `import std.io.print`, or several with
+expressions. Each import may end with a semicolon. Import one symbol with
+`import std.io.print`, or several with
 `import std.io.{ print, return }`. These bind the selected names directly and
 preserve any `opl` or `opr` declarations. In the REPL, put imports at the
 start of a submission or enter them on their own.
 
 ```eel
-import std.io.{ print, return }
+import std.io.{ print, return };
 
 let x <- return(42).;
 print(x).

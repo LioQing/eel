@@ -184,14 +184,18 @@ where
         .ignore_then(module)
         .then(component.repeated().collect::<Vec<_>>())
         .then(group.or_not())
-        .map_with(|((root, tail), symbols), e| {
-            Spanned::new(
-                Import {
-                    root,
-                    tail,
-                    symbols,
-                },
-                e.span(),
+        .then(just(Token::Semicolon).or_not())
+        .map_with(|(((root, tail), symbols), semi), e| {
+            (
+                Spanned::new(
+                    Import {
+                        root,
+                        tail,
+                        symbols,
+                    },
+                    e.span(),
+                ),
+                semi.is_some(),
             )
         })
         .then(
@@ -200,8 +204,9 @@ where
                 .rewind()
                 .or_not(),
         )
-        .validate(|(import, next), _, emitter| {
-            if let Some(next) = next
+        .validate(|((import, terminated), next), _, emitter| {
+            if !terminated
+                && let Some(next) = next
                 && import.span.end == next.start
             {
                 emitter.emit(Rich::custom(

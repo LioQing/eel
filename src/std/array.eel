@@ -3,13 +3,18 @@ import opt.{ none, some }
 let Array = fn() {
     let len = fn() __array_len(__array_data).;
 
-    let append = fn(value) __array_append(__array_data, value, Array()).;
+    let push_back = fn(value) __array_push(__array_data, value, false, Array()).;
+    let push_front = fn(value) __array_push(__array_data, value, true, Array()).;
 
-    let pop = fn() {
-        let (present, value, rest) = __array_pop(__array_data, Array()).;
-        let last = if present { some(value). } else { none(). };
-        (last, rest)
-    };
+    let split_last = fn() __array_split(__array_data, false, Array(), some, none).;
+    let split_first = fn() __array_split(__array_data, true, Array(), some, none).;
+
+    let get = fn(n @ (Int() | Uint())) __array_get(__array_data, n, some, none).;
+    let first = fn() get(0).;
+    let last = fn() __array_last(__array_data, some, none).;
+
+    let take = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, true, Array()).;
+    let drop = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, false, Array()).;
 
     unit
 };

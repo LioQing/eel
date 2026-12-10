@@ -10,19 +10,17 @@ fn arrays_share_constructor_identity_and_preserve_old_versions() {
         import std.opt.{ Option, Some, None }
 
         let empty = new().;
-        let first = empty.append(1).;
-        let two = first.append(2).;
-        let branch = first.append(42).;
-        let (last, rest) = two.pop().;
-        let (only, exhausted) = rest.pop().;
-        let (absent, still_empty) = exhausted.pop().;
-        let (other, _) = branch.pop().;
+        let first = empty.push_back(1).;
+        let two = first.push_back(2).;
+        let branch = first.push_front(42).;
+        let Option(Some((rest, 2))) = two.split_last().;
+        let Option(Some((exhausted, 1))) = rest.split_last().;
+        let Option(Some((42, [1]))) = branch.split_first().;
 
-        case (array.new()., empty, rest, still_empty, last, only, absent, other) {
-            (Array(), Array(), Array(), Array(),
-             Option(Some(2)), Option(Some(1)), Option(None()), Option(Some(42))) =>
-                case (empty.len()., first.len()., two.len()., rest.len()., still_empty.len().) {
-                    (0u, 1u, 2u, 1u, 0u) => 42
+        case (array.new()., empty, rest, exhausted, exhausted.split_last()., exhausted.split_first().) {
+            (Array(), Array(), Array(), Array(), Option(None()), Option(None())) =>
+                case (empty.len()., first, two, branch, rest.len()., exhausted.len().) {
+                    (0u, [1], [1, 2], [42, 1], 1u, 0u) => 42
                 }
         }
         ",
@@ -31,18 +29,36 @@ fn arrays_share_constructor_identity_and_preserve_old_versions() {
 }
 
 #[test]
-fn appending_accepts_mixed_values_and_popping_distinguishes_unit_from_absence() {
+fn array_splits_distinguish_unit_from_absence() {
     let source = SourceFile::new(
         "
         import std
         import std.opt.{ Option, Some, None }
 
-        let mixed = std.array.Array().append(42)..append(true)..append(unit).;
-        let (last, rest) = mixed.pop().;
-        let (missing, empty) = array.Array().pop().;
-        case (last, rest, missing, empty) {
-            (Option(Some(unit)), [answer, true], Option(None()), []) => answer
+        let mixed = std.array.Array().push_back(42)..push_back(true)..push_back(unit).;
+        case (mixed.split_last()., [unit].split_first()., [].split_last().) {
+            (Option(Some(([answer, true], unit))), Option(Some((unit, []))), Option(None())) => answer
         }
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn array_reads_and_slices_with_clamped_counts() {
+    let source = SourceFile::new(
+        "
+        import std.opt.{ Option, Some, None }
+
+        let items = [unit, 42, true];
+        let (Option(Some(unit)), Option(Some(true)), Option(Some(42))) =
+            (items.first()., items.last()., items.get(1u).);
+        let (Option(None()), Option(None()), Option(None()), Option(None())) =
+            ([].first()., [].last()., items.get(-1)., items.get(3).);
+        let ([unit, 42], [42, true], [], [unit, 42, true], [unit, 42, true], [], []) =
+            (items.take(2)., items.drop(1u)., items.take(-1)., items.drop(-1).,
+             items.take(18446744073709551615u)., items.drop(18446744073709551615u)., [].drop(1).);
+        42
         ",
     );
     assert_exit(&source.run(), 42, "", "");
@@ -68,13 +84,13 @@ fn array_constructors_reject_the_old_tag_argument() {
 fn array_helpers_and_storage_are_private() {
     for (program, diagnostic) in [
         (
-            "import std.array.__array_append\nunit",
-            "Module does not export `__array_append`",
+            "import std.array.__array_push\nunit",
+            "Module does not export `__array_push`",
         ),
         ("Array", "Variable `Array` not found"),
         ("new", "Variable `new` not found"),
         (
-            "let items = array.Array().append(42).;\nitems.__array_data",
+            "let items = array.Array().push_back(42).;\nitems.__array_data",
             "Struct has no field `__array_data`",
         ),
     ] {
@@ -89,7 +105,7 @@ fn template_comparison_includes_captured_array_contents() {
         let nonempty = fn(values) { values.len(). > 0u };
         let Tag = fn(values) #(x) x if { nonempty(values). };
         let first = [1];
-        let same = array.Array().append(1).;
+        let same = array.Array().push_back(1).;
         let different = [2];
         let T = Tag(first).;
         let U = Tag(same).;
@@ -108,7 +124,7 @@ fn template_comparison_includes_captured_array_contents() {
 fn prints_elements_in_brackets() {
     let source = SourceFile::new(
         "
-        let items = array.Array().append(42)..append(unit).;
+        let items = array.Array().push_back(42)..push_back(unit).;
         io.print(items).
         ",
     );
@@ -124,10 +140,10 @@ fn literals_use_the_prelude_constructor_even_when_shadowed() {
         let values = {
             let Array = unit;
             let array = unit;
-            [true, 40 + 2, unit,].append(false).
+            [true, 40 + 2, unit,].push_back(false).
         };
-        let (last, rest) = values.pop().;
-        case (values, rest, last.unwrap().) {
+        let (rest, last) = values.split_last()..unwrap().;
+        case (values, rest, last) {
             (Array(), [true, answer, unit], false) => answer
         }
         ",
@@ -143,9 +159,9 @@ fn named_rest_keeps_array_identity_and_methods() {
 
         let values = [1, 20, 22, 4];
         let [1, middle @ .., 4] = values;
-        let (last, rest) = middle.pop().;
+        let (rest, last) = middle.split_last()..unwrap().;
         case (middle, rest, values.len().) {
-            (Array(), [first], 4u) => { first + last.unwrap(). }
+            (Array(), [first], 4u) => { first + last }
             _ => 0
         }
         ",

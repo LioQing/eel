@@ -590,22 +590,31 @@ case "Alice" { a @ str.Str() => a.len().; x => x }
 A string literal pattern matches the entire contents exactly:
 
 ```eel
-case "hi".append('!'). {
+case "hi".push_back('!'). {
     "hi!" => 1;
     _ => 0
 }
 ```
 
-`text.len().` returns the number of Unicode scalar values as a `uint`, not
-the number of bytes or grapheme clusters. `text.append(c).` returns a new
-string with `c` appended. `text.pop().` returns `(Option, Str)`:
-`(Option(Some(c)), remaining)` for a nonempty string, or
-`(Option(None()), empty)` otherwise. Neither operation changes `text`.
+String methods operate on Unicode scalar values (`char`), not bytes or
+grapheme clusters. `text.len().` returns the count as a `uint`.
+`text.push_front(c).` and `text.push_back(c).` return new strings with `c`
+added at the start or end.
+
+`text.split_first().` returns `Option(Some((first, rest)))`, and
+`text.split_last().` returns `Option(Some((rest, last)))`. Both return
+`Option(None())` on empty strings. `text.first().` and `text.last().` return
+the corresponding character as an `Option`. `text.get(n).` takes a zero-based
+`int` or `uint` index and returns `Option(None())` if out of bounds.
+
+`text.take(n).` returns the first `n` characters, and `text.drop(n).` returns
+everything after them. Both accept `int` or `uint` counts and clamp them to
+the range from zero to the string length. None of these methods changes `text`.
 
 ```eel
-let text = str.Str().append('🦀').;
-let (last, rest) = text.pop().;
-{ (last.unwrap()., text.len()., rest.len().) }
+let text = str.Str().push_back('🦀').;
+let (rest, last) = text.split_last()..unwrap().;
+{ (last, text.len()., rest.len().) }
 // ('🦀', 1u, 0u)
 ```
 
@@ -630,25 +639,34 @@ provides the `array` namespace; import `std.array.{ Array, new }` to use the
 names directly. As a pattern, `Array()` matches any array, not just an empty
 one. Use `[]` to test for emptiness.
 
-`items.append(value).` returns a new array with `value` added at the end.
-`items.pop().` returns `(Option, Array)`:
-`(Option(Some(value)), remaining)` for a nonempty array, or
-`(Option(None()), empty)` otherwise. Both operations leave the original
-array unchanged.
-`items.len().` returns the element count as a `uint`.
+`items.len().` returns the element count as a `uint`. `items.push_front(value).`
+and `items.push_back(value).` return new arrays with `value` added at the
+start or end.
+
+`items.split_first().` returns `Option(Some((first, rest)))`, and
+`items.split_last().` returns `Option(Some((rest, last)))`. Both return
+`Option(None())` on empty arrays. `items.first().` and `items.last().` return
+the corresponding element as an `Option`. `items.get(n).` takes a zero-based
+`int` or `uint` index and returns `Option(None())` if out of bounds.
+An element of `unit` is still present and is returned as `Option(Some(unit))`
+when accessed directly.
+
+`items.take(n).` returns the first `n` elements, and `items.drop(n).` returns
+everything after them. Both accept `int` or `uint` counts and clamp them to
+the range from zero to the array length. None of these methods changes `items`.
 
 ```eel
 import std.array.Array
 
-let numbers = Array().append(1)..append(2).;
-let (last, rest) = numbers.pop().;
-{ (last.unwrap()., rest.len()., numbers.len().) }
+let numbers = Array().push_back(1)..push_back(2).;
+let (rest, last) = numbers.split_last()..unwrap().;
+{ (last, rest.len()., numbers.len().) }
 // (2, 1u, 2u)
 ```
 
 Arrays use a persistent vector:
-`len` is constant time, and appending or popping touches only a logarithmic
-number of nodes rather than copying all elements.
+`len` is constant time, and `push_back` and `split_last` touch only a
+logarithmic number of nodes rather than copying all elements.
 
 ## I/O actions
 

@@ -6,7 +6,7 @@ pub mod tuple;
 
 use std::rc::Rc;
 
-use super::{declare::*, diagnostic::Diagnostic};
+use super::{declare::*, diagnostic::Diagnostic, interp};
 
 pub use prim::eval_primitive_field;
 pub use spans::{mark_operator_forwarders, with_span};
@@ -44,6 +44,47 @@ fn intrinsic<'src>(
         .map(|name| Spanned::new(Patt::Var(Binder { name, fixity: None }), 0..0))
         .collect();
     Rc::new(closure(name, env, params, body))
+}
+
+fn integer_arg(value: Option<&Rc<Value<'_>>>, span: Span) -> Result<i128, Diagnostic> {
+    match value.map(Rc::as_ref) {
+        Some(Value::Prim(Prim::Int(n))) => Ok(i128::from(*n)),
+        Some(Value::Prim(Prim::Uint(n))) => Ok(i128::from(*n)),
+        _ => Err(Diagnostic::new(span, "Expected an integer")),
+    }
+}
+
+fn index_arg(env: &Env<'_>, span: Span) -> Result<Option<usize>, Diagnostic> {
+    Ok(usize::try_from(integer_arg(env.get("index"), span)?).ok())
+}
+
+fn count_arg(env: &Env<'_>, span: Span) -> Result<usize, Diagnostic> {
+    let count = integer_arg(env.get("count"), span)?;
+    Ok(usize::try_from(count.max(0)).unwrap_or(usize::MAX))
+}
+
+// The bundled wrappers supply literal booleans for private operation flags.
+fn flag(env: &Env<'_>, name: &str) -> bool {
+    matches!(env[name].as_ref(), Value::Prim(Prim::Bool(true)))
+}
+
+fn wrap_option<'src>(
+    value: Option<Rc<Value<'src>>>,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    if let Some(value) = value {
+        let Some(some) = env.get("some").filter(|v| v.arity() == Some(1)) else {
+            return Err(Diagnostic::new(span, "Expected an Option wrapper"));
+        };
+        interp::eval_unary_function(some, value, span)
+    } else {
+        let Some(Value::Closure(none)) = env.get("none").map(Rc::as_ref) else {
+            return Err(Diagnostic::new(span, "Expected an Option wrapper"));
+        };
+        let applied = interp::apply_nullary_closure(none, span)?;
+        interp::eval(&applied.body, applied.applied_env)
+    }
 }
 
 fn closure<'src>(

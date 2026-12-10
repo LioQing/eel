@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::intrinsic;
+use super::{index_arg, intrinsic, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 const DATA: &str = "__tuple_data";
@@ -10,6 +10,14 @@ pub mod literal {
 
     // Must contain space to avoid colliding with user-defined names.
     pub const CTOR: &str = "tuple literal constructor";
+
+    pub(in crate::lang::builtin) fn scope<'src>(env: &Env<'src>) -> Env<'src> {
+        let mut scope = Env::new();
+        if let Some(ctor) = env.get(CTOR) {
+            scope.insert_mut(CTOR, Rc::clone(ctor));
+        }
+        scope
+    }
 
     pub fn create<'src>(
         elements: Rc<[Rc<Value<'src>>]>,
@@ -67,26 +75,8 @@ pub fn install(env: &mut Env<'_>) {
             &["data", "index", "some", "none"],
             Expr::Builtin(|expr, env| {
                 let elements = require_backing(env.get("data"), expr.span)?;
-
-                let index = match env.get("index").map(Rc::as_ref) {
-                    Some(Value::Prim(Prim::Int(n))) => usize::try_from(*n).ok(),
-                    Some(Value::Prim(Prim::Uint(n))) => usize::try_from(*n).ok(),
-                    _ => return Err(Diagnostic::new(expr.span, "Expected an integer index")),
-                };
-
-                let Some(element) = index.and_then(|n| elements.get(n)) else {
-                    let Some(Value::Closure(none)) = env.get("none").map(Rc::as_ref) else {
-                        return Err(Diagnostic::new(expr.span, "Expected an Option wrapper"));
-                    };
-                    let fallback = interp::apply_nullary_closure(none, expr.span)?;
-                    return interp::eval(&fallback.body, fallback.applied_env);
-                };
-
-                let Some(some) = env.get("some").filter(|v| v.arity() == Some(1)) else {
-                    return Err(Diagnostic::new(expr.span, "Expected an Option wrapper"));
-                };
-
-                interp::eval_unary_function(some, Rc::clone(element), expr.span)
+                let index = index_arg(env, expr.span)?;
+                wrap_option(index.and_then(|n| elements.get(n)).cloned(), env, expr.span)
             }),
         ),
     );

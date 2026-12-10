@@ -2,7 +2,7 @@ use std::{ops::Range, rc::Rc};
 
 use rpds::Vector;
 
-use super::{intrinsic, tuple};
+use super::{count_arg, flag, index_arg, intrinsic, tuple, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 const DATA: &str = "__array_data";
@@ -56,6 +56,19 @@ fn set_backing<'src>(array: &mut Struct<'src>, elements: Vector<Rc<Value<'src>>>
         .insert_mut(DATA, Rc::new(Value::Native(NativeValue::Array(elements))));
 }
 
+fn slice<'src>(elements: &Vector<Rc<Value<'src>>>, range: Range<usize>) -> Vector<Rc<Value<'src>>> {
+    if range.len() == elements.len() {
+        elements.clone()
+    } else {
+        elements
+            .iter()
+            .skip(range.start)
+            .take(range.len())
+            .cloned()
+            .collect()
+    }
+}
+
 pub fn with_slice<'src>(
     array: &Struct<'src>,
     elements: &Vector<Rc<Value<'src>>>,
@@ -63,8 +76,7 @@ pub fn with_slice<'src>(
 ) -> Value<'src> {
     let mut result = array.clone();
     if range.len() != elements.len() {
-        let slice = elements.iter().skip(range.start).take(range.len());
-        set_backing(&mut result, slice.cloned().collect());
+        set_backing(&mut result, slice(elements, range));
     }
     Value::Struct(result)
 }
@@ -104,46 +116,93 @@ pub fn install(env: &mut Env<'_>) {
         ),
     );
     env.insert_mut(
-        "__array_append",
+        "__array_push",
         intrinsic(
-            "__array_append",
+            "__array_push",
             Env::new(),
-            &["data", "element", "result"],
+            &["data", "element", "front", "result"],
             Expr::Builtin(|expr, env| {
                 let elements = require_backing(env.get("data"), expr.span)?;
-                let updated = elements.push_back(Rc::clone(&env["element"]));
+                let element = Rc::clone(&env["element"]);
+                let updated = if flag(env, "front") {
+                    std::iter::once(element)
+                        .chain(elements.iter().cloned())
+                        .collect()
+                } else {
+                    elements.push_back(element)
+                };
                 with_backing(env.get("result"), updated, expr.span)
             }),
         ),
     );
 
-    let mut pop_env = Env::new();
-    if let Some(ctor) = env.get(tuple::literal::CTOR) {
-        pop_env.insert_mut(tuple::literal::CTOR, Rc::clone(ctor));
-    }
     env.insert_mut(
-        "__array_pop",
+        "__array_split",
         intrinsic(
-            "__array_pop",
-            pop_env,
-            &["data", "result"],
+            "__array_split",
+            tuple::literal::scope(env),
+            &["data", "front", "result", "some", "none"],
             Expr::Builtin(|expr, env| {
                 let elements = require_backing(env.get("data"), expr.span)?;
-                // Presence is separate from the element because unit is a valid element.
-                let (present, popped, remaining) = match elements.last().zip(elements.drop_last()) {
-                    Some((last, rest)) => (true, Rc::clone(last), rest),
-                    None => (false, Rc::new(Value::Prim(Prim::Unit)), elements.clone()),
+                let front = flag(env, "front");
+                let split = if front {
+                    elements
+                        .first()
+                        .map(|first| (first, slice(elements, 1..elements.len())))
+                } else {
+                    elements.last().zip(elements.drop_last())
                 };
-                let rest = with_backing(env.get("result"), remaining, expr.span)?;
-                tuple::literal::create(
-                    Rc::new([
-                        Rc::new(Value::Prim(Prim::Bool(present))),
-                        popped,
-                        Rc::new(rest),
-                    ]),
-                    env,
-                    expr.span,
-                )
+                let Some((edge, remaining)) = split else {
+                    return wrap_option(None, env, expr.span);
+                };
+                let rest = Rc::new(with_backing(env.get("result"), remaining, expr.span)?);
+                let edge = Rc::clone(edge);
+                let pair = if front { [edge, rest] } else { [rest, edge] };
+                let pair = tuple::literal::create(Rc::new(pair), env, expr.span)?;
+                wrap_option(Some(Rc::new(pair)), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__array_get",
+        intrinsic(
+            "__array_get",
+            Env::new(),
+            &["data", "index", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                let index = index_arg(env, expr.span)?;
+                wrap_option(index.and_then(|n| elements.get(n)).cloned(), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__array_last",
+        intrinsic(
+            "__array_last",
+            Env::new(),
+            &["data", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                wrap_option(elements.last().cloned(), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__array_slice",
+        intrinsic(
+            "__array_slice",
+            Env::new(),
+            &["data", "count", "prefix", "result"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                let count = count_arg(env, expr.span)?.min(elements.len());
+                let range = if flag(env, "prefix") {
+                    0..count
+                } else {
+                    count..elements.len()
+                };
+                with_backing(env.get("result"), slice(elements, range), expr.span)
             }),
         ),
     );

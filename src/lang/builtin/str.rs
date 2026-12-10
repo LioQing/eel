@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{intrinsic, tuple};
+use super::{count_arg, flag, index_arg, intrinsic, tuple, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 const DATA: &str = "__str_data";
@@ -58,6 +58,10 @@ fn set_backing(applied: &mut Struct<'_>, text: Rc<String>) {
     applied.applied_env.insert_mut(DATA, native(text));
 }
 
+fn char_value<'src>(c: char) -> Rc<Value<'src>> {
+    Rc::new(Value::Prim(Prim::Char(c)))
+}
+
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
     // The bundled wrapper supplies a fresh Str() so the result has the same
@@ -93,37 +97,109 @@ pub fn install(env: &mut Env<'_>) {
         ),
     );
     env.insert_mut(
-        "__str_append",
+        "__str_push",
         intrinsic(
-            "__str_append",
+            "__str_push",
             Env::new(),
-            &["data", "c", "template"],
+            &["data", "c", "front", "template"],
             Expr::Builtin(|expr, env| {
                 let Some(Value::Prim(Prim::Char(c))) = env.get("c").map(Rc::as_ref) else {
-                    return Err(Diagnostic::new(expr.span, "Expected a char to append"));
+                    return Err(Diagnostic::new(expr.span, "Expected a char to insert"));
                 };
-                let mut text = require_backing(env.get("data"), expr.span)?.to_owned();
-                text.push(*c);
-                with_backing(env.get("template").map(Rc::as_ref), text, expr.span)
+                let text = require_backing(env.get("data"), expr.span)?;
+                let mut updated = String::with_capacity(text.len() + c.len_utf8());
+                if flag(env, "front") {
+                    updated.push(*c);
+                    updated.push_str(text);
+                } else {
+                    updated.push_str(text);
+                    updated.push(*c);
+                }
+                with_backing(env.get("template").map(Rc::as_ref), updated, expr.span)
             }),
         ),
     );
 
-    let mut pop_env = Env::new();
-    if let Some(ctor) = env.get(tuple::literal::CTOR) {
-        pop_env.insert_mut(tuple::literal::CTOR, Rc::clone(ctor));
-    }
     env.insert_mut(
-        "__str_pop",
+        "__str_split",
         intrinsic(
-            "__str_pop",
-            pop_env,
-            &["data", "template"],
+            "__str_split",
+            tuple::literal::scope(env),
+            &["data", "front", "template", "some", "none"],
             Expr::Builtin(|expr, env| {
-                let mut text = require_backing(env.get("data"), expr.span)?.to_owned();
-                let popped = Value::Prim(text.pop().map_or(Prim::Unit, Prim::Char));
-                let rest = with_backing(env.get("template").map(Rc::as_ref), text, expr.span)?;
-                tuple::literal::create(Rc::new([Rc::new(popped), Rc::new(rest)]), env, expr.span)
+                let text = require_backing(env.get("data"), expr.span)?;
+                let front = flag(env, "front");
+                let edge = if front {
+                    text.chars().next()
+                } else {
+                    text.chars().next_back()
+                };
+                let Some(edge) = edge else {
+                    return wrap_option(None, env, expr.span);
+                };
+                let rest = if front {
+                    &text[edge.len_utf8()..]
+                } else {
+                    &text[..text.len() - edge.len_utf8()]
+                };
+                let rest = Rc::new(with_backing(
+                    env.get("template").map(Rc::as_ref),
+                    rest.to_owned(),
+                    expr.span,
+                )?);
+                let edge = char_value(edge);
+                let pair = if front { [edge, rest] } else { [rest, edge] };
+                let pair = tuple::literal::create(Rc::new(pair), env, expr.span)?;
+                wrap_option(Some(Rc::new(pair)), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_get",
+        intrinsic(
+            "__str_get",
+            Env::new(),
+            &["data", "index", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let index = index_arg(env, expr.span)?;
+                let c = index.and_then(|n| text.chars().nth(n));
+                wrap_option(c.map(char_value), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_last",
+        intrinsic(
+            "__str_last",
+            Env::new(),
+            &["data", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                wrap_option(text.chars().next_back().map(char_value), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_slice",
+        intrinsic(
+            "__str_slice",
+            Env::new(),
+            &["data", "count", "prefix", "template"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let count = count_arg(env, expr.span)?;
+                let offset = text
+                    .char_indices()
+                    .nth(count)
+                    .map_or(text.len(), |(i, _)| i);
+                let (prefix, suffix) = text.split_at(offset);
+                let slice = if flag(env, "prefix") { prefix } else { suffix };
+                with_backing(
+                    env.get("template").map(Rc::as_ref),
+                    slice.to_owned(),
+                    expr.span,
+                )
             }),
         ),
     );

@@ -99,6 +99,7 @@ bundled_modules! {
         prelude_scope: PreludeScope::NONE,
         provides_io: true,
     };
+    Iter: "iter.eel" { prelude_scope: PreludeScope::CORE_WITH_TUPLE };
     Ops: "ops.eel" {
         prelude_binding: Some(PreludeBinding::Exports),
         prelude_scope: PreludeScope::NONE,

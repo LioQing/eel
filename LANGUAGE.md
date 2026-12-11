@@ -668,6 +668,39 @@ Arrays use a persistent vector:
 `len` is constant time, and `push_back` and `split_last` touch only a
 logarithmic number of nodes rather than copying all elements.
 
+## Lazy iterators
+
+`import std.iter` gives you immutable iterators. A call to `xs.next().`
+returns `Option(Some((item, rest)))` or `Option(None())`. Continue from `rest`;
+pulling `xs` again repeats the step. Results are not cached.
+
+```eel
+import std.iter
+import std.opt.some
+
+let naturals = iter.unfold(0, fn(n) { some((n, n + 1)). }).;
+naturals.map(fn(n) { n * n })..take(5)..to_array().
+// [0, 1, 4, 9, 16]
+```
+
+Use `empty().`, `once(x).`, `from_array(xs).`, or `range(start, end).` from
+`std.iter` for common sources. `range` takes signed integers, counts up, and
+excludes `end`. For a custom source, `unfold(state, advance).` calls
+`advance(state).` on demand: return `some((item, next_state)).` to yield, or
+`none().` to finish. Use `Iter(step)` directly if the step already returns an
+item paired with an iterator rather than a state value.
+
+`map(f).`, `filter(predicate).`, `flatten().`, `take(n).`, and `drop(n).` wrap a
+cursor without pulling it. `flatten().` turns an iterator of iterators into a
+single iterator, yielding each inner iterator's items in order and skipping
+empty ones. `take(n).` yields the first `n` items, and `drop(n).` skips them.
+Both accept signed or unsigned counts. A nonpositive count makes `take` empty
+without pulling the source, and makes `drop` skip nothing.
+
+`find(predicate).` returns the first match as an option and stops there.
+`fold(initial, f).` calls `f(acc, item).` in order; `to_array().` collects in
+that same order. Bound infinite sources with `take` before collecting.
+
 ## I/O actions
 
 `io.print(x).` builds an `Io` action to print `x`. Return the action as the

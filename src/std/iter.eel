@@ -1,0 +1,90 @@
+import array.Array
+import opt.{ Option, Some, None, some, none }
+
+let Iter = fn(step @ fn()) {
+    let next = fn() {
+        let result @ Option(None() + Some((_, Iter(_)))) = step().;
+        result
+    };
+
+    let map = fn(f @ fn(_)) Iter(fn() {
+        next()..map(fn((x, rest)) { (f(x)., rest.map(f).) }).
+    });
+
+    let filter = fn(predicate @ fn(_)) Iter(fn() {
+        case next(). {
+            Option(Some((x, rest))) => {
+                let tail = rest.filter(predicate).;
+                if predicate(x). { some((x, tail)). } else { tail.next(). }
+            }
+            Option(None()) => none().
+        }
+    });
+
+    let flatten = fn() {
+        let pull = fn(outer @ fn(), inner @ fn()) case inner(). {
+            Option(Some((x, rest))) => some((x, Iter(fn() { pull(outer, rest.next). }))).;
+            Option(None()) => case outer(). {
+                Option(Some((cursor @ Iter(_), rest))) => pull(rest.next, cursor.next).;
+                Option(None()) => none().
+            }
+        };
+        Iter(fn() { pull(next, none). })
+    };
+
+    let take = fn(n @ (Int() | Uint())) Iter(fn() {
+        case n {
+            0 | 0u => none().;
+            k @ Int() if k < 0 => none().;
+            _ => next()..map(fn((x, rest)) { (x, rest.take(n.to_uint(). - 1u).) }).
+        }
+    });
+
+    let drop = fn(n @ (Int() | Uint())) {
+        let skip = fn(remaining, pull @ fn()) {
+            if remaining == 0u { pull(). } else {
+                case pull(). {
+                    Option(Some((_, rest))) => skip(remaining - 1u, rest.next).;
+                    Option(None()) => none().
+                }
+            }
+        };
+        Iter(fn() {
+            case n {
+                k @ Int() if k < 0 => next().;
+                _ => skip(n.to_uint()., next).
+            }
+        })
+    };
+
+    let find = fn(predicate @ fn(_)) case next(). {
+        Option(Some((x, rest))) => if predicate(x). { some(x). } else { rest.find(predicate). };
+        Option(None()) => none().
+    };
+
+    let fold = fn(acc, f @ fn(_, _)) case next(). {
+        Option(Some((x, rest))) => rest.fold(f(acc, x)., f).;
+        Option(None()) => acc
+    };
+
+    let to_array = fn() fold(Array(), fn(xs, x) { xs.push_back(x). }).;
+    unit
+};
+
+let empty = fn() Iter(none);
+let once = fn(x) Iter(fn() { some((x, empty().)). });
+
+let unfold = fn(state, advance @ fn(_)) Iter(fn() {
+    let result @ Option(_) = advance(state).;
+    result.map(fn((x, state)) { (x, unfold(state, advance).) }).
+});
+
+let from_array = fn(xs @ Array()) unfold(0u, fn(i) {
+    xs.get(i)..map(fn(x) { (x, i + 1u) }).
+}).;
+
+let range = fn(start @ Int(), end @ Int()) unfold(start, fn(i) {
+    if i < end { some((i, i + 1)). } else { none(). }
+}).;
+
+unit

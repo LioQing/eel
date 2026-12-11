@@ -1,4 +1,4 @@
-import iter.unfold
+import iter.{ Iter, unfold }
 import opt.{ none, some }
 
 let Array = fn() {
@@ -25,5 +25,6 @@ let Array = fn() {
 };
 
 let new = fn() Array();
+let from_iter = fn(cursor @ Iter(_)) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
 
 unit

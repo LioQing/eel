@@ -662,6 +662,7 @@ the range from zero to the array length. None of these methods changes `items`.
 
 `items.iter().` returns a lazy iterator over the array in order, equivalent to
 `std.iter.from(items).`. No import is needed to call the method.
+`array.from_iter(cursor).` builds an array from the cursor's items in order.
 
 ```eel
 import std.array.Array
@@ -683,11 +684,12 @@ returns `Option(Some((item, rest)))` or `Option(None())`. Continue from `rest`;
 pulling `xs` again repeats the step. Results are not cached.
 
 ```eel
+import std
 import std.iter
 import std.opt.some
 
 let naturals = iter.unfold(0, fn(n) { some((n, n + 1)). }).;
-naturals.map(fn(n) { n * n })..take(5)..to_array().
+naturals.map(fn(n) { n * n })..take(5)..collect(std.array).
 // [0, 1, 4, 9, 16]
 ```
 
@@ -709,8 +711,11 @@ Both accept signed or unsigned counts. A nonpositive count makes `take` empty
 without pulling the source, and makes `drop` skip nothing.
 
 `find(predicate).` returns the first match as an option and stops there.
-`fold(initial, f).` calls `f(acc, item).` in order; `to_array().` collects in
-that same order. Bound infinite sources with `take` before collecting.
+`fold(initial, f).` calls `f(acc, item).` in order. `cursor.collect(target).`
+calls `target.from_iter(cursor).` and returns its result. Use
+`cursor.collect(std.array).` (or `cursor.collect(array).` with the prelude) to
+collect into an array. Custom structs can provide their own `from_iter`
+function. Bound infinite sources with `take` before collecting into an array.
 
 ## I/O actions
 

@@ -1,4 +1,3 @@
-import array.Array
 import opt.{ Option, Some, None, some, none }
 
 let Iter = fn(step @ fn()) {
@@ -67,7 +66,7 @@ let Iter = fn(step @ fn()) {
         Option(None()) => acc
     };
 
-    let to_array = fn() fold(Array(), fn(xs, x) { xs.push_back(x). }).;
+    let collect = fn(target @ _(..)) target.from_iter(Iter(step)).;
     unit
 };
 

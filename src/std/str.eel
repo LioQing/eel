@@ -1,3 +1,4 @@
+import iter.{ Iter, unfold }
 import opt.{ none, some }
 
 let Str = fn() {
@@ -16,9 +17,17 @@ let Str = fn() {
     let take = fn(n @ (Int() | Uint())) __str_slice(__str_data, n, true, Str()).;
     let drop = fn(n @ (Int() | Uint())) __str_slice(__str_data, n, false, Str()).;
 
+    let iter = fn() unfold(0u, fn(offset) {
+        __str_iter_next(__str_data, offset, some, none).
+    }).;
+
     unit
 };
 
 let new = fn() Str();
+let from_iter = fn(cursor @ Iter(_)) {
+    let advance = fn(xs) xs.next()..unwrap_or(unit).;
+    __str_from_iter(cursor, advance, Str()).
+};
 
 unit

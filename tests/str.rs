@@ -75,6 +75,55 @@ fn str_reads_and_slices_by_unicode_scalar_with_clamped_counts() {
 }
 
 #[test]
+fn str_iter_yields_unicode_scalars_in_order_and_replays() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.from
+        import std.opt.{ Option, Some, None }
+
+        let cursor = "é🦀a\r\n".iter().;
+        let Option(Some(('é', tail))) = cursor.next().;
+        let ['🦀', 'a', '\r', '\n'] = tail.collect(array).;
+        let ['é', '🦀', 'a', '\r', '\n'] = cursor.collect(array).;
+        let Option(None()) = str.new()..iter()..next().;
+        let ['z'] = from("z")..collect(array).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn str_from_iter_collects_characters_in_order() {
+    let source = SourceFile::new(
+        r#"
+        import std.str.from_iter
+
+        let "é🦀a\n" = "é🦀a\n".iter()..collect(str).;
+        let "🦀é" = from_iter(['🦀', 'é'].iter().).;
+        let "" = [].iter()..collect(str).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn str_from_iter_stops_at_a_non_char() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.opt.some
+
+        let tail = Iter(fn() { error("pulled past the invalid item"). });
+        let cursor = Iter(fn() some((unit, tail)).);
+        cursor.collect(str).
+        "#,
+    );
+    assert_failure(&source.run(), "Expected a char from the iterator");
+}
+
+#[test]
 fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
     let source = SourceFile::new(
         "
@@ -107,6 +156,14 @@ fn str_backing_and_intrinsics_are_private() {
         (
             "import std.str.__str_push\nunit",
             "Module does not export `__str_push`",
+        ),
+        (
+            "import std.str.__str_iter_next\nunit",
+            "Module does not export `__str_iter_next`",
+        ),
+        (
+            "import std.str.__str_from_iter\nunit",
+            "Module does not export `__str_from_iter`",
         ),
         (
             "import std.str\nstr.__str_data",

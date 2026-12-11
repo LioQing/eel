@@ -204,4 +204,61 @@ pub fn install(env: &mut Env<'_>) {
             }),
         ),
     );
+    env.insert_mut(
+        "__str_iter_next",
+        intrinsic(
+            "__str_iter_next",
+            tuple::literal::scope(env),
+            &["data", "index", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                // The private cursor tracks a byte offset, not a character index.
+                let next = index_arg(env, expr.span)?.and_then(|offset| {
+                    let c = text.get(offset..)?.chars().next()?;
+                    Some((c, offset + c.len_utf8()))
+                });
+                let Some((c, offset)) = next else {
+                    return wrap_option(None, env, expr.span);
+                };
+                let offset = Rc::new(Value::Prim(Prim::Uint(offset as u64)));
+                let pair =
+                    tuple::literal::create(Rc::new([char_value(c), offset]), env, expr.span)?;
+                wrap_option(Some(Rc::new(pair)), env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_from_iter",
+        intrinsic(
+            "__str_from_iter",
+            Env::new(),
+            &["cursor", "advance", "template"],
+            Expr::Builtin(|expr, env| {
+                let mut text = String::new();
+                let mut cursor = Rc::clone(&env["cursor"]);
+                let advance = &env["advance"];
+                loop {
+                    // The Eel wrapper unwraps Option into either a pair or unit.
+                    let next = interp::eval_unary_function(advance, cursor, expr.span)?;
+                    let pair = match &next {
+                        Value::Prim(Prim::Unit) => break,
+                        Value::Struct(pair) => tuple::contents(pair),
+                        _ => None,
+                    };
+                    let Some([item, rest]) = pair else {
+                        return Err(Diagnostic::new(expr.span, "Expected an iterator step"));
+                    };
+                    let Value::Prim(Prim::Char(c)) = item.as_ref() else {
+                        return Err(Diagnostic::new(
+                            expr.span,
+                            "Expected a char from the iterator",
+                        ));
+                    };
+                    text.push(*c);
+                    cursor = Rc::clone(rest);
+                }
+                with_backing(env.get("template").map(Rc::as_ref), text, expr.span)
+            }),
+        ),
+    );
 }

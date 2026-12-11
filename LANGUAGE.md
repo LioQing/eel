@@ -616,6 +616,12 @@ the corresponding character as an `Option`. `text.get(n).` takes a zero-based
 everything after them. Both accept `int` or `uint` counts and clamp them to
 the range from zero to the string length. None of these methods changes `text`.
 
+`text.iter().` returns a lazy iterator over the string's characters in order,
+equivalent to `std.iter.from(text).`. No import is needed to call the method.
+`str.from_iter(cursor).` and `cursor.collect(str).` build a string from the
+cursor's `char` values in order. An empty cursor produces `""`; a non-`char`
+item raises an error.
+
 ```eel
 let text = str.Str().push_back('🦀').;
 let (rest, last) = text.split_last()..unwrap().;
@@ -714,8 +720,9 @@ without pulling the source, and makes `drop` skip nothing.
 `fold(initial, f).` calls `f(acc, item).` in order. `cursor.collect(target).`
 calls `target.from_iter(cursor).` and returns its result. Use
 `cursor.collect(std.array).` (or `cursor.collect(array).` with the prelude) to
-collect into an array. Custom structs can provide their own `from_iter`
-function. Bound infinite sources with `take` before collecting into an array.
+collect into an array, or `cursor.collect(str).` to collect characters into a
+string. Custom structs can provide their own `from_iter` function. Bound
+infinite sources with `take` before collecting.
 
 ## I/O actions
 

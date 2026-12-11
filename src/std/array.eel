@@ -1,3 +1,4 @@
+import iter.unfold
 import opt.{ none, some }
 
 let Array = fn() {
@@ -15,6 +16,10 @@ let Array = fn() {
 
     let take = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, true, Array()).;
     let drop = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, false, Array()).;
+
+    let iter = fn() unfold(0u, fn(i) {
+        get(i)..map(fn(x) { (x, i + 1u) }).
+    }).;
 
     unit
 };

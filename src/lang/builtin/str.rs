@@ -16,7 +16,8 @@ pub mod literal {
         env: &Env<'src>,
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
-        let Some(Value::Closure(ctor)) = env.get(CTOR).map(Rc::as_ref) else {
+        let ctor = interp::lookup_binding(env, CTOR, span)?;
+        let Some(Value::Closure(ctor)) = ctor.as_deref() else {
             // Core bundled scopes (such as std.opt) load before std.str.
             // Preserve literal text there for diagnostics without importing Str.
             return Ok(Value::Native(NativeValue::Str(text)));

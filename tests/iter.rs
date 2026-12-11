@@ -1,6 +1,6 @@
 mod common;
 
-use common::{SourceFile, assert_exit};
+use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
 fn pulls_are_lazy_replayable_and_short_circuit() {
@@ -30,17 +30,63 @@ fn finite_sources_preserve_order_and_exhaustion() {
     let source = SourceFile::new(
         "
         import std
-        import std.iter.{ empty, once, range, from_array }
+        import std.iter.{ empty, once, range, from }
         import std.opt.{ Option, None }
 
         let [unit] = once(unit)..take(4u)..to_array().;
         let [] = range(3, -1)..to_array().;
         let [-1, 0, 1] = std.iter.range(-1, 2)..to_array().;
         let Option(None()) = empty()..find(fn(_) { true }).;
-        from_array([4, 2])..fold(0, fn(acc, x) { acc * 10 + x }).
+        from([4, 2])..fold(0, fn(acc, x) { acc * 10 + x }).
         ",
     );
     assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn arrays_provide_replayable_iterators_without_an_import() {
+    let source = SourceFile::new(
+        "
+        let xs = [4].push_back(2).;
+        let cursor = xs.iter().;
+        let [4, 2] = cursor.to_array().;
+        let [4, 2] = cursor.to_array().;
+        let [] = array.Array().iter()..to_array().;
+        cursor.fold(0, fn(acc, x) { acc * 10 + x }).
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn from_calls_iter_on_custom_structs() {
+    let source = SourceFile::new(
+        "
+        import std.iter
+        import std.iter.once
+
+        let Single = fn(value) {
+            let iter = fn() once(value).;
+            unit
+        };
+        let [42] = iter.from(Single(42))..to_array().;
+        42
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn from_reports_a_missing_iter_field() {
+    let source = SourceFile::new(
+        "
+        import std.iter
+
+        let Single = fn(value) unit;
+        iter.from(Single(42)).
+        ",
+    );
+    assert_failure(&source.run(), "Struct has no field `iter`");
 }
 
 #[test]
@@ -51,7 +97,7 @@ fn flatten_drains_inner_iterators_in_order_and_on_demand() {
         import std.opt.{ some, Option, Some }
 
         let empty = iter.empty().;
-        let xs = iter.from_array([empty, iter.range(1, 3)., empty, iter.once(3)., empty])..flatten().;
+        let xs = iter.from([empty, iter.range(1, 3)., empty, iter.once(3)., empty])..flatten().;
         let Option(Some((1, tail))) = xs.next().;
         let [2, 3] = tail.to_array().;
         let [1, 2, 3] = xs.to_array().;

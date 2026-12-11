@@ -40,7 +40,6 @@ pub struct BundledModule {
     pub literal_constructor: Option<(&'static str, &'static str)>,
     pub install_intrinsics: Option<fn(&mut Env<'_>)>,
     pub prepare_body: Option<fn(&mut Expr<'_>)>,
-    pub provides_io: bool,
 }
 
 impl BundledModule {
@@ -53,7 +52,6 @@ impl BundledModule {
             literal_constructor: None,
             install_intrinsics: None,
             prepare_body: None,
-            provides_io: false,
         }
     }
 }
@@ -97,7 +95,6 @@ bundled_modules! {
     Io: "io.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("io")),
         prelude_scope: PreludeScope::NONE,
-        provides_io: true,
     };
     Iter: "iter.eel" { prelude_scope: PreludeScope::CORE_WITH_TUPLE };
     Ops: "ops.eel" {

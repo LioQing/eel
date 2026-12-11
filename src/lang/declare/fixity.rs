@@ -175,6 +175,9 @@ pub enum Value<'src> {
     Closure(Closure<'src>),
     Template(TemplateValue<'src>),
     Struct(Struct<'src>),
+    Module(ModuleRef<'src>),
+    // Only stored in captured environments, never returned to Eel code.
+    Import(ImportedSymbol<'src>),
     Native(NativeValue<'src>),
 }
 
@@ -194,6 +197,16 @@ impl<'src> fmt::Display for Value<'src> {
             Value::Prim(prim) => write!(f, "{prim}"),
             Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
             Value::Native(_) => f.write_str("<native value>"),
+            Value::Import(import) => write!(f, "<import {}>", import.name.value),
+            Value::Module(module) => {
+                let definition = module.definition();
+                let body = &definition.structure().body.value;
+                f.write_str("()")?;
+                if !matches!(body, Expr::Lit(Value::Prim(Prim::Unit))) {
+                    write!(f, " {{ {body} }}")?;
+                }
+                Ok(())
+            }
             Value::Template(value) => write!(f, "{}", value.template),
             Value::Closure(closure) => {
                 let ClosureDef {

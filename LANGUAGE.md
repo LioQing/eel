@@ -427,8 +427,13 @@ Write `unit` explicitly if the module only imports or defines bindings.
 Use `list.` to evaluate the body of an imported namespace explicitly.
 
 Each file is loaded once per run or REPL session, so constructors match
-across imports. `import std.io` and the prelude use the same module. Circular
-imports are an error.
+across imports. `import std.io` and the prelude use the same module. Namespace
+and named imports can form cycles. Import paths and names are checked up front,
+but a module's own imports are resolved to values only when used. This lets
+functions in different modules call each other. Direct named imports in the
+entry file or REPL still load their values up front. If a top-level initializer
+tries to read a value from a module whose declarations are still being
+initialized, evaluation reports a circular initialization error.
 
 Try `cargo run -- examples/imports/main.eel` for a runnable example.
 
@@ -655,6 +660,9 @@ when accessed directly.
 everything after them. Both accept `int` or `uint` counts and clamp them to
 the range from zero to the array length. None of these methods changes `items`.
 
+`items.iter().` returns a lazy iterator over the array in order, equivalent to
+`std.iter.from(items).`. No import is needed to call the method.
+
 ```eel
 import std.array.Array
 
@@ -683,9 +691,12 @@ naturals.map(fn(n) { n * n })..take(5)..to_array().
 // [0, 1, 4, 9, 16]
 ```
 
-Use `empty().`, `once(x).`, `from_array(xs).`, or `range(start, end).` from
-`std.iter` for common sources. `range` takes signed integers, counts up, and
-excludes `end`. For a custom source, `unfold(state, advance).` calls
+Use `empty().`, `once(x).`, `from(xs).`, or `range(start, end).` from
+`std.iter` for common sources. `from(xs).` calls `xs.iter().`, so custom
+structs can provide a zero-argument `iter` function. `range` takes signed
+integers, counts up, and excludes `end`.
+
+For a custom source, `unfold(state, advance).` calls
 `advance(state).` on demand: return `some((item, next_state)).` to yield, or
 `none().` to finish. Use `Iter(step)` directly if the step already returns an
 item paired with an iterator rather than a state value.

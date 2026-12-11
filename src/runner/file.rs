@@ -6,9 +6,9 @@ use std::{
 use chumsky::prelude::*;
 
 use crate::lang::{
-    declare::{Prim, Spanned, Value},
+    declare::{Env, Prim, Spanned, Value},
     diagnostic::Diagnostic,
-    fixity, parse,
+    parse,
 };
 
 use super::{
@@ -63,12 +63,11 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
 
     let arena = typed_arena::Arena::new();
     let mut sources = SourceMap::new(&arena);
-    let path = std::fs::canonicalize(filename).unwrap_or_else(|_| filename.to_path_buf());
-    let source = sources.add(
-        filename.to_string_lossy().into_owned(),
-        SourceOrigin::File(path),
-        src,
+    let origin = SourceOrigin::File(
+        std::fs::canonicalize(filename).unwrap_or_else(|_| filename.to_path_buf()),
     );
+    let name = filename.to_string_lossy().into_owned();
+    let source = sources.add(name.clone(), origin.clone(), src);
     let toks = match source.lex() {
         Ok(toks) => toks,
         Err(errors) => {
@@ -97,11 +96,8 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
     let mut diagnostics = io::stderr().lock();
 
     let mut imports = Imports::new();
-    let (env, specs) = match imports
-        .initial_scope(&mut sources, None)
-        .and_then(|(env, specs)| imports.install(&mut sources, unit.imports, env, specs))
-    {
-        Ok(scope) => scope,
+    let expr = match imports.entry(&mut sources, origin, name, unit) {
+        Ok(expr) => expr,
         Err(error) => {
             sources
                 .write_diagnostics([error], &mut diagnostics)
@@ -110,10 +106,9 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
         }
     };
 
-    let expr = fixity::resolve(unit.body, &specs);
     let result = io_action::eval_and_run(
         &expr,
-        env,
+        Env::new(),
         imports.io_constructors(),
         &mut output,
         &mut diagnostics,

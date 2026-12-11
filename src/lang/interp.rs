@@ -123,6 +123,79 @@ pub fn field_scope<'src>(
         .finish()
 }
 
+pub fn module_bindings<'a, 'src>(
+    module: &'a ModuleDef<'src>,
+    span: Span,
+) -> Result<&'a Env<'src>, Diagnostic> {
+    EvalStack::new()
+        .enter(|_| module_bindings_frame(module, span))
+        .finish()
+}
+
+async fn module_bindings_frame<'a, 'src>(
+    module: &'a ModuleDef<'src>,
+    span: Span,
+) -> Result<&'a Env<'src>, Diagnostic> {
+    if let Some(env) = module.bindings.get() {
+        return Ok(env);
+    }
+    if module.initializing.replace(true) {
+        return Err(Diagnostic::new(
+            span,
+            format!("Circular module initialization of `{}`", module.path),
+        ));
+    }
+
+    let result = EvalFrame::enter_run(|_| field_scope_frame(module.structure())).await;
+    module.initializing.set(false);
+    let (env, _) = result?;
+    Ok(module.bindings.get_or_init(|| env))
+}
+
+async fn module_field<'src>(
+    module: &ModuleRef<'src>,
+    field: &str,
+    span: Span,
+) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+    let module = module.definition();
+    if module.exports.contains_key(field) {
+        let env = module_bindings_frame(&module, span).await?;
+        Ok(Some(Rc::clone(&env[field])))
+    } else {
+        let structure = module.structure();
+        Ok(structure
+            .applied_env
+            .get(field)
+            .filter(|_| structure.initial_fields.contains(&field))
+            .cloned())
+    }
+}
+
+async fn import_frame<'src>(
+    import: &ImportedSymbol<'src>,
+    span: Span,
+) -> Result<Rc<Value<'src>>, Diagnostic> {
+    let module = import.module.definition();
+    let env = module_bindings_frame(&module, span)
+        .await
+        .map_err(|error| error.with_related(import.name.span, "Imported here"))?;
+    Ok(Rc::clone(&env[import.name.value]))
+}
+
+pub fn lookup_binding<'src>(
+    env: &Env<'src>,
+    name: &str,
+    span: Span,
+) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+    match env.get(name).map(Rc::as_ref) {
+        Some(Value::Import(import)) => EvalStack::new()
+            .enter(|_| import_frame(import, span))
+            .finish()
+            .map(Some),
+        _ => Ok(env.get(name).cloned()),
+    }
+}
+
 async fn field_scope_frame<'src>(
     applied: &Struct<'src>,
 ) -> Result<(Env<'src>, std::collections::HashSet<&'src str>), Diagnostic> {
@@ -150,8 +223,14 @@ async fn field_scope_frame<'src>(
     Ok((applied_env, names))
 }
 
-fn definition_id<'src>(name: &str, env: &Env<'src>) -> Option<DefinitionId<'src>> {
-    closure_id(env.get(name)?)
+fn definition_id<'src>(
+    name: &str,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
+    Ok(lookup_binding(env, name, span)?
+        .as_deref()
+        .and_then(closure_id))
 }
 
 fn closure_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
@@ -171,16 +250,21 @@ fn constructor_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
 fn resolve_path<'src>(
     path: &PattPath<'src>,
     env: &Env<'src>,
+    span: Span,
 ) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
-    let Some(mut value) = env.get(path.root).cloned() else {
+    let Some(mut value) = lookup_binding(env, path.root, span)? else {
         return Ok(None);
     };
 
     for field in &path.fields {
-        let Value::Struct(applied) = value.as_ref() else {
-            return Ok(None);
+        let member = match value.as_ref() {
+            Value::Struct(applied) => lookup_field(applied, field)?,
+            Value::Module(module) => EvalStack::new()
+                .enter(|_| module_field(module, field, span))
+                .finish()?,
+            _ => return Ok(None),
         };
-        let Some(member) = lookup_field(applied, field)? else {
+        let Some(member) = member else {
             return Ok(None);
         };
         value = member;
@@ -282,7 +366,7 @@ async fn fill_template<'src>(
         }
         Patt::Lit(v) => v.clone(),
         Patt::FnName(path) => {
-            let constructor = resolve_path(path, env)?.ok_or_else(|| {
+            let constructor = resolve_path(path, env, part.span)?.ok_or_else(|| {
                 Diagnostic::new(part.span, format!("Constructor `{path}` not found"))
             })?;
             if !matches!(constructor.as_ref(), Value::Template(_))
@@ -314,7 +398,7 @@ async fn fill_template<'src>(
             args,
             ..
         }) => {
-            let callee = resolve_path(path, env)?.ok_or_else(|| {
+            let callee = resolve_path(path, env, part.span)?.ok_or_else(|| {
                 Diagnostic::new(part.span, format!("Constructor `{path}` not found"))
             })?;
 
@@ -404,6 +488,10 @@ where
             }
             Ok(value)
         }
+        Value::Module(_) => Err(Diagnostic::new(
+            call_span,
+            format!("Expected a function, but got {callee}. Use `.` to evaluate it"),
+        )),
         Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
             Err(Diagnostic::new(
                 call_span,
@@ -596,10 +684,18 @@ async fn eval_frame<'src>(
                 scope: TemplateScope::Captured(env),
             }),
             Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
-            Expr::Var(x) => env
-                .get(*x)
-                .map(|v| v.as_ref().clone())
-                .ok_or_else(|| Diagnostic::new(expr.span, format!("Variable `{x}` not found")))?,
+            Expr::Var(x) => match env.get(*x).map(Rc::as_ref) {
+                Some(Value::Import(import)) => {
+                    import_frame(import, expr.span).await?.as_ref().clone()
+                }
+                Some(value) => value.clone(),
+                None => {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        format!("Variable `{x}` not found"),
+                    ));
+                }
+            },
             Expr::Tuple(elements) | Expr::Array(elements) => {
                 let mut values = Vec::with_capacity(elements.len());
                 for element in elements {
@@ -639,6 +735,34 @@ async fn eval_frame<'src>(
                 }
                 Value::Struct(applied) if let Some(field) = field => {
                     field_frame(&applied, *field).await?
+                }
+                Value::Module(module) => {
+                    if let Some(field) = field {
+                        module_field(&module, field.value, field.span)
+                            .await?
+                            .ok_or_else(|| {
+                                Diagnostic::new(
+                                    field.span,
+                                    format!("Struct has no field `{}`", field.value),
+                                )
+                            })?
+                            .as_ref()
+                            .clone()
+                    } else {
+                        let module = module.definition();
+                        env = module_bindings_frame(&module, expr.span).await?.clone();
+                        forced_body = Rc::clone(&module.structure().body);
+                        expr = &forced_body;
+                        // The declarations are already in the initialized environment.
+                        loop {
+                            expr = match &expr.value {
+                                Expr::Let(binding) => &binding.body,
+                                Expr::LetRec(group) => &group.body,
+                                _ => break,
+                            };
+                        }
+                        continue;
+                    }
                 }
                 v => {
                     let applied = forceable_struct(v, expr.span)?;

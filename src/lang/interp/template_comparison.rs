@@ -10,9 +10,10 @@ use super::{
 pub(super) fn resolve_tag<'src>(
     tag: &TemplateTag<'src>,
     env: &Env<'src>,
+    span: Span,
 ) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
     match tag {
-        TemplateTag::Named(path) => resolve_path(path, env),
+        TemplateTag::Named(path) => resolve_path(path, env, span),
         TemplateTag::Inline(template) => Ok(Some(Rc::new(Value::Template(TemplateValue {
             template: Rc::clone(template),
             scope: TemplateScope::Captured(env.clone()),
@@ -156,6 +157,7 @@ fn compare_captured_values<'src>(
                 (a, b) => a == b,
             }
         }
+        (Value::Module(a), Value::Module(b)) => a == b,
         (Value::Prim(a), Value::Prim(b)) => a == b,
         (Value::PrimCtor(a), Value::PrimCtor(b)) => a == b,
         (Value::Native(NativeValue::Array(a)), Value::Native(NativeValue::Array(b))) => {
@@ -251,9 +253,9 @@ impl<'src> TemplateComparison<'_, 'src> {
         if l.is_some() || r.is_some() {
             return Ok(l == r && a.fields == b.fields);
         }
-        let a = resolve_path(a, self.left)?
+        let a = resolve_path(a, self.left, spans.0)?
             .ok_or_else(|| Diagnostic::new(spans.0, format!("Variable `{a}` not found")))?;
-        let b = resolve_path(b, self.right)?
+        let b = resolve_path(b, self.right, spans.1)?
             .ok_or_else(|| Diagnostic::new(spans.1, format!("Variable `{b}` not found")))?;
         compare(&a, &b)
     }
@@ -286,7 +288,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         } else {
             (self.right, spans.1, &self.active.left.scope)
         };
-        let named = resolve_path(named, env)?
+        let named = resolve_path(named, env, span)?
             .ok_or_else(|| Diagnostic::new(span, format!("Variable `{named}` not found")))?;
         let Value::Template(named) = named.as_ref() else {
             return Ok(false);

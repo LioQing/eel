@@ -4,7 +4,7 @@ use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
 use super::{
     constructor_id, definition_id, eval_guard, field_scope, insert_bindings,
-    insert_recursive_bindings, resolve_path, same_constructor,
+    insert_recursive_bindings, module_bindings, resolve_path, same_constructor,
     template_comparison::{resolve_tag, same_template_tag},
     validated_binding,
 };
@@ -14,7 +14,7 @@ fn union_constructor<'src>(
     span: Span,
     env: &Env<'src>,
 ) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
-    resolve_path(path, env)?
+    resolve_path(path, env, span)?
         .map(|value| {
             constructor_id(&value).ok_or_else(|| {
                 Diagnostic::new(
@@ -161,8 +161,9 @@ fn match_fields<'a, 'src: 'a, T>(
 
 fn match_members<'src>(
     members: &Option<MemberPatts<'src>>,
-    applied: Option<&Struct<'src>>,
+    value: &Value<'src>,
     env: &Env<'src>,
+    span: Span,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     let Some(members) = members else {
         return Some(Ok(vec![]));
@@ -172,12 +173,23 @@ fn match_members<'src>(
         return Some(Ok(vec![]));
     }
 
-    let Some(applied) = applied else {
-        // Primitives have no destructurable members.
-        return members.fields.is_empty().then(|| Ok(vec![]));
+    let fields = match value {
+        Value::Struct(applied) => field_scope(applied),
+        Value::Module(module) => {
+            let module = module.definition();
+            module_bindings(&module, span).map(|env| {
+                let names = module
+                    .exports
+                    .keys()
+                    .copied()
+                    .chain(module.structure().initial_fields.iter().copied())
+                    .collect();
+                (env.clone(), names)
+            })
+        }
+        _ => return members.fields.is_empty().then(|| Ok(vec![])),
     };
-
-    let (scope, names) = match field_scope(applied) {
+    let (scope, names) = match fields {
         Ok(scope) => scope,
         Err(err) => return Some(Err(err)),
     };
@@ -212,7 +224,7 @@ fn match_signature_fields<'src>(
     };
 
     for (q, i) in fields {
-        if !match_signature(&q.value, &declared[i].value, env, scope)? {
+        if !match_signature(&q.value, &declared[i].value, env, scope, q.span)? {
             return Ok(false);
         }
     }
@@ -241,7 +253,7 @@ fn match_closure_signature<'src>(
             });
         }
 
-        if !match_signature(&q.value, &params[i].value, env, &scope)? {
+        if !match_signature(&q.value, &params[i].value, env, &scope, q.span)? {
             return Ok(false);
         }
 
@@ -256,8 +268,9 @@ fn match_signature<'src>(
     declared: &Patt<'src>,
     env: &Env<'src>,
     scope: &Env<'src>,
+    span: Span,
 ) -> Result<bool, Diagnostic> {
-    match_signature_branch(query, declared, env, scope, false)
+    match_signature_branch(query, declared, env, scope, span, false)
 }
 
 fn match_signature_branch<'src>(
@@ -265,16 +278,17 @@ fn match_signature_branch<'src>(
     declared: &Patt<'src>,
     env: &Env<'src>,
     scope: &Env<'src>,
+    span: Span,
     constructor_checked: bool,
 ) -> Result<bool, Diagnostic> {
     let paths_match = |q: &PattPath<'src>,
                        d: &PattPath<'src>,
                        compare: fn(&Value<'src>, &Value<'src>) -> Result<bool, Diagnostic>|
      -> Result<bool, Diagnostic> {
-        let Some(q) = resolve_path(q, env)? else {
+        let Some(q) = resolve_path(q, env, span)? else {
             return Ok(false);
         };
-        let Some(d) = resolve_path(d, scope)? else {
+        let Some(d) = resolve_path(d, scope, span)? else {
             return Ok(false);
         };
         compare(&q, &d)
@@ -294,7 +308,7 @@ fn match_signature_branch<'src>(
             let Some((_, decl)) = fields.iter().find(|(other, _)| name == other) else {
                 return Ok(false);
             };
-            if !match_signature(&patt.value, &decl.value, env, scope)? {
+            if !match_signature(&patt.value, &decl.value, env, scope, patt.span)? {
                 return Ok(false);
             }
         }
@@ -304,12 +318,17 @@ fn match_signature_branch<'src>(
 
     Ok(match (query, declared) {
         (Patt::Wildcard, _) => true,
-        (_, Patt::Alias(alias)) => {
-            match_signature_branch(query, &alias.patt.value, env, scope, constructor_checked)?
-        }
+        (_, Patt::Alias(alias)) => match_signature_branch(
+            query,
+            &alias.patt.value,
+            env,
+            scope,
+            span,
+            constructor_checked,
+        )?,
         (Patt::Or(alts), _) => {
             for p in alts {
-                if match_signature(&p.value, declared, env, scope)? {
+                if match_signature(&p.value, declared, env, scope, p.span)? {
                     return Ok(true);
                 }
             }
@@ -320,15 +339,15 @@ fn match_signature_branch<'src>(
             d,
             |path, span| union_constructor(path, span, env),
             |path, span| union_constructor(path, span, scope),
-            |q, d| match_signature_branch(&q.value, &d.value, env, scope, true),
+            |q, d| match_signature_branch(&q.value, &d.value, env, scope, q.span, true),
         )?,
         (Patt::Lit(q), Patt::Lit(d)) => q == d,
         (Patt::Str(q), Patt::Str(d)) => q == d,
         (Patt::TemplateTag(q), Patt::TemplateTag(d)) => {
-            let Some(q) = resolve_tag(q, env)? else {
+            let Some(q) = resolve_tag(q, env, span)? else {
                 return Ok(false);
             };
-            let Some(d) = resolve_tag(d, scope)? else {
+            let Some(d) = resolve_tag(d, scope, span)? else {
                 return Ok(false);
             };
             same_template_tag(&q, &d)?
@@ -366,10 +385,16 @@ fn match_patt_branch<'src>(
     env: &Env<'src>,
     constructor_checked: bool,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
+    let literal_constructor =
+        |name, applied: &Struct<'src>| match definition_id(name, env, patt.span) {
+            Ok(id) if id == Some(applied.ctor) => Some(Ok(())),
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        };
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
         (Patt::TemplateTag(tag), Value::Template(_)) => {
-            let matched = resolve_tag(tag, env)
+            let matched = resolve_tag(tag, env, patt.span)
                 .transpose()?
                 .and_then(|tag| same_template_tag(&tag, value));
             match matched {
@@ -379,7 +404,7 @@ fn match_patt_branch<'src>(
             }
         }
         (Patt::FnName(path), v) => {
-            let constructor = resolve_path(path, env).transpose()?;
+            let constructor = resolve_path(path, env, patt.span).transpose()?;
             Some(match constructor {
                 Ok(ctor) if same_constructor(&ctor, v) => Ok(vec![]),
                 Ok(_) => return None,
@@ -393,7 +418,7 @@ fn match_patt_branch<'src>(
             let fields = align_fields(query, value.template.params.len())?;
             let scope = value.definition_scope();
             for (q, _) in fields {
-                match match_signature(&q.value, &Patt::Wildcard, env, &scope) {
+                match match_signature(&q.value, &Patt::Wildcard, env, &scope, q.span) {
                     Ok(true) => (),
                     Ok(false) => return None,
                     Err(err) => return Some(Err(err)),
@@ -409,11 +434,11 @@ fn match_patt_branch<'src>(
             }
         }
         (Patt::Lit(p), v) if p == v => Some(Ok(vec![])),
-        (Patt::Str(text), Value::Struct(applied))
-            if definition_id(builtin::str::literal::CTOR, env)? == applied.ctor
-                && builtin::str::contents(applied) == Some(text.as_str()) =>
-        {
-            Some(Ok(vec![]))
+        (Patt::Str(text), Value::Struct(applied)) => {
+            if let Err(error) = literal_constructor(builtin::str::literal::CTOR, applied)? {
+                return Some(Err(error));
+            }
+            (builtin::str::contents(applied) == Some(text.as_str())).then(|| Ok(vec![]))
         }
         (Patt::Var(binder), _) => Some(
             validated_binding(*binder, Rc::clone(value), patt.span).map(|binding| vec![binding]),
@@ -448,15 +473,17 @@ fn match_patt_branch<'src>(
                 }),
             )
         }
-        (Patt::Tuple(patterns), Value::Struct(applied))
-            if definition_id(builtin::tuple::literal::CTOR, env)? == applied.ctor =>
-        {
+        (Patt::Tuple(patterns), Value::Struct(applied)) => {
+            if let Err(error) = literal_constructor(builtin::tuple::literal::CTOR, applied)? {
+                return Some(Err(error));
+            }
             match_fields(patterns, builtin::tuple::contents(applied)?, |v| v, env)
         }
         (Patt::Tuple(patterns), Value::Prim(Prim::Unit)) => match_fields(patterns, &[], |v| v, env),
-        (Patt::Array(patterns), Value::Struct(applied))
-            if definition_id(builtin::array::literal::CTOR, env)? == applied.ctor =>
-        {
+        (Patt::Array(patterns), Value::Struct(applied)) => {
+            if let Err(error) = literal_constructor(builtin::array::literal::CTOR, applied)? {
+                return Some(Err(error));
+            }
             let elements = builtin::array::contents(applied)?;
             let fields = align_sequence(patterns, elements.len())?;
             collect_field_bindings(fields, |(patt, pos)| match pos {
@@ -475,17 +502,12 @@ fn match_patt_branch<'src>(
         }
         (Patt::Struct(patt), _) => {
             let callee = if !constructor_checked && let Some(path) = &patt.path {
-                match resolve_path(path, env) {
+                match resolve_path(path, env, patt.args.span) {
                     Ok(value) => Some(value?),
                     Err(err) => return Some(Err(err)),
                 }
             } else {
                 None
-            };
-
-            let applied = match value.as_ref() {
-                Value::Struct(s) => Some(s),
-                _ => None,
             };
 
             let args = if let Some(Value::Template(value_def)) = callee.as_deref() {
@@ -520,6 +542,7 @@ fn match_patt_branch<'src>(
                     {
                         (s.ctor, s.args.as_ref())
                     }
+                    Value::Module(module) => (module.definition().structure().ctor, &[][..]),
                     Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..]),
                     _ => return None,
                 };
@@ -533,7 +556,7 @@ fn match_patt_branch<'src>(
                 match_fields(&patt.args.value, args, |arg| &arg.value, env)?
             };
 
-            let members = match_members(&patt.members, applied, env)?;
+            let members = match_members(&patt.members, value, env, patt.args.span)?;
 
             Some(args.and_then(|mut args| {
                 args.extend(members?);

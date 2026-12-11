@@ -24,7 +24,8 @@ pub mod literal {
         env: &Env<'src>,
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
-        let Some(Value::Closure(ctor)) = env.get(CTOR).map(Rc::as_ref) else {
+        let ctor = interp::lookup_binding(env, CTOR, span)?;
+        let Some(Value::Closure(ctor)) = ctor.as_deref() else {
             return Err(Diagnostic::new(span, "Tuple constructor unavailable"));
         };
 

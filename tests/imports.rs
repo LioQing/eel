@@ -453,12 +453,101 @@ fn import_is_reserved_and_mod_is_an_identifier() {
 }
 
 #[test]
-fn circular_imports_are_rejected_before_the_program_runs() {
+fn namespaces_can_be_used_and_traversed_across_an_import_cycle() {
     let project = Project::new();
-    project.write("a.eel", "import b\nlet value = 42;\nunit");
-    project.write("b.eel", "import a\nunit");
+    project.write(
+        "a.eel",
+        "import b\nlet start = fn() b.finish().;\nlet value = 42;\nunit",
+    );
+    project.write("b.eel", "import a\nlet finish = fn() a.value;\nunit");
+    project.write("main.eel", "import a.b.a.start\nstart().");
+    assert_exit(&project.run("main.eel"), 42, "", "");
+    assert_success(
+        &project.repl("import a\nlet b = a.b\nb.finish().\n"),
+        "42\n",
+        "",
+    );
+}
+
+#[test]
+fn named_imports_in_a_cycle_preserve_fixity_and_constructor_identity() {
+    let project = Project::new();
+    project.write(
+        "a.eel",
+        "import b.{ finish, + }\n\
+         let Token = fn(x) unit;\n\
+         let start = fn() finish(Token(2 + 4 * 7)).;\nunit",
+    );
+    project.write(
+        "b.eel",
+        "import a.Token\n\
+         let { opl 90 + = fn(a, b) a.add(b). }\n\
+         let finish = fn(Token(x)) x;\nunit",
+    );
+    project.write("main.eel", "import a.start\nstart().");
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
+fn importing_the_entry_file_preserves_constructor_identity() {
+    let project = Project::new();
+    project.write(
+        "peer.eel",
+        "import main.Token\nlet make = fn() Token(42);\nunit",
+    );
+    project.write(
+        "main.eel",
+        "import peer.make\nlet Token = fn(x) unit;\ncase make(). { Token(x) => x }",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
+fn circular_initializers_fail_when_their_values_are_requested() {
+    let project = Project::new();
+    project.write("a.eel", "import b.value\nlet value = value;\nunit");
+    project.write("b.eel", "import a\nlet value = a.value;\nunit");
+    project.write("main.eel", "import a\n42");
+    assert_exit(&project.run("main.eel"), 42, "", "");
+
+    project.write("main.eel", "import a.value\nio.print(value).");
+    let output = project.run("main.eel");
+    assert_failure(&output, "Circular module initialization");
+    assert!(output.stdout.is_empty());
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("b.eel:2:"));
+    assert!(diagnostics.contains("Imported here"));
+}
+
+#[test]
+fn imports_in_a_cycle_are_still_checked_before_evaluation() {
+    let project = Project::new();
+    project.write("a.eel", "import b\nunit");
+    project.write("b.eel", "import a.missing\nunit");
     project.write("main.eel", "import a\nio.print(42).");
-    assert_failure(&project.run("main.eel"), "Circular module import");
+    let output = project.run("main.eel");
+    assert_failure(&output, "Module does not export `missing`");
+    assert!(output.stdout.is_empty());
+
+    // A failed link must not make a half-linked namespace usable in the REPL.
+    let output = project.repl("import a\nimport a\n42\n");
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("Module does not export `missing`"));
+    assert!(diagnostics.contains("<repl:1>"));
+    assert!(diagnostics.contains("<repl:2>"));
+    assert_eq!(output.stdout, b"42\n");
+}
+
+#[test]
+fn submodule_paths_cannot_be_defined_only_in_terms_of_each_other() {
+    let project = Project::new();
+    project.write("a.eel", "import b.child\nunit");
+    project.write("b.eel", "import a.child\nunit");
+    project.write("main.eel", "import a.child\nunit");
+    assert_failure(
+        &project.run("main.eel"),
+        "Circular submodule path for `child`",
+    );
 }
 
 #[test]

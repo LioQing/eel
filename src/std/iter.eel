@@ -79,9 +79,7 @@ let unfold = fn(state, advance @ fn(_)) Iter(fn() {
     result.map(fn((x, state)) { (x, unfold(state, advance).) }).
 });
 
-let from_array = fn(xs @ Array()) unfold(0u, fn(i) {
-    xs.get(i)..map(fn(x) { (x, i + 1u) }).
-}).;
+let from = fn(xs @ _(..)) xs.iter().;
 
 let range = fn(start @ Int(), end @ Int()) unfold(start, fn(i) {
     if i < end { some((i, i + 1)). } else { none(). }

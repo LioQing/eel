@@ -75,6 +75,54 @@ fn str_reads_and_slices_by_unicode_scalar_with_clamped_counts() {
 }
 
 #[test]
+fn str_checks_emptiness_and_searches_for_chars_and_substrings() {
+    let source = SourceFile::new(
+        r#"
+        let text = "é🦀z";
+        let (true, false) = (str.new()..is_empty()., text.is_empty().);
+        let (true, true, false, false) =
+            (text.contains('🦀')., text.contains("🦀z")., text.contains('a')., text.contains("éz").);
+        let (true, true, false) =
+            (text.starts_with('é')., text.starts_with("é🦀")., text.starts_with("🦀").);
+        let (true, true, false) =
+            (text.ends_with('z')., text.ends_with("🦀z")., text.ends_with('🦀').);
+        let (true, true, true, false) =
+            ("".contains("")., text.starts_with("")., text.ends_with("")., "".contains('é').);
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn str_concat_returns_a_new_string() {
+    let source = SourceFile::new(
+        r#"
+        let left = "é";
+        let right = str.new()..push_back('🦀').;
+        let joined = left.concat(right).;
+        let ("é🦀", "é", "🦀", "é🦀", "é🦀") =
+            (joined, left, right, "".concat(joined)., joined.concat("").);
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn str_search_and_concat_reject_wrong_argument_types_at_application() {
+    for (method, argument) in [
+        ("contains", "42"),
+        ("starts_with", "42"),
+        ("ends_with", "42"),
+        ("concat", "'x'"),
+    ] {
+        let source = SourceFile::new(format!(r#""".{method}({argument})"#));
+        assert_failure(&source.run(), &format!("did not match value {argument}"));
+    }
+}
+
+#[test]
 fn str_iter_yields_unicode_scalars_in_order_and_replays() {
     let source = SourceFile::new(
         r#"

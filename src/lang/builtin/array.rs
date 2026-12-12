@@ -117,6 +117,42 @@ pub fn install(env: &mut Env<'_>) {
         ),
     );
     env.insert_mut(
+        "__array_is_empty",
+        intrinsic(
+            "__array_is_empty",
+            Env::new(),
+            &["data"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                Ok(Value::Prim(Prim::Bool(elements.is_empty())))
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__array_concat",
+        intrinsic(
+            "__array_concat",
+            Env::new(),
+            &["data", "other", "result"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                let other = match env["other"].as_ref() {
+                    Value::Struct(other) => contents(other),
+                    _ => None,
+                }
+                .ok_or_else(|| Diagnostic::new(expr.span, "Expected an Array"))?;
+                let updated = if elements.is_empty() {
+                    other.clone()
+                } else {
+                    let mut updated = elements.clone();
+                    updated.extend(other.iter().cloned());
+                    updated
+                };
+                with_backing(env.get("result"), updated, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
         "__array_push",
         intrinsic(
             "__array_push",

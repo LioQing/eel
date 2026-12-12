@@ -3,6 +3,9 @@ import opt.{ none, some }
 
 let Array = fn() {
     let len = fn() __array_len(__array_data).;
+    let is_empty = fn() __array_is_empty(__array_data).;
+
+    let concat = fn(other @ Array()) __array_concat(__array_data, other, Array()).;
 
     let push_back = fn(value) __array_push(__array_data, value, false, Array()).;
     let push_front = fn(value) __array_push(__array_data, value, true, Array()).;
@@ -20,6 +23,8 @@ let Array = fn() {
     let iter = fn() unfold(0u, fn(i) {
         get(i)..map(fn(x) { (x, i + 1u) }).
     }).;
+
+    let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
 
     unit
 };

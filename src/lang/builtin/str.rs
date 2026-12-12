@@ -63,6 +63,22 @@ fn char_value<'src>(c: char) -> Rc<Value<'src>> {
     Rc::new(Value::Prim(Prim::Char(c)))
 }
 
+fn search<'src>(
+    env: &Env<'src>,
+    span: Span,
+    matches: impl FnOnce(&str, &str) -> bool,
+) -> Result<Value<'src>, Diagnostic> {
+    let text = require_backing(env.get("data"), span)?;
+    let mut buf = [0; 4];
+    let needle = match env["needle"].as_ref() {
+        Value::Prim(Prim::Char(c)) => Some(&*c.encode_utf8(&mut buf)),
+        Value::Struct(needle) => contents(needle),
+        _ => None,
+    }
+    .ok_or_else(|| Diagnostic::new(span, "Expected a Char or Str"))?;
+    Ok(Value::Prim(Prim::Bool(matches(text, needle))))
+}
+
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
     // The bundled wrapper supplies a fresh Str() so the result has the same
@@ -94,6 +110,59 @@ pub fn install(env: &mut Env<'_>) {
             Expr::Builtin(|expr, env| {
                 let text = require_backing(env.get("data"), expr.span)?;
                 Ok(Value::Prim(Prim::Uint(text.chars().count() as u64)))
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_is_empty",
+        intrinsic(
+            "__str_is_empty",
+            Env::new(),
+            &["data"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                Ok(Value::Prim(Prim::Bool(text.is_empty())))
+            }),
+        ),
+    );
+    for (name, body) in [
+        (
+            "__str_contains",
+            Expr::Builtin(|expr, env| search(env, expr.span, |text, needle| text.contains(needle))),
+        ),
+        (
+            "__str_starts_with",
+            Expr::Builtin(|expr, env| {
+                search(env, expr.span, |text, needle| text.starts_with(needle))
+            }),
+        ),
+        (
+            "__str_ends_with",
+            Expr::Builtin(|expr, env| {
+                search(env, expr.span, |text, needle| text.ends_with(needle))
+            }),
+        ),
+    ] {
+        env.insert_mut(name, intrinsic(name, Env::new(), &["data", "needle"], body));
+    }
+    env.insert_mut(
+        "__str_concat",
+        intrinsic(
+            "__str_concat",
+            Env::new(),
+            &["data", "other", "template"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let other = match env["other"].as_ref() {
+                    Value::Struct(other) => contents(other),
+                    _ => None,
+                }
+                .ok_or_else(|| Diagnostic::new(expr.span, "Expected a Str"))?;
+                with_backing(
+                    env.get("template").map(Rc::as_ref),
+                    [text, other].concat(),
+                    expr.span,
+                )
             }),
         ),
     );

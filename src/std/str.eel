@@ -3,6 +3,12 @@ import opt.{ none, some }
 
 let Str = fn() {
     let len = fn() __str_len(__str_data).;
+    let is_empty = fn() __str_is_empty(__str_data).;
+
+    let contains = fn(needle @ (Char() | Str())) __str_contains(__str_data, needle).;
+    let starts_with = fn(prefix @ (Char() | Str())) __str_starts_with(__str_data, prefix).;
+    let ends_with = fn(suffix @ (Char() | Str())) __str_ends_with(__str_data, suffix).;
+    let concat = fn(other @ Str()) __str_concat(__str_data, other, Str()).;
 
     let push_back = fn(c @ Char()) __str_push(__str_data, c, false, Str()).;
     let push_front = fn(c @ Char()) __str_push(__str_data, c, true, Str()).;

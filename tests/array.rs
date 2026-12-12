@@ -65,6 +65,65 @@ fn array_reads_and_slices_with_clamped_counts() {
 }
 
 #[test]
+fn array_checks_emptiness_and_contains_uses_element_eq() {
+    let source = SourceFile::new(
+        r#"
+        let Tag = fn(value) {
+            let eq = fn(other) { value == other };
+            unit
+        };
+        let items = [1, 42];
+        let (true, false, false) = (array.new()..is_empty()., items.is_empty()., [].contains("x").);
+        let (true, false) = (items.contains(42)., items.contains(7).);
+        let true = [Tag(1), Tag(42), "no eq"].contains(42).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn array_contains_propagates_equality_errors() {
+    for (program, diagnostic) in [
+        (r#"["x"].contains("x")."#, "Struct has no field `eq`"),
+        (
+            "[42].contains(42u).",
+            "Cannot compare 42 and 42u for equality",
+        ),
+        (
+            "let Tag = fn(eq) unit; [Tag(fn(_) 1)].contains(1).",
+            "Expected a boolean condition, but got 1",
+        ),
+    ] {
+        assert_failure(&SourceFile::new(program).run(), diagnostic);
+    }
+}
+
+#[test]
+fn array_concat_preserves_order_and_the_original_arrays() {
+    let source = SourceFile::new(
+        r#"
+        let left = [unit, 42];
+        let right = array.new()..push_back(true).;
+        let joined = left.concat(right).;
+        let ([unit, 42, true], [unit, 42], [true], [unit, 42, true], [unit, 42, true]) =
+            (joined, left, right, [].concat(joined)., joined.concat([]).);
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn array_concat_requires_an_array_at_application() {
+    let source = SourceFile::new("[].concat(unit)");
+    assert_failure(
+        &source.run(),
+        "Pattern other @ Array() did not match value unit",
+    );
+}
+
+#[test]
 fn array_constructors_reject_the_old_tag_argument() {
     for (program, diagnostic) in [
         (

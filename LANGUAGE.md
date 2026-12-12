@@ -606,6 +606,12 @@ grapheme clusters. `text.len().` returns the count as a `uint`.
 `text.push_front(c).` and `text.push_back(c).` return new strings with `c`
 added at the start or end.
 
+`text.is_empty().` tests whether the string has no characters.
+`text.contains(needle).`, `text.starts_with(prefix).`, and
+`text.ends_with(suffix).` accept either a `char` or a `Str` and match exact
+contents. An empty string matches in all three methods, even on empty text.
+`text.concat(other).` returns a new string with `other` appended.
+
 `text.split_first().` returns `Option(Some((first, rest)))`, and
 `text.split_last().` returns `Option(Some((rest, last)))`. Both return
 `Option(None())` on empty strings. `text.first().` and `text.last().` return
@@ -648,11 +654,18 @@ a tuple.
 Use `array.Array()` or `array.new().` to construct an empty array. The prelude
 provides the `array` namespace; import `std.array.{ Array, new }` to use the
 names directly. As a pattern, `Array()` matches any array, not just an empty
-one. Use `[]` to test for emptiness.
+one. Use `[]` or `items.is_empty().` to test for emptiness.
 
 `items.len().` returns the element count as a `uint`. `items.push_front(value).`
 and `items.push_back(value).` return new arrays with `value` added at the
 start or end.
+
+`items.contains(value).` tests `element == value` in order and stops at the
+first match. Each element it visits must have an `eq` method that accepts
+`value` and returns a boolean. Comparison errors propagate. An empty array
+returns `false` without comparing anything.
+`items.concat(other).` returns a new array with the elements of `items`
+followed by those of `other`, leaving both originals unchanged.
 
 `items.split_first().` returns `Option(Some((first, rest)))`, and
 `items.split_last().` returns `Option(Some((rest, last)))`. Both return

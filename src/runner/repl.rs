@@ -312,6 +312,69 @@ mod tests {
     }
 
     #[test]
+    fn primitive_to_str_returns_a_regular_str() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        submit(&mut session, "import std.str.Str").unwrap();
+        assert_result(
+            &mut session,
+            r#"let str = unit;
+               let render = '🦀'.to_str;
+               let text @ Str() = render()..concat(42u.to_str().).;
+               case (text, -42.to_str()., 2.5.to_str()., true.to_str()., unit.to_str()., '\n'.to_str().) {
+                   ("🦀42", "-42", "2.5", "true", "unit", "\n") => 42
+               }"#,
+            42,
+        );
+    }
+
+    #[test]
+    fn primitive_fallible_methods_return_regular_options() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        assert_result(&mut session, "40.checked_add(2)..unwrap().", 42);
+        submit(&mut session, "import std.opt.{ Option, Some, None }").unwrap();
+        for (expression, expected) in [
+            ("40.checked_add(2).", "Option(Some(42))"),
+            ("-40.checked_sub(2).", "Option(Some(-42))"),
+            ("-21.checked_mul(2).", "Option(Some(-42))"),
+            ("-85.checked_div(2).", "Option(Some(-42))"),
+            ("40u.checked_add(2u).", "Option(Some(42u))"),
+            ("44u.checked_sub(2u).", "Option(Some(42u))"),
+            ("21u.checked_mul(2u).", "Option(Some(42u))"),
+            ("85u.checked_div(2u).", "Option(Some(42u))"),
+            ("9223372036854775807.checked_add(1).", "Option(None())"),
+            (
+                "(-9223372036854775807 - 1).checked_sub(1).",
+                "Option(None())",
+            ),
+            ("9223372036854775807.checked_mul(2).", "Option(None())"),
+            (
+                "(-9223372036854775807 - 1).checked_div(-1).",
+                "Option(None())",
+            ),
+            ("1.checked_div(0).", "Option(None())"),
+            ("18446744073709551615u.checked_add(1u).", "Option(None())"),
+            ("0u.checked_sub(1u).", "Option(None())"),
+            ("18446744073709551615u.checked_mul(2u).", "Option(None())"),
+            ("1u.checked_div(0u).", "Option(None())"),
+            ("'1'.to_digit(2).", "Option(Some(1u))"),
+            ("'F'.to_digit(16u).", "Option(Some(15u))"),
+            ("'z'.to_digit(36).", "Option(Some(35u))"),
+            ("'z'.to_digit(35).", "Option(None())"),
+            ("'８'.to_digit(10).", "Option(None())"),
+        ] {
+            assert_result(
+                &mut session,
+                &format!(
+                    "let some = unit; let none = unit; case {expression} {{ {expected} => 42 }}"
+                ),
+                42,
+            );
+        }
+    }
+
+    #[test]
     fn test_session_persists_bindings_and_last_successful_expression() {
         let arena = Arena::new();
         let mut session = new_session(&arena);

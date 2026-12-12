@@ -119,6 +119,12 @@ bundled_modules! {
 }
 
 impl BundledId {
+    pub const PRIMITIVE_SUPPORT: &[(Self, &str, &str)] = &[
+        (Self::Str, builtin::prim::STR_CTOR, "Str"),
+        (Self::Opt, builtin::prim::OPTION_SOME, "some"),
+        (Self::Opt, builtin::prim::OPTION_NONE, "none"),
+    ];
+
     pub fn find(directory: &str, name: &str) -> Option<Self> {
         let file = format!("{directory}/{name}.eel");
         let index = format!("{directory}/{name}/mod.eel");

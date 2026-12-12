@@ -133,3 +133,121 @@ fn test_unknown_primitive_members_report_the_field_name() {
     let diagnostic = assert_error(source, "Primitive type `int` has no field `missing`");
     assert_eq!(&source[diagnostic.primary_span.into_range()], "missing");
 }
+
+#[test]
+fn test_integer_utility_methods() {
+    for (source, expected) in [
+        ("-42.abs().", Prim::Int(42)),
+        ("-10.signum().", Prim::Int(-1)),
+        ("0.signum().", Prim::Int(0)),
+        ("10.signum().", Prim::Int(1)),
+        ("-7.rem_euclid(3).", Prim::Int(2)),
+        ("-7.rem_euclid(-3).", Prim::Int(2)),
+        ("3.min(-1).", Prim::Int(-1)),
+        ("3.max(-1).", Prim::Int(3)),
+        ("-1.clamp(0, 3).", Prim::Int(0)),
+        ("1.clamp(0, 3).", Prim::Int(1)),
+        ("4.clamp(0, 3).", Prim::Int(3)),
+        ("3u.min(1u).", Prim::Uint(1)),
+        ("3u.max(1u).", Prim::Uint(3)),
+        ("0u.clamp(1u, 3u).", Prim::Uint(1)),
+        ("2u.clamp(1u, 3u).", Prim::Uint(2)),
+        ("4u.clamp(1u, 3u).", Prim::Uint(3)),
+    ] {
+        assert_eq!(eval(source).unwrap(), Value::Prim(expected), "{source}");
+    }
+}
+
+#[test]
+fn test_float_utility_methods() {
+    for (source, expected) in [
+        ("-1.2.floor().", Prim::Float(-2.0)),
+        ("-1.2.ceil().", Prim::Float(-1.0)),
+        ("-1.5.round().", Prim::Float(-2.0)),
+        ("1.5.round().", Prim::Float(2.0)),
+        ("-1.2.abs().", Prim::Float(1.2)),
+        ("9.0.sqrt().", Prim::Float(3.0)),
+        ("-0.0.signum().", Prim::Float(-1.0)),
+        ("0.0.signum().", Prim::Float(1.0)),
+        ("(-1.0.sqrt().).signum()..is_nan().", Prim::Bool(true)),
+        ("-1e999.signum().", Prim::Float(-1.0)),
+        ("1.0.is_finite().", Prim::Bool(true)),
+        ("1e999.is_finite().", Prim::Bool(false)),
+        ("(-1.0.sqrt().).is_finite().", Prim::Bool(false)),
+        ("1e999.is_nan().", Prim::Bool(false)),
+        ("4.0.min(3.0).", Prim::Float(3.0)),
+        ("4.0.max(3.0).", Prim::Float(4.0)),
+        ("4.0.min(-1.0.sqrt().).", Prim::Float(4.0)),
+        ("-1.0.sqrt()..max(4.0).", Prim::Float(4.0)),
+        (
+            "-1.0.sqrt()..min(-1.0.sqrt().)..is_nan().",
+            Prim::Bool(true),
+        ),
+        ("0.0.clamp(1.0, 3.0).", Prim::Float(1.0)),
+        ("2.0.clamp(1.0, 3.0).", Prim::Float(2.0)),
+        ("4.0.clamp(1.0, 3.0).", Prim::Float(3.0)),
+        ("2.0.clamp(3.0, 3.0).", Prim::Float(3.0)),
+        ("-1.0.sqrt()..clamp(1.0, 3.0)..is_nan().", Prim::Bool(true)),
+    ] {
+        assert_eq!(eval(source).unwrap(), Value::Prim(expected), "{source}");
+    }
+}
+
+#[test]
+fn test_character_classification() {
+    for (source, expected) in [
+        ("'\\n'.is_whitespace().", true),
+        ("'\\0'.is_whitespace().", false),
+        ("'λ'.is_alphabetic().", true),
+        ("'🦀'.is_alphabetic().", false),
+        ("'8'.is_ascii_digit().", true),
+        ("'８'.is_ascii_digit().", false),
+    ] {
+        assert_eq!(
+            eval(source).unwrap(),
+            Value::Prim(Prim::Bool(expected)),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn test_primitive_utilities_report_invalid_inputs_when_forced() {
+    for (source, message) in [
+        ("(-9223372036854775807 - 1).abs().", "Integer overflow"),
+        (
+            "(-9223372036854775807 - 1).rem_euclid(-1).",
+            "Integer overflow",
+        ),
+        ("3.rem_euclid(0).", "Zero divisor"),
+        ("1.min(2u).", "Expected two numbers of the same type"),
+        ("true.max(false).", "Expected two numbers of the same type"),
+        (
+            "1.clamp(2.0, 3.0).",
+            "Expected three numbers of the same type",
+        ),
+        ("1.clamp(3, 2).", "min <= max"),
+        ("1u.clamp(3u, 2u).", "min <= max"),
+        ("1.0.clamp(3.0, 2.0).", "min <= max"),
+        ("1.0.clamp(-1.0.sqrt()., 2.0).", "min <= max"),
+        ("1.0.clamp(0.0, -1.0.sqrt().).", "min <= max"),
+        (
+            "1.checked_add(2u).",
+            "Expected two integers of the same type",
+        ),
+        ("'1'.to_digit(10.0).", "Expected an integer radix"),
+        ("'1'.to_digit(-1).", "radix for `to_digit` to be in 2..=36"),
+        ("'1'.to_digit(37u).", "radix for `to_digit` to be in 2..=36"),
+        (
+            "'1'.to_digit(18446744073709551615u).",
+            "radix for `to_digit` to be in 2..=36",
+        ),
+    ] {
+        assert_error(source, message);
+    }
+    assert_returned("let pending = 1.clamp(3, 2); 42", 42);
+
+    let source = "1.clamp(3, 2).";
+    let diagnostic = assert_error(source, "min <= max");
+    assert_eq!(&source[diagnostic.primary_span.into_range()], "1.clamp");
+}

@@ -1,5 +1,5 @@
 pub mod array;
-mod prim;
+pub mod prim;
 mod spans;
 pub mod str;
 pub mod tuple;
@@ -8,7 +8,6 @@ use std::rc::Rc;
 
 use super::{declare::*, diagnostic::Diagnostic, interp};
 
-pub use prim::eval_primitive_field;
 pub use spans::{mark_operator_forwarders, with_span};
 
 pub fn env<'src>() -> Env<'src> {
@@ -74,12 +73,15 @@ fn wrap_option<'src>(
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
     if let Some(value) = value {
-        let Some(some) = env.get("some").filter(|v| v.arity() == Some(1)) else {
+        let Some(some) =
+            interp::lookup_binding(env, "some", span)?.filter(|v| v.arity() == Some(1))
+        else {
             return Err(Diagnostic::new(span, "Expected an Option wrapper"));
         };
-        interp::eval_unary_function(some, value, span)
+        interp::eval_unary_function(&some, value, span)
     } else {
-        let Some(Value::Closure(none)) = env.get("none").map(Rc::as_ref) else {
+        let none = interp::lookup_binding(env, "none", span)?;
+        let Some(Value::Closure(none)) = none.as_deref() else {
             return Err(Diagnostic::new(span, "Expected an Option wrapper"));
         };
         let applied = interp::apply_nullary_closure(none, span)?;

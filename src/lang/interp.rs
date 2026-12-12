@@ -729,9 +729,9 @@ async fn eval_frame<'src>(
                 )
                 .await?
             }
-            Expr::Eval(Eval { operand, field }) => match eval_child(operand, env).await? {
+            Expr::Eval(Eval { operand, field }) => match eval_child(operand, env.clone()).await? {
                 Value::Prim(receiver) if let Some(field) = field => {
-                    builtin::eval_primitive_field(receiver, *field)?
+                    builtin::prim::eval_primitive_field(receiver, *field, &env)?
                 }
                 Value::Struct(applied) if let Some(field) = field => {
                     field_frame(&applied, *field).await?

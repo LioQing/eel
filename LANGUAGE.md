@@ -216,7 +216,48 @@ through their Unicode code points. Non-finite floats cannot convert to
 integers or characters, and out-of-range values and invalid Unicode code
 points raise runtime errors. Conversion errors show the evaluated input
 value, its type, the target type, and the reason for failure. `bool` and
-`unit` cannot be converted.
+`unit` do not support these four conversions.
+
+Every primitive has `to_str().`, which returns a `Str` for display. It uses
+plain decimal digits for `uint` (no `u` suffix) and gives the character
+itself for `char`, without quotes or escapes.
+
+### Numeric methods
+
+- `int.abs().` returns the absolute value and raises an error if the result
+  would overflow. `int.signum().` returns `-1`, `0`, or `1`.
+  `int.rem_euclid(divisor).` returns a nonnegative remainder, even for a
+  negative dividend or divisor. Like `%`, it raises an error for a zero
+  divisor or when the minimum `int` is divided by `-1`.
+- `checked_add(other).`, `checked_sub(other).`, `checked_mul(other).`, and
+  `checked_div(other).` take two `int` values or two `uint` values. They return
+  `Option(Some(result))` on success and `Option(None())` on overflow,
+  unsigned underflow, or division by zero.
+- Floats provide `abs().`, `floor().`, `ceil().`, `round().`, and `sqrt().`.
+  `round` rounds halfway values away from zero, and `sqrt` returns NaN for
+  negative inputs. `is_finite().` distinguishes finite values from infinities
+  and NaN, and `is_nan().` tests specifically for NaN. `signum().` returns
+  `1.0` for positive values and `+0.0`, `-1.0` for negative values and `-0.0`,
+  and NaN for NaN.
+- `min(other).`, `max(other).`, and `clamp(min, max).` work on `int`, `uint`,
+  and `float`. All operands in a call must have the same type. Float `min`
+  and `max` return the non-NaN operand if exactly one is NaN, and NaN if
+  both are NaN. `clamp` raises an error for reversed bounds or NaN bounds.
+  With valid bounds, a NaN receiver stays NaN.
+
+### Character methods
+
+`is_whitespace().` and `is_alphabetic().` use Unicode properties.
+`is_ascii_digit().` recognizes only `'0'` through `'9'`.
+`to_digit(radix).` accepts an `int` or `uint` radix between `2` and `36`
+inclusive. It recognizes ASCII digits and letters without regard to case
+and returns an `Option` containing a `uint` if the character is a valid
+digit in that radix. An out-of-range radix raises an error.
+
+```eel
+'F'.to_digit(16)..unwrap().     // 15u
+42u.to_str()..concat(" kg").   // "42 kg"
+```
 
 ## Structs and pattern matching
 

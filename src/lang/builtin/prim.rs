@@ -1,7 +1,12 @@
 use std::{cmp::Ordering, mem::discriminant, rc::Rc};
 
-use super::closure;
+use super::{closure, str, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic};
+
+// Unspellable bindings for standard library types returned by primitive methods.
+pub const STR_CTOR: &str = "primitive Str constructor";
+pub const OPTION_SOME: &str = "primitive Option some";
+pub const OPTION_NONE: &str = "primitive Option none";
 
 fn primitive_eq(a: &Prim, b: &Value<'_>) -> Option<bool> {
     match b {
@@ -89,8 +94,9 @@ fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static
 pub fn eval_primitive_field<'src>(
     receiver: Prim,
     field: Spanned<&str>,
+    scope: &Env<'src>,
 ) -> Result<Value<'src>, Diagnostic> {
-    use Prim::{Bool, Float, Int, Uint};
+    use Prim::{Bool, Char, Float, Int, Uint};
 
     const RECEIVER: &str = "self";
 
@@ -113,16 +119,19 @@ pub fn eval_primitive_field<'src>(
     }
 
     macro_rules! method {
-        ($name:literal [$span:ident, $a:ident $(, $b:ident)?] => $body:expr) => {
+        ($name:literal [$span:ident, $a:ident $(, $arg:ident)*] => $body:expr) => {
+            method!($name [$span, $a $(, $arg)*] [env] => $body)
+        };
+        ($name:literal [$span:ident, $a:ident $(, $arg:ident)*] [$env:ident] => $body:expr) => {
             (
                 $name,
-                vec![$(stringify!($b).into())?],
-                Expr::Builtin(|expr, env| {
+                vec![$(stringify!($arg).into()),*],
+                Expr::Builtin(|expr, $env| {
                     let $span = expr.span;
-                    let Value::Prim($a) = env[RECEIVER].as_ref() else {
+                    let Value::Prim($a) = $env[RECEIVER].as_ref() else {
                         unreachable!("Primitive method must have a captured receiver");
                     };
-                    $(let $b = env[stringify!($b)].as_ref();)?
+                    $(let $arg = $env[stringify!($arg)].as_ref();)*
                     $body
                 }),
             )
@@ -184,11 +193,149 @@ pub fn eval_primitive_field<'src>(
         };
     }
 
+    let mut env = Env::new();
+    let mut capture = |bindings: &[(&str, &'static str)]| {
+        for &(key, name) in bindings {
+            if let Some(value) = scope.get(key) {
+                env.insert_mut(name, Rc::clone(value));
+            }
+        }
+    };
+
+    macro_rules! option_method {
+        ($name:literal [$span:ident, $a:ident, $b:ident] => $body:expr) => {{
+            capture(&[(OPTION_SOME, "some"), (OPTION_NONE, "none")]);
+            method!($name [$span, $a, $b] [env] => {
+                let value: Option<Prim> = $body;
+                wrap_option(value.map(|v| Rc::new(Value::Prim(v))), env, $span)
+            })
+        }};
+    }
+
+    macro_rules! checked {
+        ($name:literal, $op:ident) => {
+            option_method!($name [span, a, b] => match (a, b) {
+                (Int(a), Value::Prim(Int(b))) => a.$op(*b).map(Int),
+                (Uint(a), Value::Prim(Uint(b))) => a.$op(*b).map(Uint),
+                _ => return Err(Diagnostic::new(
+                    span,
+                    concat!("Expected two integers of the same type for `", $name, "`"),
+                )),
+            })
+        };
+    }
+
+    macro_rules! unary {
+        ($name:literal, $input:ident, $output:ident, $op:ident) => {
+            method!($name [span, a] => match a {
+                $input(a) => Ok(Value::Prim($output(a.$op()))),
+                _ => Err(Diagnostic::new(span, concat!("Invalid receiver for `", $name, "`"))),
+            })
+        };
+    }
+
+    macro_rules! extremum {
+        ($name:literal, $op:ident) => {
+            method!($name [span, a, b] => match (a, b) {
+                (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int((*a).$op(*b)))),
+                (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint((*a).$op(*b)))),
+                (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a.$op(*b)))),
+                _ => Err(Diagnostic::new(
+                    span,
+                    concat!("Expected two numbers of the same type for `", $name, "`"),
+                )),
+            })
+        };
+    }
+
     let (name, params, body) = match field.value {
         "to_float" => method!("to_float" [span, a] => convert(span, a, PrimType::Float)),
         "to_int" => method!("to_int" [span, a] => convert(span, a, PrimType::Int)),
         "to_uint" => method!("to_uint" [span, a] => convert(span, a, PrimType::Uint)),
         "to_char" => method!("to_char" [span, a] => convert(span, a, PrimType::Char)),
+        "to_str" => {
+            capture(&[(STR_CTOR, str::literal::CTOR)]);
+            method!("to_str" [span, a] [env] => {
+                let text = match a {
+                    Uint(a) => a.to_string(),
+                    Char(a) => a.to_string(),
+                    _ => a.to_string(),
+                };
+                str::literal::create(Rc::new(text), env, span)
+            })
+        }
+        "abs" => method!("abs" [span, a] => match a {
+            Int(a) => a.checked_abs()
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a}.abs()"))),
+            Float(a) => Ok(Value::Prim(Float(a.abs()))),
+            _ => Err(Diagnostic::new(span, "Expected an int or float for `abs`")),
+        }),
+        "signum" => method!("signum" [span, a] => match a {
+            Int(a) => Ok(Value::Prim(Int(a.signum()))),
+            Float(a) => Ok(Value::Prim(Float(a.signum()))),
+            _ => Err(Diagnostic::new(span, "Expected an int or float for `signum`")),
+        }),
+        "rem_euclid" => method!("rem_euclid" [span, a, divisor] => match (a, divisor) {
+            (Int(_), Value::Prim(Int(0))) => Err(Diagnostic::new(span, "Zero divisor for `rem_euclid`")),
+            (Int(a), Value::Prim(Int(b))) => a.checked_rem_euclid(*b)
+                .map(|value| Value::Prim(Int(value)))
+                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a}.rem_euclid({b})"))),
+            _ => Err(Diagnostic::new(span, "Expected two int values for `rem_euclid`")),
+        }),
+        "checked_add" => checked!("checked_add", checked_add),
+        "checked_sub" => checked!("checked_sub", checked_sub),
+        "checked_mul" => checked!("checked_mul", checked_mul),
+        "checked_div" => checked!("checked_div", checked_div),
+        "floor" => unary!("floor", Float, Float, floor),
+        "ceil" => unary!("ceil", Float, Float, ceil),
+        "round" => unary!("round", Float, Float, round),
+        "sqrt" => unary!("sqrt", Float, Float, sqrt),
+        "is_finite" => unary!("is_finite", Float, Bool, is_finite),
+        "is_nan" => unary!("is_nan", Float, Bool, is_nan),
+        "is_whitespace" => unary!("is_whitespace", Char, Bool, is_whitespace),
+        "is_alphabetic" => unary!("is_alphabetic", Char, Bool, is_alphabetic),
+        "is_ascii_digit" => unary!("is_ascii_digit", Char, Bool, is_ascii_digit),
+        "to_digit" => option_method!("to_digit" [span, a, radix] => {
+            let Char(a) = a else {
+                return Err(Diagnostic::new(span, "Expected a char for `to_digit`"));
+            };
+            let radix = match radix {
+                Value::Prim(Int(radix)) => i128::from(*radix),
+                Value::Prim(Uint(radix)) => i128::from(*radix),
+                _ => return Err(Diagnostic::new(span, "Expected an integer radix for `to_digit`")),
+            };
+            if !(2..=36).contains(&radix) {
+                return Err(Diagnostic::new(span, "Expected radix for `to_digit` to be in 2..=36"));
+            }
+            a.to_digit(radix as u32).map(|value| Uint(u64::from(value)))
+        }),
+        "min" => extremum!("min", min),
+        "max" => extremum!("max", max),
+        "clamp" => method!("clamp" [span, a, min, max] => {
+            let invalid_bounds = || Diagnostic::new(span, "Expected `clamp` bounds to satisfy min <= max");
+            Ok(Value::Prim(match (a, min, max) {
+                (Int(a), Value::Prim(Int(min)), Value::Prim(Int(max))) => {
+                    if min > max {
+                        return Err(invalid_bounds());
+                    }
+                    Int((*a).clamp(*min, *max))
+                }
+                (Uint(a), Value::Prim(Uint(min)), Value::Prim(Uint(max))) => {
+                    if min > max {
+                        return Err(invalid_bounds());
+                    }
+                    Uint((*a).clamp(*min, *max))
+                }
+                (Float(a), Value::Prim(Float(min)), Value::Prim(Float(max))) => {
+                    if min.is_nan() || max.is_nan() || min > max {
+                        return Err(invalid_bounds());
+                    }
+                    Float(a.clamp(*min, *max))
+                }
+                _ => return Err(Diagnostic::new(span, "Expected three numbers of the same type for `clamp`")),
+            }))
+        }),
         "add" => method!("add" [span, a, b] => match (a, b) {
             (Int(a), Value::Prim(Int(b))) => a.checked_add(*b)
                 .map(|value| Value::Prim(Int(value)))
@@ -282,7 +429,7 @@ pub fn eval_primitive_field<'src>(
         }
     };
 
-    let env = Env::new().insert(RECEIVER, Rc::new(Value::Prim(receiver)));
+    env.insert_mut(RECEIVER, Rc::new(Value::Prim(receiver)));
     Ok(closure(name, env, params, body))
 }
 

@@ -186,6 +186,15 @@ impl<'src> Imports<'src> {
                 }
             }
         }
+        // Methods return the canonical Str and Option even in bundled scopes
+        // with a reduced prelude. Keep the constructor lookups lazy and private.
+        for &(id, key, name) in BundledId::PRIMITIVE_SUPPORT {
+            let module = self.load_bundled(sources, id, prelude_at)?;
+            let span = prelude_at.unwrap_or(module.body_span);
+            scope
+                .env
+                .insert_mut(key, module.symbol(Spanned::new(name, span)));
+        }
         Ok((scope.env, scope.specs))
     }
 

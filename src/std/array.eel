@@ -6,6 +6,7 @@ let Array = fn() {
     let is_empty = fn() __array_is_empty(__array_data).;
 
     let concat = fn(other @ Array()) __array_concat(__array_data, other, Array()).;
+    let repeat = fn(n @ (Int() | Uint())) __array_repeat(__array_data, n, Array()).;
 
     let push_back = fn(value) __array_push(__array_data, value, false, Array()).;
     let push_front = fn(value) __array_push(__array_data, value, true, Array()).;

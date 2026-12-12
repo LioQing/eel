@@ -167,6 +167,28 @@ pub fn install(env: &mut Env<'_>) {
         ),
     );
     env.insert_mut(
+        "__str_repeat",
+        intrinsic(
+            "__str_repeat",
+            Env::new(),
+            &["data", "count", "template"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let count = count_arg(env, expr.span)?;
+                let mut repeated = String::new();
+                if !text.is_empty() {
+                    let too_large = || Diagnostic::new(expr.span, "Repeated string is too large");
+                    let len = text.len().checked_mul(count).ok_or_else(too_large)?;
+                    repeated.try_reserve_exact(len).map_err(|_| too_large())?;
+                    for _ in 0..count {
+                        repeated.push_str(text);
+                    }
+                }
+                with_backing(env.get("template").map(Rc::as_ref), repeated, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
         "__str_push",
         intrinsic(
             "__str_push",

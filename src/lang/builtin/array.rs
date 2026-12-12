@@ -1,4 +1,4 @@
-use std::{ops::Range, rc::Rc};
+use std::{alloc::Layout, ops::Range, rc::Rc};
 
 use rpds::Vector;
 
@@ -149,6 +149,34 @@ pub fn install(env: &mut Env<'_>) {
                     updated
                 };
                 with_backing(env.get("result"), updated, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__array_repeat",
+        intrinsic(
+            "__array_repeat",
+            Env::new(),
+            &["data", "count", "result"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                let count = count_arg(env, expr.span)?;
+                let repeated = if count == 0 || elements.is_empty() {
+                    Vector::new()
+                } else if count == 1 {
+                    elements.clone()
+                } else {
+                    // Check the size of the element pointers before building the vector.
+                    elements
+                        .len()
+                        .checked_mul(count)
+                        .and_then(|len| Layout::array::<Rc<Value<'_>>>(len).ok())
+                        .ok_or_else(|| Diagnostic::new(expr.span, "Repeated array is too large"))?;
+                    let mut repeated = elements.clone();
+                    repeated.extend((1..count).flat_map(|_| elements.iter().cloned()));
+                    repeated
+                };
+                with_backing(env.get("result"), repeated, expr.span)
             }),
         ),
     );

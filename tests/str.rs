@@ -123,6 +123,34 @@ fn str_search_and_concat_reject_wrong_argument_types_at_application() {
 }
 
 #[test]
+fn str_repeat_preserves_unicode_and_order() {
+    let source = SourceFile::new(
+        r#"
+        let text = "é🦀";
+        let "é🦀é🦀" = text.repeat(2).;
+        let "é🦀" = text.repeat(1u).;
+        let "é🦀" = text;
+        let ("", "", "") = (text.repeat(0)., text.repeat(-2)., "".repeat(18446744073709551615u).);
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn str_repeat_rejects_non_integer_counts_and_oversized_results() {
+    for (program, diagnostic) in [
+        (r#""".repeat(true)"#, "did not match value true"),
+        (
+            r#""🦀".repeat(18446744073709551615u)."#,
+            "Repeated string is too large",
+        ),
+    ] {
+        assert_failure(&SourceFile::new(program).run(), diagnostic);
+    }
+}
+
+#[test]
 fn str_iter_yields_unicode_scalars_in_order_and_replays() {
     let source = SourceFile::new(
         r#"

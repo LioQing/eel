@@ -611,6 +611,8 @@ added at the start or end.
 `text.ends_with(suffix).` accept either a `char` or a `Str` and match exact
 contents. An empty string matches in all three methods, even on empty text.
 `text.concat(other).` returns a new string with `other` appended.
+`text.repeat(n).` returns `n` copies of the whole string in order. It accepts
+an `int` or `uint` count and returns `""` for zero or negative counts.
 
 `text.split_first().` returns `Option(Some((first, rest)))`, and
 `text.split_last().` returns `Option(Some((rest, last)))`. Both return
@@ -666,6 +668,8 @@ first match. Each element it visits must have an `eq` method that accepts
 returns `false` without comparing anything.
 `items.concat(other).` returns a new array with the elements of `items`
 followed by those of `other`, leaving both originals unchanged.
+`items.repeat(n).` returns `n` copies of the whole array's elements in order.
+It accepts an `int` or `uint` count and returns `[]` for zero or negative counts.
 
 `items.split_first().` returns `Option(Some((first, rest)))`, and
 `items.split_last().` returns `Option(Some((rest, last)))`. Both return
@@ -712,10 +716,11 @@ naturals.map(fn(n) { n * n })..take(5)..collect(std.array).
 // [0, 1, 4, 9, 16]
 ```
 
-Use `empty().`, `once(x).`, `from(xs).`, or `range(start, end).` from
-`std.iter` for common sources. `from(xs).` calls `xs.iter().`, so custom
-structs can provide a zero-argument `iter` function. `range` takes signed
-integers, counts up, and excludes `end`.
+Use `empty().`, `once(x).`, `repeat(x).`, `from(xs).`, or `range(start, end).`
+from `std.iter` for common sources. `repeat(x).` yields `x` forever. Use
+`iter.repeat(x)..take(n).` when you need a finite prefix. `from(xs).` calls
+`xs.iter().`, so custom structs can provide a zero-argument `iter` function.
+`range` takes signed integers, counts up, and excludes `end`.
 
 For a custom source, `unfold(state, advance).` calls
 `advance(state).` on demand: return `some((item, next_state)).` to yield, or

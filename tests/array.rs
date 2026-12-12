@@ -124,6 +124,34 @@ fn array_concat_requires_an_array_at_application() {
 }
 
 #[test]
+fn array_repeat_preserves_elements_and_order() {
+    let source = SourceFile::new(
+        "
+        let items = [unit, 42, true];
+        let [unit, 42, true, unit, 42, true] = items.repeat(2u).;
+        let [unit, 42, true] = items.repeat(1).;
+        let [unit, 42, true] = items;
+        let ([], [], []) = (items.repeat(0u)., items.repeat(-2)., [].repeat(18446744073709551615u).);
+        42
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn array_repeat_rejects_non_integer_counts_and_oversized_results() {
+    for (program, diagnostic) in [
+        ("[].repeat(true)", "did not match value true"),
+        (
+            "[unit].repeat(18446744073709551615u).",
+            "Repeated array is too large",
+        ),
+    ] {
+        assert_failure(&SourceFile::new(program).run(), diagnostic);
+    }
+}
+
+#[test]
 fn array_constructors_reject_the_old_tag_argument() {
     for (program, diagnostic) in [
         (

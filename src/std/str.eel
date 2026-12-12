@@ -9,6 +9,7 @@ let Str = fn() {
     let starts_with = fn(prefix @ (Char() | Str())) __str_starts_with(__str_data, prefix).;
     let ends_with = fn(suffix @ (Char() | Str())) __str_ends_with(__str_data, suffix).;
     let concat = fn(other @ Str()) __str_concat(__str_data, other, Str()).;
+    let repeat = fn(n @ (Int() | Uint())) __str_repeat(__str_data, n, Str()).;
 
     let push_back = fn(c @ Char()) __str_push(__str_data, c, false, Str()).;
     let push_front = fn(c @ Char()) __str_push(__str_data, c, true, Str()).;

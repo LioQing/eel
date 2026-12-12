@@ -72,6 +72,10 @@ let Iter = fn(step @ fn()) {
 
 let empty = fn() Iter(none);
 let once = fn(x) Iter(fn() { some((x, empty().)). });
+let repeat = fn(x) {
+    let step = fn() some((x, Iter(step))).;
+    Iter(step)
+};
 
 let unfold = fn(state, advance @ fn(_)) Iter(fn() {
     let result @ Option(_) = advance(state).;

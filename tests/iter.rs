@@ -45,6 +45,24 @@ fn finite_sources_preserve_order_and_exhaustion() {
 }
 
 #[test]
+fn repeat_yields_the_same_value_in_replayable_prefixes() {
+    let source = SourceFile::new(
+        "
+        import std
+        import std.opt.{ Option, Some }
+
+        let xs = std.iter.repeat(unit).;
+        let Option(Some((unit, tail))) = xs.next().;
+        let [unit, unit, unit] = tail.take(3u)..collect(array).;
+        let [unit, unit] = xs.take(2)..collect(array).;
+        let [] = xs.take(0)..collect(array).;
+        42
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn arrays_provide_replayable_iterators_without_an_import() {
     let source = SourceFile::new(
         "

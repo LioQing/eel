@@ -56,6 +56,28 @@ A braced function body ends at `}`, even if the next expression starts with
 `(` on the same line. Put calls that belong to the body inside the braces,
 as in `fn(f) { f(21). }`.
 
+### Naming the current struct
+
+Write `fn(parameters) as name` before the body to bind `name` to the struct
+created by that call, not to the function itself. The name is local to the
+body, and nested functions can capture it. It cannot match a name bound by
+a parameter pattern, and it adds neither an argument nor a field.
+
+```eel
+let Box = fn(value) as box {
+    let get = fn() box.value;
+    unit
+};
+Box(42).get().
+// 42
+```
+
+`as` is a reserved keyword. Pattern aliases still use `name @ pattern`.
+During a top-level `let` initializer, the alias exposes parameter fields and
+fields from earlier declarations. Selecting any other field or forcing the
+same struct with a trailing dot reports an error. A field pattern matches
+against the fields initialized so far.
+
 ### Templates
 
 Write a template as `#(parameters) pattern`. Parameters are identifiers. Each

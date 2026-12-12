@@ -726,6 +726,10 @@ pub fn expr_and_item_parsers<
             .labelled("postfix expression")
     };
 
+    let self_alias = just(Token::As)
+        .ignore_then(ident.map_with(|name, e| Spanned::new(name, e.span())))
+        .labelled("instance alias");
+
     let fn_parts = just(Token::Fn)
         .ignore_then(
             patt.clone()
@@ -735,15 +739,34 @@ pub fn expr_and_item_parsers<
                 .delimited_by(just(Token::OpenParen), just(Token::CloseParen))
                 .map_with(|params, e| Spanned::new(params, e.span())),
         )
+        .then(self_alias.or_not())
+        .validate(|(params, alias), _, emitter| {
+            if let Some(alias) = alias {
+                let mut duplicate = false;
+                for param in &params.value {
+                    param
+                        .value
+                        .visit_binders(&mut |b| duplicate |= b.name == alias.value);
+                }
+                if duplicate {
+                    emitter.emit(Rich::custom(
+                        alias.span,
+                        "Instance alias conflicts with a parameter",
+                    ));
+                }
+            }
+            (params, alias.map(|name| name.value))
+        })
         // The function's own braces introduce its field scope and end the body.
         // In particular, a following `(` is not a call on that block.
         .then(braced_expr.clone().or(inline.clone()))
         .labelled("function expression");
 
     let r#fn = fn_parts
-        .map_with(|(params, body), e| {
+        .map_with(|((params, self_name), body), e| {
             Spanned::new(
                 SyntaxExpr::Fn(FnExpr {
+                    self_name,
                     params,
                     body: Box::new(body),
                 }),
@@ -1066,6 +1089,7 @@ mod tests {
         body: Spanned<SyntaxExpr<'src>>,
     ) -> Spanned<SyntaxExpr<'src>> {
         spanned(SyntaxExpr::Fn(FnExpr {
+            self_name: None,
             params: spanned(params.into_iter().map(Into::into).collect()),
             body: Box::new(body),
         }))
@@ -1337,6 +1361,42 @@ mod tests {
     #[test]
     fn test_fn_single_param_expr_body() {
         assert_parse!("fn(x) x", function(vec!["x"], var("x")));
+    }
+
+    #[test]
+    fn test_fn_instance_alias() {
+        assert_parse!(
+            "fn(x) as this { this.x }",
+            spanned(SyntaxExpr::Fn(FnExpr {
+                self_name: Some("this"),
+                params: spanned(vec![spanned(Patt::Var("x".into()))]),
+                body: Box::new(field(var("this"), "x")),
+            })),
+        );
+        for src in ["fn() @ this { unit }", "fn() as { unit }"] {
+            assert!(parse_repl_item(src).is_err(), "{src}");
+        }
+    }
+
+    #[test]
+    fn test_fn_instance_alias_cannot_rebind_a_parameter() {
+        let src = "fn((this, _)) as this { unit }";
+        let toks = lex::lexer().parse(src).unwrap();
+        let (expr, _) = expr_and_item_parsers();
+        let errors = expr
+            .parse(
+                toks.as_slice()
+                    .map((src.len()..src.len()).into(), Spanned::as_parts),
+            )
+            .into_errors();
+        let alias = src.rfind("this").unwrap();
+        assert!(
+            errors.iter().any(|error| {
+                error.span().into_range() == (alias..alias + "this".len())
+                    && error.to_string() == "Instance alias conflicts with a parameter"
+            }),
+            "{errors:?}"
+        );
     }
 
     #[test]

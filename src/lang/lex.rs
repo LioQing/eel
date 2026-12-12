@@ -105,6 +105,7 @@ pub fn lexer<'src>()
         .to_slice()
         .map(|s| match s {
             "fn" => Token::Fn,
+            "as" => Token::As,
             "let" => Token::Let,
             "case" => Token::Case,
             "opl" => Token::Opl,
@@ -286,14 +287,17 @@ mod tests {
     #[test]
     fn test_keywords_match_complete_eel_identifiers() {
         assert_lex!(
-            "fn let case opl opr unit fn+ let? case! opl* opr- unit'",
+            "fn as let case opl opr unit fn+ aside as+ let? case! opl* opr- unit'",
             Token::Fn,
+            Token::As,
             Token::Let,
             Token::Case,
             Token::Opl,
             Token::Opr,
             Token::Unit,
             Token::Ident("fn+"),
+            Token::Ident("aside"),
+            Token::Ident("as+"),
             Token::Ident("let?"),
             Token::Ident("case!"),
             Token::Ident("opl*"),

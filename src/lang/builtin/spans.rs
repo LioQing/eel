@@ -36,7 +36,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     field.span = span;
                 }
             }
-            Expr::Fn(FnExpr { params, body }) => {
+            Expr::Fn(FnExpr { params, body, .. }) => {
                 set_param_spans(params, span);
                 set_expr_span(Rc::make_mut(body), span);
             }
@@ -181,6 +181,7 @@ mod tests {
                     outer_env: Default::default(),
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        self_name: None,
                         id: DefinitionId::Builtin(name),
                         rec_name: None,
                         params: params.into_iter().map(Into::into).collect(),

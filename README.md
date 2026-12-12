@@ -31,6 +31,18 @@ When a `let` binding is followed by an expression, separate them with `;`.
 Type `:q` to quit. For a multiline example, enter `:{` on its own line,
 paste the code, then enter `:}` on its own line.
 
+Use `as name` after a function's parameter list to name the struct created by
+that call. The alias is local to the body, where nested functions can capture
+it. It does not add an argument or a field.
+
+```eel
+let Box = fn(value) as box {
+    let get = fn() box.value;
+    unit
+};
+Box(42).get().
+```
+
 ## A list made of functions
 
 Since a struct keeps its arguments, you can use functions to build data.

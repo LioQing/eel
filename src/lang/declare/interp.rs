@@ -1,7 +1,7 @@
 use super::*;
 use std::{
-    cell::{Cell, OnceCell},
-    collections::HashMap,
+    cell::{Cell, OnceCell, RefCell},
+    collections::{HashMap, HashSet},
     rc::Weak,
 };
 
@@ -9,6 +9,40 @@ pub type EvalStack = reblessive::Stack;
 pub type EvalFrame = reblessive::Stk;
 
 pub type Env<'src> = rpds::HashTrieMap<&'src str, Rc<Value<'src>>>;
+
+pub type FieldScope<'src> = (Env<'src>, HashSet<&'src str>);
+
+#[derive(Debug)]
+pub struct SelfAlias<'src> {
+    pub name: &'src str,
+    // The running evaluator owns the scope. Its values may capture this alias.
+    initializing: RefCell<Weak<RefCell<FieldScope<'src>>>>,
+}
+
+impl<'src> SelfAlias<'src> {
+    pub fn new(name: &'src str) -> Self {
+        Self {
+            name,
+            initializing: RefCell::default(),
+        }
+    }
+
+    pub fn begin_fields(&self, scope: FieldScope<'src>) -> Rc<RefCell<FieldScope<'src>>> {
+        let scope = Rc::new(RefCell::new(scope));
+        *self.initializing.borrow_mut() = Rc::downgrade(&scope);
+        scope
+    }
+
+    pub fn active_fields(&self) -> Option<Rc<RefCell<FieldScope<'src>>>> {
+        self.initializing.borrow().upgrade()
+    }
+}
+
+impl PartialEq for SelfAlias<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
 
 #[derive(Debug)]
 pub struct ModuleDef<'src> {

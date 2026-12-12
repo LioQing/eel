@@ -476,13 +476,16 @@ mod r#fn {
 
     #[derive(Debug, Clone, PartialEq)]
     pub struct FnExpr<'src, Body> {
+        pub self_name: Option<&'src str>,
         pub params: Params<'src>,
         pub body: Body,
     }
 
     impl<Body: SpanlessPartialEq> SpanlessPartialEq for FnExpr<'_, Body> {
         fn spanless_eq(&self, other: &Self) -> bool {
-            self.params.spanless_eq(&other.params) && self.body.spanless_eq(&other.body)
+            self.self_name == other.self_name
+                && self.params.spanless_eq(&other.params)
+                && self.body.spanless_eq(&other.body)
         }
     }
 }
@@ -770,8 +773,12 @@ mod main {
                         .join(", "),
                 ),
                 SyntaxExpr::Eval(expr) => write!(f, "{expr}"),
-                SyntaxExpr::Fn(FnExpr { params, body }) => {
-                    fmt_fn_head(f, params)?;
+                SyntaxExpr::Fn(FnExpr {
+                    params,
+                    body,
+                    self_name,
+                }) => {
+                    fmt_fn_head(f, params, *self_name)?;
                     write!(f, " {{{}}}", body.value)
                 }
                 SyntaxExpr::If(expr) => write!(f, "{expr}"),

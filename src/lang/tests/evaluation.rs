@@ -1,6 +1,67 @@
 use super::*;
 
 #[test]
+fn test_instance_alias() {
+    assert_returned(
+        "let Box = fn(x) as owner {
+             let add = fn(y) as call { owner.x + call.y };
+             missing
+         };
+         let first = Box(40).add;
+         let second = Box(1).add;
+         first(second(1).).",
+        42,
+    );
+    assert_returned("let Box = fn(x) as this this; Box(42)..x", 42);
+    assert_error("let f = fn() as me me; f().me", "Struct has no field `me`");
+}
+
+#[test]
+fn test_instance_alias_reads_initialized_fields() {
+    let source = "let Box = fn(value) as this {
+                      let copy = this.value;
+                      let { get = fn() this.copy }
+                      let answer = this.get().;
+                      let value = 0;
+                      answer
+                  };
+                  let box = Box(42);";
+    assert_returned(&format!("{source} box.answer"), 42);
+    assert_returned(&format!("{source} box."), 42);
+    assert_returned(&format!("{source} box.value"), 0);
+    assert_returned(
+        "let Box = fn(value) as this {
+             let copy = case this { _ { value, .. } => value };
+             unit
+         };
+         Box(42).copy",
+        42,
+    );
+    assert_returned(
+        "let Box = fn(n) as this {
+             let value = if n == 0 { 41 } else { Box(n - 1).value + this.n };
+             unit
+         };
+         Box(1).value",
+        42,
+    );
+}
+
+#[test]
+fn test_instance_alias_reports_reentry_during_initialization() {
+    let source = "let f = fn() as this { let a = this.b; let b = 42; a }; f().a";
+    let error = assert_error(
+        source,
+        "Field `b` is not available during struct initialization",
+    );
+    assert_eq!(&source[error.primary_span.into_range()], "b");
+    assert_error(
+        "let f = fn() as this { let a = this.; a }; f().",
+        "Cannot force a struct during its initialization",
+    );
+}
+
+#[test]
 fn test_if_evaluates_only_the_selected_branch() {
     assert_returned("if true { 40 + 2 } else { missing }", 42);
     assert_returned("if false { missing } else { 6 * 7 }", 42);

@@ -74,6 +74,7 @@ fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
     ] {
         let ctor = Spanned::new(
             Expr::Fn(FnExpr {
+                self_name: None,
                 params: Spanned::new(Vec::new(), id..id),
                 body: Spanned::new(Expr::Lit(Value::Prim(Prim::Unit)), 0..0).into(),
             }),

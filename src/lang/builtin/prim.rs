@@ -770,6 +770,7 @@ mod tests {
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec!["x".into()],
@@ -793,6 +794,7 @@ mod tests {
             .map(|arg| (arg.name.unwrap(), Rc::clone(&arg.value)))
             .collect();
         let deferred = Value::Struct(Struct {
+            self_alias: None,
             ctor: DefinitionId::Builtin("+"),
             name: Some("+"),
             body: Rc::new(spanned(Expr::Lit(Value::Prim(Prim::Int(3))))),

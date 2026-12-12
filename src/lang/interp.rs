@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use super::{builtin, declare::*, diagnostic::Diagnostic};
 
@@ -57,7 +57,13 @@ where
     F: Future<Output = Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>>,
 {
     let name = closure.name;
-    let ClosureDef { params, body, .. } = closure.definition();
+    let ClosureDef {
+        id,
+        params,
+        body,
+        self_name,
+        ..
+    } = closure.definition();
     if params.len() != args.len() {
         return Err(Diagnostic::new(
             call_span,
@@ -97,7 +103,8 @@ where
     }
 
     Ok(Struct {
-        ctor: closure.definition().id,
+        self_alias: self_name.map(|name| Rc::new(SelfAlias::new(name))),
+        ctor: *id,
         name,
         body,
         args: values.into(),
@@ -106,18 +113,36 @@ where
     })
 }
 
+impl<'src> Struct<'src> {
+    fn active_fields(&self) -> Option<Rc<RefCell<FieldScope<'src>>>> {
+        self.self_alias
+            .as_deref()
+            .and_then(SelfAlias::active_fields)
+    }
+
+    // Add the instance only to the evaluation scope, never to its own stored environment.
+    fn body_env(&self) -> Env<'src> {
+        // TODO: This could extend or become part of a future field visibility modifier feature.
+        let mut env = self.applied_env.clone();
+        if let Some(alias) = &self.self_alias {
+            env.insert_mut(alias.name, Rc::new(Value::Struct(self.clone())));
+        }
+        env
+    }
+}
+
 fn lookup_field<'src>(
     applied: &Struct<'src>,
     field: &str,
+    span: Span,
 ) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
-    let (env, names) = field_scope(applied)?;
-    Ok(env.get(field).filter(|_| names.contains(field)).cloned())
+    EvalStack::new()
+        .enter(|_| lookup_field_frame(applied, field, span))
+        .finish()
 }
 
-/// Evaluates the outer declarations without forcing the final expression.
-pub fn field_scope<'src>(
-    applied: &Struct<'src>,
-) -> Result<(Env<'src>, std::collections::HashSet<&'src str>), Diagnostic> {
+/// Returns the active field scope or evaluates the outer declarations to obtain it.
+fn field_scope<'src>(applied: &Struct<'src>) -> Result<FieldScope<'src>, Diagnostic> {
     EvalStack::new()
         .enter(|_| field_scope_frame(applied))
         .finish()
@@ -196,23 +221,50 @@ pub fn lookup_binding<'src>(
     }
 }
 
-async fn field_scope_frame<'src>(
+async fn field_scope_frame<'src>(applied: &Struct<'src>) -> Result<FieldScope<'src>, Diagnostic> {
+    if let Some(scope) = applied.active_fields() {
+        return Ok(scope.borrow().clone());
+    }
+    let (scope, _) = initialize_fields(applied, &applied.body).await?;
+    Ok(scope)
+}
+
+// Field lookup stops at the end of the outer declarations. Forcing continues
+// with the remaining expression and the same environment.
+async fn initialize_fields<'a, 'src>(
     applied: &Struct<'src>,
-) -> Result<(Env<'src>, std::collections::HashSet<&'src str>), Diagnostic> {
-    let mut applied_env = applied.applied_env.clone();
-    let mut names: std::collections::HashSet<_> = applied.initial_fields.iter().copied().collect();
-    let mut expr = applied.body.as_ref();
+    mut expr: &'a Spanned<Expr<'src>>,
+) -> Result<(FieldScope<'src>, &'a Spanned<Expr<'src>>), Diagnostic> {
+    let mut env = applied.body_env();
+    let initial = (
+        env.clone(),
+        applied.initial_fields.iter().copied().collect(),
+    );
+    let shared;
+    let local;
+    let fields = if let Some(alias) = &applied.self_alias {
+        shared = alias.begin_fields(initial);
+        shared.as_ref()
+    } else {
+        local = RefCell::new(initial);
+        &local
+    };
+
     loop {
         expr = match &expr.value {
             Expr::Let(Let { patt, init, body }) => {
-                bind_frame(patt, init, &mut applied_env).await?;
+                bind_frame(patt, init, &mut env).await?;
+                let (scope, names) = &mut *fields.borrow_mut();
+                *scope = env.clone();
                 patt.value.visit_binders(&mut |binder| {
                     names.insert(binder.name);
                 });
                 body
             }
             Expr::LetRec(LetRec { bindings, body }) => {
-                bind_rec_group(bindings, &mut applied_env)?;
+                bind_rec_group(bindings, &mut env)?;
+                let (scope, names) = &mut *fields.borrow_mut();
+                *scope = env.clone();
                 names.extend(bindings.iter().map(|binding| binding.binder.value.name));
                 body
             }
@@ -220,7 +272,7 @@ async fn field_scope_frame<'src>(
         };
     }
 
-    Ok((applied_env, names))
+    Ok((fields.take(), expr))
 }
 
 fn definition_id<'src>(
@@ -258,7 +310,7 @@ fn resolve_path<'src>(
 
     for field in &path.fields {
         let member = match value.as_ref() {
-            Value::Struct(applied) => lookup_field(applied, field)?,
+            Value::Struct(applied) => lookup_field(applied, field, span)?,
             Value::Module(module) => EvalStack::new()
                 .enter(|_| module_field(module, field, span))
                 .finish()?,
@@ -532,12 +584,17 @@ async fn bind_frame<'src>(
 
     // A simple name can introduce a recursive function definition or a named alias.
     let v = match &expr.value {
-        Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
+        Expr::Fn(FnExpr {
+            params,
+            body,
+            self_name,
+        }) => Value::Closure(Closure {
             name: Some(binder.name),
             group: Rc::new(RecursionGroup {
                 outer_env: env.clone(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    self_name: *self_name,
                     rec_name: Some(binder.name),
                     id: DefinitionId::Source(params.span),
                     params: params.value.clone(),
@@ -573,11 +630,16 @@ pub fn bind_rec_group<'src>(
     for binding in bindings {
         let Binder { name, fixity } = binding.binder.value;
         match &binding.init.value {
-            Expr::Fn(FnExpr { params, body }) => {
+            Expr::Fn(FnExpr {
+                params,
+                body,
+                self_name,
+            }) => {
                 if fixity.is_some() {
                     validate_operator_arity(Some(name), params.value.len(), params.span)?;
                 }
                 closures.push(ClosureDef {
+                    self_name: *self_name,
                     rec_name: Some(name),
                     id: DefinitionId::Source(params.span),
                     params: params.value.clone(),
@@ -638,20 +700,56 @@ pub fn eval_unary_function<'src>(
         .finish()?;
 
     let applied = forceable_struct(applied, span)?;
-    eval(&applied.body, applied.applied_env)
+    eval_struct(&applied, span)
 }
 
-async fn field_frame<'src>(
+pub(super) fn eval_struct<'src>(
     applied: &Struct<'src>,
-    field: Spanned<&'src str>,
+    span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
-    let (env, names) = field_scope_frame(applied).await?;
-    env.get(field.value)
-        .filter(|_| names.contains(field.value))
-        .map(|value| value.as_ref().clone())
-        .ok_or_else(|| {
-            Diagnostic::new(field.span, format!("Struct has no field `{}`", field.value))
+    EvalStack::new()
+        .enter(|_| async {
+            let (env, body) = struct_body_frame(applied, &applied.body, span).await?;
+            eval_frame(body, env).await
         })
+        .finish()
+}
+
+async fn struct_body_frame<'a, 'src>(
+    applied: &Struct<'src>,
+    body: &'a Spanned<Expr<'src>>,
+    span: Span,
+) -> Result<(Env<'src>, &'a Spanned<Expr<'src>>), Diagnostic> {
+    if applied.self_alias.is_none() {
+        return Ok((applied.body_env(), body));
+    }
+    if applied.active_fields().is_some() {
+        return Err(Diagnostic::new(
+            span,
+            "Cannot force a struct during its initialization",
+        ));
+    }
+    let ((env, _), body) = initialize_fields(applied, body).await?;
+    Ok((env, body))
+}
+
+async fn lookup_field_frame<'src>(
+    applied: &Struct<'src>,
+    field: &str,
+    span: Span,
+) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+    let get_field =
+        |(env, names): &FieldScope<'src>| env.get(field).filter(|_| names.contains(field)).cloned();
+    if let Some(scope) = applied.active_fields() {
+        return get_field(&scope.borrow()).map(Some).ok_or_else(|| {
+            Diagnostic::new(
+                span,
+                format!("Field `{field}` is not available during struct initialization"),
+            )
+        });
+    }
+    let (scope, _) = initialize_fields(applied, &applied.body).await?;
+    Ok(get_field(&scope))
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
@@ -734,7 +832,16 @@ async fn eval_frame<'src>(
                     builtin::prim::eval_primitive_field(receiver, *field, &env)?
                 }
                 Value::Struct(applied) if let Some(field) = field => {
-                    field_frame(&applied, *field).await?
+                    lookup_field_frame(&applied, field.value, field.span)
+                        .await?
+                        .ok_or_else(|| {
+                            Diagnostic::new(
+                                field.span,
+                                format!("Struct has no field `{}`", field.value),
+                            )
+                        })?
+                        .as_ref()
+                        .clone()
                 }
                 Value::Module(module) => {
                     if let Some(field) = field {
@@ -765,19 +872,24 @@ async fn eval_frame<'src>(
                     }
                 }
                 v => {
-                    let applied = forceable_struct(v, expr.span)?;
-                    forced_body = applied.body;
-                    expr = &forced_body;
-                    env = applied.applied_env;
+                    let span = expr.span;
+                    let applied = forceable_struct(v, span)?;
+                    forced_body = Rc::clone(&applied.body);
+                    (env, expr) = struct_body_frame(&applied, &forced_body, span).await?;
                     continue;
                 }
             },
-            Expr::Fn(FnExpr { params, body }) => Value::Closure(Closure {
+            Expr::Fn(FnExpr {
+                params,
+                body,
+                self_name,
+            }) => Value::Closure(Closure {
                 name: None,
                 group: Rc::new(RecursionGroup {
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        self_name: *self_name,
                         rec_name: None,
                         id: DefinitionId::Source(params.span),
                         params: params.value.clone(),
@@ -890,6 +1002,7 @@ mod tests {
 
     fn function<'src>(params: Vec<&'src str>, body: Spanned<Expr<'src>>) -> Spanned<Expr<'src>> {
         spanned(Expr::Fn(FnExpr {
+            self_name: None,
             params: spanned(params.into_iter().map(Into::into).collect()),
             body: Rc::new(body),
         }))
@@ -1042,6 +1155,7 @@ mod tests {
                         outer_env: Default::default(),
                         templates: Box::default(),
                         closures: Box::new([ClosureDef {
+                            self_name: None,
                             id: DefinitionId::Source((0..0).into()),
                             rec_name: None,
                             params: vec!["y".into()],
@@ -1068,6 +1182,7 @@ mod tests {
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: Some("id"),
                     params: vec!["y".into()],
@@ -1089,6 +1204,7 @@ mod tests {
         assert_eq!(
             value,
             Value::Struct(Struct {
+                self_alias: None,
                 ctor: DefinitionId::Source((0..0).into()),
                 name: Some("id"),
                 body: Rc::clone(&body),
@@ -1124,6 +1240,7 @@ mod tests {
             (
                 "x_struct",
                 Value::Struct(Struct {
+                    self_alias: None,
                     ctor: DefinitionId::Source((0..0).into()),
                     name: Some("x_struct"),
                     body: Rc::new(var("x")),
@@ -1162,6 +1279,7 @@ mod tests {
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        self_name: None,
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: None,
                         params: vec!["y".into()],
@@ -1312,6 +1430,7 @@ mod tests {
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        self_name: None,
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: Some("id"),
                         params: vec!["y".into()],
@@ -1456,6 +1575,7 @@ mod tests {
                 outer_env: env_from([("x", Value::Prim(Prim::Int(42)))]),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec![],
@@ -1480,6 +1600,7 @@ mod tests {
                 outer_env: env_from([("x", Value::Prim(Prim::Int(99)))]),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec!["x".into()],
@@ -1621,6 +1742,7 @@ mod tests {
             RecBinding {
                 binder: spanned("first".into()),
                 init: spanned(Expr::Fn(FnExpr {
+                    self_name: None,
                     params: spanned(vec![]),
                     body: Rc::clone(&body),
                 })),
@@ -1695,6 +1817,7 @@ mod tests {
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec![],

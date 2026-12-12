@@ -31,11 +31,18 @@ fn shadow_patt<'src>(patt: &Patt<'src>, specs: &mut Vec<OpSpec<'src>>) {
 }
 
 fn resolve_fn_body<'src>(
+    self_name: Option<&'src str>,
     params: &[Spanned<Patt<'src>>],
     body: Spanned<SyntaxExpr<'src>>,
     specs: &[OpSpec<'src>],
 ) -> Rc<Spanned<Expr<'src>>> {
     let mut scoped_specs = specs.to_vec();
+    if let Some(name) = self_name {
+        scoped_specs.push(OpSpec {
+            name,
+            fixity: Fixity::default(),
+        });
+    }
     for param in params {
         shadow_patt(&param.value, &mut scoped_specs);
     }
@@ -138,7 +145,7 @@ pub fn resolve<'src>(
         }) => {
             let patt_span = patt.span;
             let params = Spanned::new(vec![*patt], patt_span);
-            let body = resolve_fn_body(&params.value, *body, specs);
+            let body = resolve_fn_body(None, &params.value, *body, specs);
             let fn_span = Span::from(params.span.start..body.span.end);
             let callee = Expr::Eval(Eval::new(
                 resolve(*action, specs),
@@ -148,7 +155,14 @@ pub fn resolve<'src>(
                 origin: CallOrigin::Ordinary,
                 callee: Box::new(Spanned::new(callee, arrow)),
                 args: Spanned::new(
-                    vec![Spanned::new(Expr::Fn(FnExpr { params, body }), fn_span)],
+                    vec![Spanned::new(
+                        Expr::Fn(FnExpr {
+                            params,
+                            body,
+                            self_name: None,
+                        }),
+                        fn_span,
+                    )],
                     fn_span,
                 ),
             });
@@ -166,9 +180,17 @@ pub fn resolve<'src>(
         SyntaxExpr::Eval(Eval { operand, field }) => {
             Expr::Eval(Eval::new(resolve(*operand, specs), field))
         }
-        SyntaxExpr::Fn(FnExpr { params, body }) => {
-            let body = resolve_fn_body(&params.value, *body, specs);
-            Expr::Fn(FnExpr { params, body })
+        SyntaxExpr::Fn(FnExpr {
+            params,
+            body,
+            self_name,
+        }) => {
+            let body = resolve_fn_body(self_name, &params.value, *body, specs);
+            Expr::Fn(FnExpr {
+                params,
+                body,
+                self_name,
+            })
         }
         SyntaxExpr::If(If {
             condition,
@@ -319,6 +341,7 @@ mod tests {
 
     fn function<'src>(params: Vec<&'src str>, body: Spanned<Expr<'src>>) -> Spanned<Expr<'src>> {
         spanned(Expr::Fn(FnExpr {
+            self_name: None,
             params: spanned(params.into_iter().map(Into::into).collect()),
             body: Rc::new(body),
         }))
@@ -395,6 +418,7 @@ mod tests {
         body: Spanned<SyntaxExpr<'src>>,
     ) -> Spanned<SyntaxExpr<'src>> {
         spanned(SyntaxExpr::Fn(FnExpr {
+            self_name: None,
             params: spanned(params.into_iter().map(Into::into).collect()),
             body: Box::new(body),
         }))

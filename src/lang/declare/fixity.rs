@@ -33,6 +33,7 @@ pub enum DefinitionId<'src> {
 
 #[derive(Debug, PartialEq)]
 pub struct ClosureDef<'src> {
+    pub self_name: Option<&'src str>,
     pub id: DefinitionId<'src>,
     pub rec_name: Option<&'src str>,
     pub params: Vec<Spanned<Patt<'src>>>,
@@ -70,6 +71,7 @@ impl TemplateValue<'_> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Struct<'src> {
+    pub self_alias: Option<Rc<SelfAlias<'src>>>,
     pub ctor: DefinitionId<'src>,
     pub name: Option<&'src str>,
     pub body: Rc<Spanned<Expr<'src>>>,
@@ -213,6 +215,7 @@ impl<'src> fmt::Display for Value<'src> {
                     rec_name,
                     params,
                     body,
+                    self_name,
                     ..
                 } = closure.definition();
                 write!(
@@ -232,6 +235,7 @@ impl<'src> fmt::Display for Value<'src> {
                         .collect::<Vec<_>>()
                         .join(", "),
                 )?;
+                fmt_self_alias(f, *self_name)?;
                 if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                     write!(f, " {{ {} }}", body.value)?
                 }
@@ -344,8 +348,12 @@ impl<'src> fmt::Display for Expr<'src> {
                     write!(f, "{expr}")
                 }
             }
-            Expr::Fn(FnExpr { params, body }) => {
-                fmt_fn_head(f, params)?;
+            Expr::Fn(FnExpr {
+                params,
+                body,
+                self_name,
+            }) => {
+                fmt_fn_head(f, params, *self_name)?;
                 if matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                     Ok(())
                 } else {
@@ -362,8 +370,12 @@ impl<'src> fmt::Display for Expr<'src> {
                 for binding in bindings {
                     write!(f, " {} = ", binding.binder.value)?;
                     match &binding.init.value {
-                        Expr::Fn(FnExpr { params, body }) => {
-                            fmt_fn_head(f, params)?;
+                        Expr::Fn(FnExpr {
+                            params,
+                            body,
+                            self_name,
+                        }) => {
+                            fmt_fn_head(f, params, *self_name)?;
                             if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
                                 write!(f, " {{ {} }}", body.value)?;
                             }

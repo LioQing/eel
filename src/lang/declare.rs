@@ -125,8 +125,12 @@ fn fmt_let_rec<'src>(
     for binding in bindings {
         write!(f, " {} = ", binding.binder.value)?;
         match &binding.init.value {
-            SyntaxExpr::Fn(FnExpr { params, body }) => {
-                fmt_fn_head(f, params)?;
+            SyntaxExpr::Fn(FnExpr {
+                params,
+                body,
+                self_name,
+            }) => {
+                fmt_fn_head(f, params, *self_name)?;
                 write!(f, " {{ {} }}", body.value)?;
             }
             init => write!(f, "{init}")?,
@@ -136,7 +140,11 @@ fn fmt_let_rec<'src>(
     write!(f, " }}")
 }
 
-fn fmt_fn_head(f: &mut fmt::Formatter<'_>, params: &Params<'_>) -> fmt::Result {
+fn fmt_fn_head(
+    f: &mut fmt::Formatter<'_>,
+    params: &Params<'_>,
+    self_name: Option<&str>,
+) -> fmt::Result {
     write!(f, "fn(")?;
     for (index, param) in params.value.iter().enumerate() {
         if index > 0 {
@@ -144,5 +152,13 @@ fn fmt_fn_head(f: &mut fmt::Formatter<'_>, params: &Params<'_>) -> fmt::Result {
         }
         write!(f, "{}", param.value)?;
     }
-    write!(f, ")")
+    write!(f, ")")?;
+    fmt_self_alias(f, self_name)
+}
+
+fn fmt_self_alias(f: &mut fmt::Formatter<'_>, self_name: Option<&str>) -> fmt::Result {
+    if let Some(name) = self_name {
+        write!(f, " as {name}")?;
+    }
+    Ok(())
 }

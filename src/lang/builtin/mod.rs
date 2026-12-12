@@ -85,7 +85,7 @@ fn wrap_option<'src>(
             return Err(Diagnostic::new(span, "Expected an Option wrapper"));
         };
         let applied = interp::apply_nullary_closure(none, span)?;
-        interp::eval(&applied.body, applied.applied_env)
+        interp::eval_struct(&applied, span)
     }
 }
 
@@ -101,6 +101,7 @@ fn closure<'src>(
             outer_env: env,
             templates: Box::default(),
             closures: Box::new([ClosureDef {
+                self_name: None,
                 id: DefinitionId::Builtin(name),
                 rec_name: None,
                 params,
@@ -170,6 +171,7 @@ mod tests {
         body: Spanned<Expr<'src>>,
     ) -> Expr<'src> {
         Expr::Fn(FnExpr {
+            self_name: None,
             params: {
                 let span = params.span;
                 params.map(|ps| {
@@ -195,6 +197,7 @@ mod tests {
                     outer_env: Default::default(),
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        self_name: None,
                         id: DefinitionId::Builtin("b"),
                         rec_name: None,
                         params: vec!["a".into(), "b".into()],

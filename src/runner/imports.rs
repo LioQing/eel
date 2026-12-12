@@ -558,6 +558,7 @@ impl<'src> Imports<'src> {
         let initial_fields = scope.namespaces.keys().copied().collect();
         module.children.get_or_init(|| scope.namespaces);
         module.definition.structure.get_or_init(|| Struct {
+            self_alias: None,
             ctor: DefinitionId::Module((body.span.start..body.span.start).into()),
             name: None,
             body: Rc::new(body),

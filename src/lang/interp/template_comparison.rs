@@ -412,17 +412,23 @@ impl<'src> TemplateComparison<'_, 'src> {
 
     fn function(
         &self,
-        a: &Params<'src>,
-        b: &Params<'src>,
-        body_a: &Spanned<Expr<'src>>,
-        body_b: &Spanned<Expr<'src>>,
+        a: &FnExpr<'src, Rc<Spanned<Expr<'src>>>>,
+        b: &FnExpr<'src, Rc<Spanned<Expr<'src>>>>,
     ) -> Result<bool, Diagnostic> {
         let mut scope = self.clone();
-        Ok(compare_pairs(&a.value, &b.value, |l, r| {
-            let same = scope.pattern(l, r, None)?;
-            scope.introduce(&l.value);
-            Ok(same)
-        })? && scope.expr(body_a, body_b)?)
+        if a.self_name != b.self_name
+            || !compare_pairs(&a.params.value, &b.params.value, |l, r| {
+                let same = scope.pattern(l, r, None)?;
+                scope.introduce(&l.value);
+                Ok(same)
+            })?
+        {
+            return Ok(false);
+        }
+        if a.self_name.is_some() {
+            scope.locals.push((a.self_name, b.self_name));
+        }
+        scope.expr(&a.body, &b.body)
     }
 
     fn expr(&self, a: &Spanned<Expr<'src>>, b: &Spanned<Expr<'src>>) -> Result<bool, Diagnostic> {
@@ -447,7 +453,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                 a.field.spanless_eq(&b.field) && self.expr(&a.operand, &b.operand)?
             }
             (Expr::Scope(a), Expr::Scope(b)) => self.expr(a, b)?,
-            (Expr::Fn(a), Expr::Fn(b)) => self.function(&a.params, &b.params, &a.body, &b.body)?,
+            (Expr::Fn(a), Expr::Fn(b)) => self.function(a, b)?,
             (Expr::If(a), Expr::If(b)) => {
                 self.expr(&a.condition, &b.condition)?
                     && self.expr(&a.then_branch, &b.then_branch)?

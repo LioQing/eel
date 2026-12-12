@@ -27,7 +27,7 @@ fn test_primitive_operator_members_without_the_prelude() {
         ("let pending = 1.div(0); 42", "42"),
     ] {
         let expr = fixity::resolve(parse_expr(source).unwrap(), &[]);
-        let result = interp::eval(&expr, builtin::env()).unwrap();
+        let result = interp::eval(&expr, primitive_env()).unwrap();
         assert_eq!(result.to_string(), expected, "{source}");
     }
 
@@ -66,6 +66,7 @@ fn test_primitive_conversions() {
 #[test]
 fn test_primitive_methods_are_bound_to_the_receiver_and_evaluated_with_dot() {
     assert_returned("let convert = 42u.to_int; convert().", 42);
+    assert_returned("let pending = 2.add(42); pending.b", 42);
     assert_returned("let invalid = -1.to_uint(); 42", 42);
     assert!(matches!(eval("4.to_char()").unwrap(), Value::Struct(_)));
     assert_error("1.to_float(2).", "Expected 0 arguments");
@@ -95,8 +96,6 @@ fn test_invalid_primitive_conversions_report_the_value_type_and_reason() {
         ("55296.to_char().", "not a Unicode scalar value"),
         ("1114112u.to_char().", "not a Unicode scalar value"),
         ("4294967361u.to_char().", "not a Unicode scalar value"),
-        ("true.to_int().", "conversion is not supported"),
-        ("unit.to_float().", "conversion is not supported"),
     ] {
         assert_error(source, expected);
     }
@@ -129,9 +128,20 @@ fn test_primitive_conversion_boundaries() {
 
 #[test]
 fn test_unknown_primitive_members_report_the_field_name() {
-    let source = "42.missing";
-    let diagnostic = assert_error(source, "Primitive type `int` has no field `missing`");
-    assert_eq!(&source[diagnostic.primary_span.into_range()], "missing");
+    for (source, ty, field) in [
+        ("42.missing", "int", "missing"),
+        ("42.value", "int", "value"),
+        ("true.max", "bool", "max"),
+        ("true.to_int", "bool", "to_int"),
+        ("unit.to_float", "unit", "to_float"),
+        ("1.0.mod", "float", "mod"),
+    ] {
+        let diagnostic = assert_error(
+            source,
+            &format!("Primitive type `{ty}` has no field `{field}`"),
+        );
+        assert_eq!(&source[diagnostic.primary_span.into_range()], field);
+    }
 }
 
 #[test]
@@ -212,7 +222,30 @@ fn test_character_classification() {
 }
 
 #[test]
-fn test_primitive_utilities_report_invalid_inputs_when_forced() {
+fn test_primitive_method_arguments_match_at_application() {
+    for (call, value) in [
+        ("1.div(false)", "false"),
+        ("1.min(2u)", "2u"),
+        ("1.clamp(0, 3.0)", "3.0"),
+        ("1.checked_add(2u)", "2u"),
+        ("'1'.to_digit(10.0)", "10.0"),
+        ("let div = 42.div; div(false)", "false"),
+    ] {
+        let source = format!("let pending = {{ {call} }}; 42");
+        let diagnostic = assert_error(&source, "did not match value");
+        assert!(diagnostic.related_labels.iter().any(|label| {
+            &source[label.span.into_range()] == value && label.text == "Argument passed here"
+        }));
+    }
+    assert_returned(
+        "let Int = unit; let add = 40.add; let other = 1.add; add(2).",
+        42,
+    );
+    assert_returned("let add @ fn(Int()) = 40.add; add(2).", 42);
+}
+
+#[test]
+fn test_primitive_utilities_report_invalid_values_when_forced() {
     for (source, message) in [
         ("(-9223372036854775807 - 1).abs().", "Integer overflow"),
         (
@@ -220,28 +253,11 @@ fn test_primitive_utilities_report_invalid_inputs_when_forced() {
             "Integer overflow",
         ),
         ("3.rem_euclid(0).", "Zero divisor"),
-        ("1.min(2u).", "Expected two numbers of the same type"),
-        ("true.max(false).", "Expected two numbers of the same type"),
-        (
-            "1.clamp(2.0, 3.0).",
-            "Expected three numbers of the same type",
-        ),
         ("1.clamp(3, 2).", "min <= max"),
         ("1u.clamp(3u, 2u).", "min <= max"),
         ("1.0.clamp(3.0, 2.0).", "min <= max"),
         ("1.0.clamp(-1.0.sqrt()., 2.0).", "min <= max"),
         ("1.0.clamp(0.0, -1.0.sqrt().).", "min <= max"),
-        (
-            "1.checked_add(2u).",
-            "Expected two integers of the same type",
-        ),
-        ("'1'.to_digit(10.0).", "Expected an integer radix"),
-        ("'1'.to_digit(-1).", "radix for `to_digit` to be in 2..=36"),
-        ("'1'.to_digit(37u).", "radix for `to_digit` to be in 2..=36"),
-        (
-            "'1'.to_digit(18446744073709551615u).",
-            "radix for `to_digit` to be in 2..=36",
-        ),
     ] {
         assert_error(source, message);
     }

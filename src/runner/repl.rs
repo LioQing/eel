@@ -375,6 +375,36 @@ mod tests {
     }
 
     #[test]
+    fn invalid_radix_is_rejected_only_when_forced() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for radix in ["-1", "37u", "18446744073709551615u"] {
+            assert_result(
+                &mut session,
+                &format!("let pending = '1'.to_digit({radix}); 42"),
+                42,
+            );
+            let errors = expect_diagnostics(&mut session, &format!("'1'.to_digit({radix})."));
+            assert_eq!(
+                errors[0].message,
+                "Expected radix for `to_digit` to be in 2..=36"
+            );
+        }
+    }
+
+    #[test]
+    fn primitive_method_implementation_is_private() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for name in ["int_methods", "__prim_add"] {
+            let errors = expect_diagnostics(&mut session, name);
+            assert_eq!(errors[0].message, format!("Variable `{name}` not found"));
+        }
+        let errors = expect_diagnostics(&mut session, "import std.prim");
+        assert_eq!(errors[0].message, "Module does not export `prim`");
+    }
+
+    #[test]
     fn test_session_persists_bindings_and_last_successful_expression() {
         let arena = Arena::new();
         let mut session = new_session(&arena);

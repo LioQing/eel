@@ -752,6 +752,43 @@ async fn lookup_field_frame<'src>(
     Ok(get_field(&scope))
 }
 
+async fn primitive_field<'src>(
+    receiver: Prim,
+    field: Spanned<&str>,
+    env: &Env<'src>,
+) -> Result<Rc<Value<'src>>, Diagnostic> {
+    let ty = receiver.prim_type();
+    let missing = || {
+        Diagnostic::new(
+            field.span,
+            format!("Primitive type `{ty}` has no field `{}`", field.value),
+        )
+    };
+    let Some(factory) = env.get(builtin::prim::method_factory(ty)) else {
+        return Err(missing());
+    };
+    let factory = match factory.as_ref() {
+        Value::Import(import) => import_frame(import, field.span).await?,
+        _ => Rc::clone(factory),
+    };
+    let Value::Closure(factory) = factory.as_ref() else {
+        unreachable!("primitive method factory must be a closure");
+    };
+    let wrapped = prepare_closure_call(
+        factory,
+        std::iter::once(Rc::new(Value::Prim(receiver))),
+        |value| std::future::ready(Ok((value, None))),
+        field.span,
+        field.span,
+    )
+    .await?;
+    lookup_field_frame(&wrapped, field.value, field.span)
+        .await?
+        // The receiver is a field of the private wrapper, not of the primitive.
+        .filter(|value| matches!(value.as_ref(), Value::Closure(_)))
+        .ok_or_else(missing)
+}
+
 /// Evaluates the expression in the given environment and returns the resulting value.
 pub fn eval<'src>(expr: &Spanned<Expr<'src>>, env: Env<'src>) -> Result<Value<'src>, Diagnostic> {
     EvalStack::new().enter(|_| eval_frame(expr, env)).finish()
@@ -829,7 +866,10 @@ async fn eval_frame<'src>(
             }
             Expr::Eval(Eval { operand, field }) => match eval_child(operand, env.clone()).await? {
                 Value::Prim(receiver) if let Some(field) = field => {
-                    builtin::prim::eval_primitive_field(receiver, *field, &env)?
+                    primitive_field(receiver, *field, &env)
+                        .await?
+                        .as_ref()
+                        .clone()
                 }
                 Value::Struct(applied) if let Some(field) = field => {
                     lookup_field_frame(&applied, field.value, field.span)

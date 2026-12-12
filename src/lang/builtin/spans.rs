@@ -13,6 +13,25 @@ pub fn mark_operator_forwarders(expr: &mut Expr<'_>) {
     }
 }
 
+/// Keep the public parameter patterns in bundled source, but attribute errors
+/// in each private intrinsic call to the caller of the method.
+pub fn mark_primitive_method_bodies(expr: &mut Expr<'_>) {
+    if let Expr::LetRec(LetRec { bindings, .. }) = expr {
+        for binding in bindings {
+            let Expr::Fn(factory) = &mut binding.init.value else {
+                continue;
+            };
+            let mut expr = &mut Rc::make_mut(&mut factory.body).value;
+            while let Expr::Let(Let { init, body, .. }) = expr {
+                if let Expr::Fn(method) = &mut init.value {
+                    Rc::make_mut(&mut method.body).span = (0..0).into();
+                }
+                expr = &mut body.value;
+            }
+        }
+    }
+}
+
 pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Spanned<Expr<'src>>> {
     fn set_expr_span(expr: &mut Spanned<Expr<'_>>, span: Span) {
         expr.span = span;

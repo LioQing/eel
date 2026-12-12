@@ -186,11 +186,11 @@ impl<'src> Imports<'src> {
                 }
             }
         }
-        // Methods return the canonical Str and Option even in bundled scopes
-        // with a reduced prelude. Keep the constructor lookups lazy and private.
-        for &(id, key, name) in BundledId::PRIMITIVE_SUPPORT {
-            let module = self.load_bundled(sources, id, prelude_at)?;
-            let span = prelude_at.unwrap_or(module.body_span);
+        // Primitive methods work even in bundled scopes with no public prelude.
+        // Keep the implementation private and resolve the factories lazily.
+        let module = self.load_bundled(sources, BundledId::Prim, prelude_at)?;
+        let span = prelude_at.unwrap_or(module.body_span);
+        for (_, key, name) in builtin::prim::METHOD_FACTORIES {
             scope
                 .env
                 .insert_mut(key, module.symbol(Spanned::new(name, span)));
@@ -653,6 +653,7 @@ mod tests {
             (BundledId::Opt, true, false, false, false),
             (BundledId::Io, false, false, false, false),
             (BundledId::Ops, false, false, false, false),
+            (BundledId::Prim, false, false, false, false),
         ] {
             let module = imports.load_bundled(&mut sources, id, None).unwrap();
             imports.finish_link(&mut sources, Ok(())).unwrap();
@@ -663,6 +664,12 @@ mod tests {
             assert_eq!(env.get("array").is_some(), arrays, "{path}: array");
             assert_eq!(env.get("str").is_some(), strings, "{path}: str");
             assert_eq!(env.get("tuple").is_some(), tuples, "{path}: tuple");
+            for (_, key, _) in builtin::prim::METHOD_FACTORIES {
+                assert!(
+                    matches!(env[key].as_ref(), Value::Import(_)),
+                    "{path}: {key}"
+                );
+            }
         }
     }
 }

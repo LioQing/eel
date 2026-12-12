@@ -88,7 +88,7 @@ fn array_contains_propagates_equality_errors() {
         (r#"["x"].contains("x")."#, "Struct has no field `eq`"),
         (
             "[42].contains(42u).",
-            "Cannot compare 42 and 42u for equality",
+            "Pattern b @ Int() did not match value 42u",
         ),
         (
             "let Tag = fn(eq) unit; [Tag(fn(_) 1)].contains(1).",

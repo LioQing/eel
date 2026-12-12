@@ -1,12 +1,24 @@
 use std::{cmp::Ordering, mem::discriminant, rc::Rc};
 
-use super::{closure, str, wrap_option};
+use super::{intrinsic, str, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic};
 
-// Unspellable bindings for standard library types returned by primitive methods.
-pub const STR_CTOR: &str = "primitive Str constructor";
-pub const OPTION_SOME: &str = "primitive Option some";
-pub const OPTION_NONE: &str = "primitive Option none";
+// Unspellable bindings to the bundled method factories, not prelude exports.
+pub const METHOD_FACTORIES: [(PrimType, &str, &str); 6] = [
+    (PrimType::Unit, "primitive unit methods", "unit_methods"),
+    (PrimType::Bool, "primitive bool methods", "bool_methods"),
+    (PrimType::Char, "primitive char methods", "char_methods"),
+    (PrimType::Float, "primitive float methods", "float_methods"),
+    (PrimType::Int, "primitive int methods", "int_methods"),
+    (PrimType::Uint, "primitive uint methods", "uint_methods"),
+];
+
+pub fn method_factory(ty: PrimType) -> &'static str {
+    METHOD_FACTORIES
+        .iter()
+        .find_map(|&(kind, key, _)| (ty == kind).then_some(key))
+        .expect("every primitive type has a method factory")
+}
 
 fn primitive_eq(a: &Prim, b: &Value<'_>) -> Option<bool> {
     match b {
@@ -91,14 +103,9 @@ fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static
     })
 }
 
-pub fn eval_primitive_field<'src>(
-    receiver: Prim,
-    field: Spanned<&str>,
-    scope: &Env<'src>,
-) -> Result<Value<'src>, Diagnostic> {
+/// Adds private operation intrinsics to the bundled primitive module.
+pub fn install_intrinsics(scope: &mut Env<'_>) {
     use Prim::{Bool, Char, Float, Int, Uint};
-
-    const RECEIVER: &str = "self";
 
     fn convert<'src>(
         span: Span,
@@ -118,38 +125,43 @@ pub fn eval_primitive_field<'src>(
             })
     }
 
+    // Public parameter matching happens in prim.eel. These checks only guard
+    // the contract between the bundled wrappers and the native operations.
+    fn invalid_operands(span: Span) -> Diagnostic {
+        Diagnostic::new(span, "Invalid operands passed to a primitive intrinsic")
+    }
+
     macro_rules! method {
         ($name:literal [$span:ident, $a:ident $(, $arg:ident)*] => $body:expr) => {
             method!($name [$span, $a $(, $arg)*] [env] => $body)
         };
-        ($name:literal [$span:ident, $a:ident $(, $arg:ident)*] [$env:ident] => $body:expr) => {
-            (
-                $name,
-                vec![$(stringify!($arg).into()),*],
-                Expr::Builtin(|expr, $env| {
-                    let $span = expr.span;
-                    let Value::Prim($a) = $env[RECEIVER].as_ref() else {
-                        unreachable!("Primitive method must have a captured receiver");
-                    };
-                    $(let $arg = $env[stringify!($arg)].as_ref();)*
-                    $body
-                }),
-            )
+        ($name:literal [$span:ident, $a:ident $(, $arg:ident)*] [$env:ident $(, $extra:literal)*] => $body:expr) => {
+            {
+                let name = concat!("__prim_", $name);
+                scope.insert_mut(name, intrinsic(
+                    name,
+                    Env::new(),
+                    &["receiver", $(stringify!($arg),)* $($extra,)*],
+                    Expr::Builtin(|expr, $env| {
+                        let $span = expr.span;
+                        let Value::Prim($a) = $env["receiver"].as_ref() else {
+                            unreachable!("Primitive intrinsic requires a primitive receiver");
+                        };
+                        $(let $arg = $env[stringify!($arg)].as_ref();)*
+                        $body
+                    }),
+                ));
+            }
         };
     }
 
     macro_rules! bitwise {
         ($name:literal, $op:tt) => {
-            method!($name [span, a, b] => {
-                match (a, b) {
-                    (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int(*a $op *b))),
-                    (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(*a $op *b))),
-                    (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a $op *b))),
-                    _ => Err(Diagnostic::new(
-                        span,
-                        format!("Expected two integers of the same type or two booleans for `{}`, but got {a} and {b}", stringify!($op)),
-                    )),
-                }
+            method!($name [span, a, b] => match (a, b) {
+                (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int(*a $op *b))),
+                (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(*a $op *b))),
+                (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a $op *b))),
+                _ => Err(invalid_operands(span)),
             })
         };
     }
@@ -157,14 +169,10 @@ pub fn eval_primitive_field<'src>(
     macro_rules! shift {
         ($name:literal, $op:tt) => {
             method!($name [span, a, b] => {
-                let type_error = || Diagnostic::new(
-                    span,
-                    format!("Expected integer operands for `{}`, but got {a} and {b}", stringify!($op)),
-                );
                 let count = match b {
                     Value::Prim(Int(count)) => u32::try_from(*count).ok(),
                     Value::Prim(Uint(count)) => u32::try_from(*count).ok(),
-                    _ => return Err(type_error()),
+                    _ => return Err(invalid_operands(span)),
                 }
                 .filter(|count| *count < u64::BITS)
                 .ok_or_else(|| Diagnostic::new(
@@ -174,38 +182,23 @@ pub fn eval_primitive_field<'src>(
                 match a {
                     Int(a) => Ok(Value::Prim(Int(*a $op count))),
                     Uint(a) => Ok(Value::Prim(Uint(*a $op count))),
-                    _ => Err(type_error()),
+                    _ => Err(invalid_operands(span)),
                 }
             })
         };
     }
 
     macro_rules! ordered {
-        ($name:literal, $test:ident, $comparison:literal) => {
-            method!($name [span, a, b] => {
-                primitive_ordered_cmp(a, b, Ordering::$test)
-                    .map(|result| Value::Prim(Bool(result)))
-                    .ok_or_else(|| Diagnostic::new(
-                        span,
-                        format!("Cannot compare {a} and {b} for {}", $comparison),
-                    ))
-            })
+        ($name:literal, $test:ident) => {
+            method!($name [span, a, b] => primitive_ordered_cmp(a, b, Ordering::$test)
+                .map(|result| Value::Prim(Bool(result)))
+                .ok_or_else(|| invalid_operands(span)))
         };
     }
 
-    let mut env = Env::new();
-    let mut capture = |bindings: &[(&str, &'static str)]| {
-        for &(key, name) in bindings {
-            if let Some(value) = scope.get(key) {
-                env.insert_mut(name, Rc::clone(value));
-            }
-        }
-    };
-
     macro_rules! option_method {
         ($name:literal [$span:ident, $a:ident, $b:ident] => $body:expr) => {{
-            capture(&[(OPTION_SOME, "some"), (OPTION_NONE, "none")]);
-            method!($name [$span, $a, $b] [env] => {
+            method!($name [$span, $a, $b] [env, "some", "none"] => {
                 let value: Option<Prim> = $body;
                 wrap_option(value.map(|v| Rc::new(Value::Prim(v))), env, $span)
             })
@@ -217,10 +210,7 @@ pub fn eval_primitive_field<'src>(
             option_method!($name [span, a, b] => match (a, b) {
                 (Int(a), Value::Prim(Int(b))) => a.$op(*b).map(Int),
                 (Uint(a), Value::Prim(Uint(b))) => a.$op(*b).map(Uint),
-                _ => return Err(Diagnostic::new(
-                    span,
-                    concat!("Expected two integers of the same type for `", $name, "`"),
-                )),
+                _ => return Err(invalid_operands(span)),
             })
         };
     }
@@ -229,7 +219,7 @@ pub fn eval_primitive_field<'src>(
         ($name:literal, $input:ident, $output:ident, $op:ident) => {
             method!($name [span, a] => match a {
                 $input(a) => Ok(Value::Prim($output(a.$op()))),
-                _ => Err(Diagnostic::new(span, concat!("Invalid receiver for `", $name, "`"))),
+                _ => Err(invalid_operands(span)),
             })
         };
     }
@@ -240,197 +230,179 @@ pub fn eval_primitive_field<'src>(
                 (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int((*a).$op(*b)))),
                 (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint((*a).$op(*b)))),
                 (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a.$op(*b)))),
-                _ => Err(Diagnostic::new(
-                    span,
-                    concat!("Expected two numbers of the same type for `", $name, "`"),
-                )),
+                _ => Err(invalid_operands(span)),
             })
         };
     }
 
-    let (name, params, body) = match field.value {
-        "to_float" => method!("to_float" [span, a] => convert(span, a, PrimType::Float)),
-        "to_int" => method!("to_int" [span, a] => convert(span, a, PrimType::Int)),
-        "to_uint" => method!("to_uint" [span, a] => convert(span, a, PrimType::Uint)),
-        "to_char" => method!("to_char" [span, a] => convert(span, a, PrimType::Char)),
-        "to_str" => {
-            capture(&[(STR_CTOR, str::literal::CTOR)]);
-            method!("to_str" [span, a] [env] => {
-                let text = match a {
-                    Uint(a) => a.to_string(),
-                    Char(a) => a.to_string(),
-                    _ => a.to_string(),
-                };
-                str::literal::create(Rc::new(text), env, span)
-            })
+    method!("to_float" [span, a] => convert(span, a, PrimType::Float));
+    method!("to_int" [span, a] => convert(span, a, PrimType::Int));
+    method!("to_uint" [span, a] => convert(span, a, PrimType::Uint));
+    method!("to_char" [span, a] => convert(span, a, PrimType::Char));
+    method!("to_str" [span, a, template] => {
+        let text = match a {
+            Uint(a) => a.to_string(),
+            Char(a) => a.to_string(),
+            _ => a.to_string(),
+        };
+        str::with_backing(Some(template), text, span)
+    });
+    method!("abs" [span, a] => match a {
+        Int(a) => a.checked_abs()
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a}.abs()"))),
+        Float(a) => Ok(Value::Prim(Float(a.abs()))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("signum" [span, a] => match a {
+        Int(a) => Ok(Value::Prim(Int(a.signum()))),
+        Float(a) => Ok(Value::Prim(Float(a.signum()))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("rem_euclid" [span, a, divisor] => match (a, divisor) {
+        (Int(_), Value::Prim(Int(0))) => Err(Diagnostic::new(span, "Zero divisor for `rem_euclid`")),
+        (Int(a), Value::Prim(Int(b))) => a.checked_rem_euclid(*b)
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a}.rem_euclid({b})"))),
+        _ => Err(invalid_operands(span)),
+    });
+    checked!("checked_add", checked_add);
+    checked!("checked_sub", checked_sub);
+    checked!("checked_mul", checked_mul);
+    checked!("checked_div", checked_div);
+    unary!("floor", Float, Float, floor);
+    unary!("ceil", Float, Float, ceil);
+    unary!("round", Float, Float, round);
+    unary!("sqrt", Float, Float, sqrt);
+    unary!("is_finite", Float, Bool, is_finite);
+    unary!("is_nan", Float, Bool, is_nan);
+    unary!("is_whitespace", Char, Bool, is_whitespace);
+    unary!("is_alphabetic", Char, Bool, is_alphabetic);
+    unary!("is_ascii_digit", Char, Bool, is_ascii_digit);
+    option_method!("to_digit" [span, a, radix] => {
+        let Char(a) = a else {
+            return Err(invalid_operands(span));
+        };
+        let radix = match radix {
+            Value::Prim(Int(radix)) => i128::from(*radix),
+            Value::Prim(Uint(radix)) => i128::from(*radix),
+            _ => return Err(invalid_operands(span)),
+        };
+        if !(2..=36).contains(&radix) {
+            return Err(Diagnostic::new(span, "Expected radix for `to_digit` to be in 2..=36"));
         }
-        "abs" => method!("abs" [span, a] => match a {
-            Int(a) => a.checked_abs()
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a}.abs()"))),
-            Float(a) => Ok(Value::Prim(Float(a.abs()))),
-            _ => Err(Diagnostic::new(span, "Expected an int or float for `abs`")),
-        }),
-        "signum" => method!("signum" [span, a] => match a {
-            Int(a) => Ok(Value::Prim(Int(a.signum()))),
-            Float(a) => Ok(Value::Prim(Float(a.signum()))),
-            _ => Err(Diagnostic::new(span, "Expected an int or float for `signum`")),
-        }),
-        "rem_euclid" => method!("rem_euclid" [span, a, divisor] => match (a, divisor) {
-            (Int(_), Value::Prim(Int(0))) => Err(Diagnostic::new(span, "Zero divisor for `rem_euclid`")),
-            (Int(a), Value::Prim(Int(b))) => a.checked_rem_euclid(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a}.rem_euclid({b})"))),
-            _ => Err(Diagnostic::new(span, "Expected two int values for `rem_euclid`")),
-        }),
-        "checked_add" => checked!("checked_add", checked_add),
-        "checked_sub" => checked!("checked_sub", checked_sub),
-        "checked_mul" => checked!("checked_mul", checked_mul),
-        "checked_div" => checked!("checked_div", checked_div),
-        "floor" => unary!("floor", Float, Float, floor),
-        "ceil" => unary!("ceil", Float, Float, ceil),
-        "round" => unary!("round", Float, Float, round),
-        "sqrt" => unary!("sqrt", Float, Float, sqrt),
-        "is_finite" => unary!("is_finite", Float, Bool, is_finite),
-        "is_nan" => unary!("is_nan", Float, Bool, is_nan),
-        "is_whitespace" => unary!("is_whitespace", Char, Bool, is_whitespace),
-        "is_alphabetic" => unary!("is_alphabetic", Char, Bool, is_alphabetic),
-        "is_ascii_digit" => unary!("is_ascii_digit", Char, Bool, is_ascii_digit),
-        "to_digit" => option_method!("to_digit" [span, a, radix] => {
-            let Char(a) = a else {
-                return Err(Diagnostic::new(span, "Expected a char for `to_digit`"));
-            };
-            let radix = match radix {
-                Value::Prim(Int(radix)) => i128::from(*radix),
-                Value::Prim(Uint(radix)) => i128::from(*radix),
-                _ => return Err(Diagnostic::new(span, "Expected an integer radix for `to_digit`")),
-            };
-            if !(2..=36).contains(&radix) {
-                return Err(Diagnostic::new(span, "Expected radix for `to_digit` to be in 2..=36"));
+        a.to_digit(radix as u32).map(|value| Uint(u64::from(value)))
+    });
+    extremum!("min", min);
+    extremum!("max", max);
+    method!("clamp" [span, a, min, max] => {
+        let invalid_bounds = || Diagnostic::new(span, "Expected `clamp` bounds to satisfy min <= max");
+        Ok(Value::Prim(match (a, min, max) {
+            (Int(a), Value::Prim(Int(min)), Value::Prim(Int(max))) => {
+                if min > max {
+                    return Err(invalid_bounds());
+                }
+                Int((*a).clamp(*min, *max))
             }
-            a.to_digit(radix as u32).map(|value| Uint(u64::from(value)))
-        }),
-        "min" => extremum!("min", min),
-        "max" => extremum!("max", max),
-        "clamp" => method!("clamp" [span, a, min, max] => {
-            let invalid_bounds = || Diagnostic::new(span, "Expected `clamp` bounds to satisfy min <= max");
-            Ok(Value::Prim(match (a, min, max) {
-                (Int(a), Value::Prim(Int(min)), Value::Prim(Int(max))) => {
-                    if min > max {
-                        return Err(invalid_bounds());
-                    }
-                    Int((*a).clamp(*min, *max))
+            (Uint(a), Value::Prim(Uint(min)), Value::Prim(Uint(max))) => {
+                if min > max {
+                    return Err(invalid_bounds());
                 }
-                (Uint(a), Value::Prim(Uint(min)), Value::Prim(Uint(max))) => {
-                    if min > max {
-                        return Err(invalid_bounds());
-                    }
-                    Uint((*a).clamp(*min, *max))
+                Uint((*a).clamp(*min, *max))
+            }
+            (Float(a), Value::Prim(Float(min)), Value::Prim(Float(max))) => {
+                if min.is_nan() || max.is_nan() || min > max {
+                    return Err(invalid_bounds());
                 }
-                (Float(a), Value::Prim(Float(min)), Value::Prim(Float(max))) => {
-                    if min.is_nan() || max.is_nan() || min > max {
-                        return Err(invalid_bounds());
-                    }
-                    Float(a.clamp(*min, *max))
-                }
-                _ => return Err(Diagnostic::new(span, "Expected three numbers of the same type for `clamp`")),
-            }))
-        }),
-        "add" => method!("add" [span, a, b] => match (a, b) {
-            (Int(a), Value::Prim(Int(b))) => a.checked_add(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} + {b}"))),
-            (Uint(a), Value::Prim(Uint(b))) => a.checked_add(*b)
-                .map(|value| Value::Prim(Uint(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer overflow: {a}u + {b}u"))),
-            (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a + b))),
-            _ => Err(Diagnostic::new(span, format!("Cannot add {a} and {b}"))),
-        }),
-        "sub" => method!("sub" [span, a, b] => match (a, b) {
-            (Int(a), Value::Prim(Int(b))) => a.checked_sub(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} - {b}"))),
-            (Uint(a), Value::Prim(Uint(b))) => a.checked_sub(*b)
-                .map(|value| Value::Prim(Uint(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer underflow: {a}u - {b}u"))),
-            (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a - b))),
-            _ => Err(Diagnostic::new(span, format!("Cannot subtract {b} from {a}"))),
-        }),
-        "mul" => method!("mul" [span, a, b] => match (a, b) {
-            (Int(a), Value::Prim(Int(b))) => a.checked_mul(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} * {b}"))),
-            (Uint(a), Value::Prim(Uint(b))) => a.checked_mul(*b)
-                .map(|value| Value::Prim(Uint(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer overflow: {a}u * {b}u"))),
-            (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a * b))),
-            _ => Err(Diagnostic::new(span, format!("Cannot multiply {a} and {b}"))),
-        }),
-        "div" => method!("div" [span, a, b] => match (a, b) {
-            (Int(a), Value::Prim(Int(b))) if *b != 0 => a.checked_div(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} / {b}"))),
-            (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a / b))),
-            (Float(a), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a / b))),
-            _ => Err(Diagnostic::new(span, format!("Cannot divide {a} by {b}"))),
-        }),
-        "mod" => method!("mod" [span, a, b] => match (a, b) {
-            (Int(a), Value::Prim(Int(b))) if *b != 0 => a.checked_rem(*b)
-                .map(|value| Value::Prim(Int(value)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} % {b}"))),
-            (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a % b))),
-            _ => Err(Diagnostic::new(span, format!("Cannot modulo {a} by {b}"))),
-        }),
-        "bit_and" => bitwise!("bit_and", &),
-        "bit_or" => bitwise!("bit_or", |),
-        "bit_xor" => bitwise!("bit_xor", ^),
-        "shl" => shift!("shl", <<),
-        "shr" => shift!("shr", >>),
-        "eq" => method!("eq" [span, a, b] => {
-            primitive_eq(a, b)
-                .map(|equal| Value::Prim(Bool(equal)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Cannot compare {a} and {b} for equality")))
-        }),
-        "ne" => method!("ne" [span, a, b] => {
-            primitive_eq(a, b)
-                .map(|equal| Value::Prim(Bool(!equal)))
-                .ok_or_else(|| Diagnostic::new(span, format!("Cannot compare {a} and {b} for inequality")))
-        }),
-        "gt" => ordered!("gt", is_gt, "greater than"),
-        "lt" => ordered!("lt", is_lt, "less than"),
-        "ge" => ordered!("ge", is_ge, "greater than or equal"),
-        "le" => ordered!("le", is_le, "less than or equal"),
-        "and" => method!("and" [span, a, b] => match (a, b) {
-            (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a && *b))),
-            _ => Err(Diagnostic::new(span, format!("Expected booleans for `&&`, but got {a} and {b}"))),
-        }),
-        "or" => method!("or" [span, a, b] => match (a, b) {
-            (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a || *b))),
-            _ => Err(Diagnostic::new(span, format!("Expected booleans for `||`, but got {a} and {b}"))),
-        }),
-        "not" => method!("not" [span, value] => match value {
-            Bool(value) => Ok(Value::Prim(Bool(!value))),
-            _ => Err(Diagnostic::new(span, format!("Expected a boolean for `not`, but got {value}"))),
-        }),
-        "complement" => method!("complement" [span, value] => match value {
-            Int(value) => Ok(Value::Prim(Int(!value))),
-            Uint(value) => Ok(Value::Prim(Uint(!value))),
-            Bool(value) => Ok(Value::Prim(Bool(!value))),
-            _ => Err(Diagnostic::new(span, format!("Expected an integer or boolean for `complement`, but got {value}"))),
-        }),
-        name => {
-            return Err(Diagnostic::new(
-                field.span,
-                format!(
-                    "Primitive type `{}` has no field `{name}`",
-                    receiver.prim_type()
-                ),
-            ));
+                Float(a.clamp(*min, *max))
+            }
+            _ => return Err(invalid_operands(span)),
+        }))
+    });
+    method!("add" [span, a, b] => match (a, b) {
+        (Int(a), Value::Prim(Int(b))) => a.checked_add(*b)
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} + {b}"))),
+        (Uint(a), Value::Prim(Uint(b))) => a.checked_add(*b)
+            .map(|value| Value::Prim(Uint(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer overflow: {a}u + {b}u"))),
+        (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a + b))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("sub" [span, a, b] => match (a, b) {
+        (Int(a), Value::Prim(Int(b))) => a.checked_sub(*b)
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} - {b}"))),
+        (Uint(a), Value::Prim(Uint(b))) => a.checked_sub(*b)
+            .map(|value| Value::Prim(Uint(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer underflow: {a}u - {b}u"))),
+        (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a - b))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("mul" [span, a, b] => match (a, b) {
+        (Int(a), Value::Prim(Int(b))) => a.checked_mul(*b)
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} * {b}"))),
+        (Uint(a), Value::Prim(Uint(b))) => a.checked_mul(*b)
+            .map(|value| Value::Prim(Uint(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Unsigned integer overflow: {a}u * {b}u"))),
+        (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a * b))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("div" [span, a, b] => match (a, b) {
+        (Int(a), Value::Prim(Int(b))) if *b != 0 => a.checked_div(*b)
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} / {b}"))),
+        (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a / b))),
+        (Float(a), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a / b))),
+        (Int(_), Value::Prim(Int(0)))
+        | (Uint(_), Value::Prim(Uint(0)))
+        | (Float(_), Value::Prim(Float(0.0))) => Err(Diagnostic::new(span, format!("Cannot divide {a} by {b}"))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("mod" [span, a, b] => match (a, b) {
+        (Int(a), Value::Prim(Int(b))) if *b != 0 => a.checked_rem(*b)
+            .map(|value| Value::Prim(Int(value)))
+            .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} % {b}"))),
+        (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a % b))),
+        (Int(_), Value::Prim(Int(0))) | (Uint(_), Value::Prim(Uint(0))) => {
+            Err(Diagnostic::new(span, format!("Cannot modulo {a} by {b}")))
         }
-    };
-
-    env.insert_mut(RECEIVER, Rc::new(Value::Prim(receiver)));
-    Ok(closure(name, env, params, body))
+        _ => Err(invalid_operands(span)),
+    });
+    bitwise!("bit_and", &);
+    bitwise!("bit_or", |);
+    bitwise!("bit_xor", ^);
+    shift!("shl", <<);
+    shift!("shr", >>);
+    method!("eq" [span, a, b] => primitive_eq(a, b)
+        .map(|equal| Value::Prim(Bool(equal)))
+        .ok_or_else(|| invalid_operands(span)));
+    method!("ne" [span, a, b] => primitive_eq(a, b)
+        .map(|equal| Value::Prim(Bool(!equal)))
+        .ok_or_else(|| invalid_operands(span)));
+    ordered!("gt", is_gt);
+    ordered!("lt", is_lt);
+    ordered!("ge", is_ge);
+    ordered!("le", is_le);
+    method!("and" [span, a, b] => match (a, b) {
+        (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a && *b))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("or" [span, a, b] => match (a, b) {
+        (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a || *b))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("not" [span, value] => match value {
+        Bool(value) => Ok(Value::Prim(Bool(!value))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("complement" [span, value] => match value {
+        Int(value) => Ok(Value::Prim(Int(!value))),
+        Uint(value) => Ok(Value::Prim(Uint(!value))),
+        Bool(value) => Ok(Value::Prim(Bool(!value))),
+        _ => Err(invalid_operands(span)),
+    });
 }
 
 pub fn install(env: &mut Env<'_>) {
@@ -721,13 +693,13 @@ mod tests {
     }
 
     #[test]
-    fn test_arithmetic_type_policy_unchanged() {
-        for (op, action) in [
+    fn test_arithmetic_type_policy() {
+        for (op, method) in [
             ("+", "add"),
-            ("-", "subtract"),
-            ("*", "multiply"),
-            ("/", "divide"),
-            ("%", "modulo"),
+            ("-", "sub"),
+            ("*", "mul"),
+            ("/", "div"),
+            ("%", "mod"),
         ] {
             for (a, b) in [
                 (Value::Prim(Prim::Int(1)), Value::Prim(Prim::Float(2.0))),
@@ -737,11 +709,16 @@ mod tests {
             ] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
                     let err = eval(&expr, ops_env()).unwrap_err();
-                    assert!(
-                        err.message.starts_with(&format!("Cannot {action}")),
-                        "{a} {op} {b}: {err:?}"
-                    );
-                    assert_eq!(err.primary_span, span);
+                    match (&a, op) {
+                        (Value::Prim(Prim::Unit), _) | (Value::Prim(Prim::Float(_)), "%") => {
+                            assert!(err.message.ends_with(&format!("has no field `{method}`")));
+                            assert_eq!(err.primary_span, span);
+                        }
+                        _ => {
+                            assert!(err.message.starts_with("Pattern b @"), "{err:?}");
+                            assert_eq!(err.related_labels[0].span, span);
+                        }
+                    }
                 }
             }
         }
@@ -758,7 +735,7 @@ mod tests {
             )
             .unwrap_err()
             .message,
-            "Cannot modulo 1 by 2",
+            "Primitive type `float` has no field `mod`",
         );
     }
 
@@ -812,18 +789,14 @@ mod tests {
             (Value::Prim(Prim::Int(1)), closure),
             (Value::Prim(Prim::Int(1)), deferred),
         ] {
-            for (op, comparison) in [("!=", "inequality"), ("==", "equality")] {
+            for op in ["!=", "=="] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
                     let err = eval(&expr, ops_env()).unwrap_err();
                     assert!(
-                        err.message.starts_with("Cannot compare "),
+                        err.message.starts_with("Pattern b @"),
                         "{a} {op} {b}: {err:?}"
                     );
-                    assert!(
-                        err.message.ends_with(&format!(" for {comparison}")),
-                        "{a} {op} {b}: {err:?}"
-                    );
-                    assert_eq!(err.primary_span, span);
+                    assert_eq!(err.related_labels[0].span, span);
                 }
             }
         }

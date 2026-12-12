@@ -1,0 +1,145 @@
+import opt.{ none, some }
+import str.{ Str }
+
+let {
+    unit_methods = fn(value @ Unit()) {
+        let eq = fn(b @ Unit()) __prim_eq(value, b).;
+        let ne = fn(b @ Unit()) __prim_ne(value, b).;
+        let to_str = fn() __prim_to_str(value, Str()).;
+        unit
+    };
+
+    bool_methods = fn(value @ Bool()) {
+        let eq = fn(b @ Bool()) __prim_eq(value, b).;
+        let ne = fn(b @ Bool()) __prim_ne(value, b).;
+        let and = fn(b @ Bool()) __prim_and(value, b).;
+        let or = fn(b @ Bool()) __prim_or(value, b).;
+        let not = fn() __prim_not(value).;
+        let bit_and = fn(b @ Bool()) __prim_bit_and(value, b).;
+        let bit_or = fn(b @ Bool()) __prim_bit_or(value, b).;
+        let bit_xor = fn(b @ Bool()) __prim_bit_xor(value, b).;
+        let complement = fn() __prim_complement(value).;
+        let to_str = fn() __prim_to_str(value, Str()).;
+        unit
+    };
+
+    char_methods = fn(value @ Char()) {
+        let eq = fn(b @ Char()) __prim_eq(value, b).;
+        let ne = fn(b @ Char()) __prim_ne(value, b).;
+        let gt = fn(b @ Char()) __prim_gt(value, b).;
+        let lt = fn(b @ Char()) __prim_lt(value, b).;
+        let ge = fn(b @ Char()) __prim_ge(value, b).;
+        let le = fn(b @ Char()) __prim_le(value, b).;
+        let is_whitespace = fn() __prim_is_whitespace(value).;
+        let is_alphabetic = fn() __prim_is_alphabetic(value).;
+        let is_ascii_digit = fn() __prim_is_ascii_digit(value).;
+        let to_digit = fn(radix @ (Int() | Uint())) __prim_to_digit(value, radix, some, none).;
+        let to_float = fn() __prim_to_float(value).;
+        let to_int = fn() __prim_to_int(value).;
+        let to_uint = fn() __prim_to_uint(value).;
+        let to_char = fn() __prim_to_char(value).;
+        let to_str = fn() __prim_to_str(value, Str()).;
+        unit
+    };
+
+    float_methods = fn(value @ Float()) {
+        let add = fn(b @ Float()) __prim_add(value, b).;
+        let sub = fn(b @ Float()) __prim_sub(value, b).;
+        let mul = fn(b @ Float()) __prim_mul(value, b).;
+        let div = fn(b @ Float()) __prim_div(value, b).;
+        let eq = fn(b @ Float()) __prim_eq(value, b).;
+        let ne = fn(b @ Float()) __prim_ne(value, b).;
+        let gt = fn(b @ Float()) __prim_gt(value, b).;
+        let lt = fn(b @ Float()) __prim_lt(value, b).;
+        let ge = fn(b @ Float()) __prim_ge(value, b).;
+        let le = fn(b @ Float()) __prim_le(value, b).;
+        let abs = fn() __prim_abs(value).;
+        let signum = fn() __prim_signum(value).;
+        let floor = fn() __prim_floor(value).;
+        let ceil = fn() __prim_ceil(value).;
+        let round = fn() __prim_round(value).;
+        let sqrt = fn() __prim_sqrt(value).;
+        let is_finite = fn() __prim_is_finite(value).;
+        let is_nan = fn() __prim_is_nan(value).;
+        let min = fn(b @ Float()) __prim_min(value, b).;
+        let max = fn(b @ Float()) __prim_max(value, b).;
+        let clamp = fn(min @ Float(), max @ Float()) __prim_clamp(value, min, max).;
+        let to_float = fn() __prim_to_float(value).;
+        let to_int = fn() __prim_to_int(value).;
+        let to_uint = fn() __prim_to_uint(value).;
+        let to_char = fn() __prim_to_char(value).;
+        let to_str = fn() __prim_to_str(value, Str()).;
+        unit
+    };
+
+    int_methods = fn(value @ Int()) {
+        let add = fn(b @ Int()) __prim_add(value, b).;
+        let sub = fn(b @ Int()) __prim_sub(value, b).;
+        let mul = fn(b @ Int()) __prim_mul(value, b).;
+        let div = fn(b @ Int()) __prim_div(value, b).;
+        let mod = fn(b @ Int()) __prim_mod(value, b).;
+        let eq = fn(b @ Int()) __prim_eq(value, b).;
+        let ne = fn(b @ Int()) __prim_ne(value, b).;
+        let gt = fn(b @ Int()) __prim_gt(value, b).;
+        let lt = fn(b @ Int()) __prim_lt(value, b).;
+        let ge = fn(b @ Int()) __prim_ge(value, b).;
+        let le = fn(b @ Int()) __prim_le(value, b).;
+        let bit_and = fn(b @ Int()) __prim_bit_and(value, b).;
+        let bit_or = fn(b @ Int()) __prim_bit_or(value, b).;
+        let bit_xor = fn(b @ Int()) __prim_bit_xor(value, b).;
+        let shl = fn(b @ (Int() | Uint())) __prim_shl(value, b).;
+        let shr = fn(b @ (Int() | Uint())) __prim_shr(value, b).;
+        let complement = fn() __prim_complement(value).;
+        let abs = fn() __prim_abs(value).;
+        let signum = fn() __prim_signum(value).;
+        let rem_euclid = fn(divisor @ Int()) __prim_rem_euclid(value, divisor).;
+        let checked_add = fn(b @ Int()) __prim_checked_add(value, b, some, none).;
+        let checked_sub = fn(b @ Int()) __prim_checked_sub(value, b, some, none).;
+        let checked_mul = fn(b @ Int()) __prim_checked_mul(value, b, some, none).;
+        let checked_div = fn(b @ Int()) __prim_checked_div(value, b, some, none).;
+        let min = fn(b @ Int()) __prim_min(value, b).;
+        let max = fn(b @ Int()) __prim_max(value, b).;
+        let clamp = fn(min @ Int(), max @ Int()) __prim_clamp(value, min, max).;
+        let to_float = fn() __prim_to_float(value).;
+        let to_int = fn() __prim_to_int(value).;
+        let to_uint = fn() __prim_to_uint(value).;
+        let to_char = fn() __prim_to_char(value).;
+        let to_str = fn() __prim_to_str(value, Str()).;
+        unit
+    };
+
+    uint_methods = fn(value @ Uint()) {
+        let add = fn(b @ Uint()) __prim_add(value, b).;
+        let sub = fn(b @ Uint()) __prim_sub(value, b).;
+        let mul = fn(b @ Uint()) __prim_mul(value, b).;
+        let div = fn(b @ Uint()) __prim_div(value, b).;
+        let mod = fn(b @ Uint()) __prim_mod(value, b).;
+        let eq = fn(b @ Uint()) __prim_eq(value, b).;
+        let ne = fn(b @ Uint()) __prim_ne(value, b).;
+        let gt = fn(b @ Uint()) __prim_gt(value, b).;
+        let lt = fn(b @ Uint()) __prim_lt(value, b).;
+        let ge = fn(b @ Uint()) __prim_ge(value, b).;
+        let le = fn(b @ Uint()) __prim_le(value, b).;
+        let bit_and = fn(b @ Uint()) __prim_bit_and(value, b).;
+        let bit_or = fn(b @ Uint()) __prim_bit_or(value, b).;
+        let bit_xor = fn(b @ Uint()) __prim_bit_xor(value, b).;
+        let shl = fn(b @ (Int() | Uint())) __prim_shl(value, b).;
+        let shr = fn(b @ (Int() | Uint())) __prim_shr(value, b).;
+        let complement = fn() __prim_complement(value).;
+        let checked_add = fn(b @ Uint()) __prim_checked_add(value, b, some, none).;
+        let checked_sub = fn(b @ Uint()) __prim_checked_sub(value, b, some, none).;
+        let checked_mul = fn(b @ Uint()) __prim_checked_mul(value, b, some, none).;
+        let checked_div = fn(b @ Uint()) __prim_checked_div(value, b, some, none).;
+        let min = fn(b @ Uint()) __prim_min(value, b).;
+        let max = fn(b @ Uint()) __prim_max(value, b).;
+        let clamp = fn(min @ Uint(), max @ Uint()) __prim_clamp(value, min, max).;
+        let to_float = fn() __prim_to_float(value).;
+        let to_int = fn() __prim_to_int(value).;
+        let to_uint = fn() __prim_to_uint(value).;
+        let to_char = fn() __prim_to_char(value).;
+        let to_str = fn() __prim_to_str(value, Str()).;
+        unit
+    }
+}
+
+unit

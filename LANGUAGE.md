@@ -219,6 +219,11 @@ case 42u {
 // 42u
 ```
 
+Primitive methods use the same application rules as other functions. Selecting
+a method the receiver type does not provide is a field error. An argument of
+the wrong type fails at application (`1.div(false)`), while a well-typed call
+with an invalid value fails only when forced (`1.div(0).`).
+
 ### Primitive conversions
 
 Numbers and characters have four built-in conversion methods:

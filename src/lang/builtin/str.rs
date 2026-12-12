@@ -79,27 +79,27 @@ fn search<'src>(
     Ok(Value::Prim(Prim::Bool(matches(text, needle))))
 }
 
+// The bundled wrapper supplies a fresh Str() so the result has the same
+// constructor and fields. Its captured backing is not an argument or a field.
+pub(super) fn with_backing<'src>(
+    template: Option<&Value<'src>>,
+    text: String,
+    span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    let Some(Value::Struct(template)) = template else {
+        return Err(Diagnostic::new(span, "Expected a Str template"));
+    };
+
+    require_backing(template.applied_env.get(DATA), span)?;
+
+    let mut result = template.clone();
+    set_backing(&mut result, Rc::new(text));
+
+    Ok(Value::Struct(result))
+}
+
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
-    // The bundled wrapper supplies a fresh Str() so the result has the same
-    // constructor and fields. Its captured backing is not an argument or a field.
-    fn with_backing<'src>(
-        template: Option<&Value<'src>>,
-        text: String,
-        span: Span,
-    ) -> Result<Value<'src>, Diagnostic> {
-        let Some(Value::Struct(template)) = template else {
-            return Err(Diagnostic::new(span, "Expected a Str template"));
-        };
-
-        require_backing(template.applied_env.get(DATA), span)?;
-
-        let mut result = template.clone();
-        set_backing(&mut result, Rc::new(text));
-
-        Ok(Value::Struct(result))
-    }
-
     env.insert_mut(DATA, native(Rc::default()));
     env.insert_mut(
         "__str_len",

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use super::{declare::*, diagnostic::Diagnostic, interp};
 
-pub use spans::{mark_operator_forwarders, with_span};
+pub use spans::{mark_operator_forwarders, mark_primitive_method_bodies, with_span};
 
 pub fn env<'src>() -> Env<'src> {
     let error = intrinsic(

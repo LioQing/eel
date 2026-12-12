@@ -60,7 +60,10 @@ fn test_operator_dispatch_requires_a_callable_left_member() {
         "let Box = fn(add) unit; Box(fn() 1) + 2",
         "Expected 0 arguments",
     );
-    assert_error("let Box = fn(add) unit; 1 + Box(fn(x) x)", "Cannot add");
+    assert_error(
+        "let Box = fn(add) unit; 1 + Box(fn(x) x)",
+        "Pattern b @ Int() did not match",
+    );
 }
 
 #[test]
@@ -89,16 +92,21 @@ fn test_comparisons_in_infix_and_call_syntax() {
 
 #[test]
 fn test_comparison_type_errors_in_infix_and_prefix_calls() {
-    for (a, op, b) in [
-        ("1", "!=", "1.0"),
-        ("1", "==", "1.0"),
-        ("1u", "==", "1"),
-        ("true", "==", "1"),
-        ("'a'", "<", "97u"),
-        ("false", "<", "true"),
+    for (a, op, b, expected) in [
+        ("1", "!=", "1.0", "Pattern b @ Int() did not match"),
+        ("1", "==", "1.0", "Pattern b @ Int() did not match"),
+        ("1u", "==", "1", "Pattern b @ Uint() did not match"),
+        ("true", "==", "1", "Pattern b @ Bool() did not match"),
+        ("'a'", "<", "97u", "Pattern b @ Char() did not match"),
+        (
+            "false",
+            "<",
+            "true",
+            "Primitive type `bool` has no field `lt`",
+        ),
     ] {
         for src in [format!("{a} {op} {b}"), format!("{op}({a}, {b}).")] {
-            assert_error(&src, "Cannot compare");
+            assert_error(&src, expected);
         }
     }
 }
@@ -131,8 +139,8 @@ fn test_unsigned_arithmetic_errors() {
         ("0u - 1u", "Unsigned integer underflow"),
         ("1u / 0u", "Cannot divide 1u by 0u"),
         ("1u % 0u", "Cannot modulo 1u by 0u"),
-        ("1u + 1", "Cannot add 1u and 1"),
-        ("1.0 + 1u", "Cannot add 1 and 1u"),
+        ("1u + 1", "Pattern b @ Uint() did not match"),
+        ("1.0 + 1u", "Pattern b @ Float() did not match"),
     ] {
         assert_error(src, message);
     }
@@ -183,7 +191,7 @@ fn test_complement_rejects_unsupported_operand_types() {
     for operand in ["1.5", "'a'", "unit"] {
         assert_error(
             &format!("complement({operand})."),
-            "Expected an integer or boolean for `complement`",
+            "has no field `complement`",
         );
     }
 }
@@ -224,11 +232,11 @@ fn test_bitwise_precedence_and_associativity() {
 #[test]
 fn test_bitwise_rejects_invalid_operand_types_and_shift_counts() {
     for (src, message) in [
-        ("1 & 1u", "Expected two integers of the same type"),
-        ("true | 1", "Expected two integers of the same type"),
-        ("1.0 ^ 2.0", "Expected two integers of the same type"),
-        ("1 << true", "Expected integer operands for `<<`"),
-        ("'a' >> 1", "Expected integer operands for `>>`"),
+        ("1 & 1u", "Pattern b @ Int() did not match"),
+        ("true | 1", "Pattern b @ Bool() did not match"),
+        ("1.0 ^ 2.0", "has no field `bit_xor`"),
+        ("1 << true", "did not match value true"),
+        ("'a' >> 1", "has no field `shr`"),
         ("1u << -1", "Expected shift count for `<<` to be in 0..=63"),
         ("1 >> -1", "Expected shift count for `>>` to be in 0..=63"),
         ("1 << 64", "Expected shift count for `<<` to be in 0..=63"),
@@ -282,9 +290,9 @@ fn test_boolean_functions_are_eager_and_require_booleans() {
     for (src, message) in [
         ("false && missing", "Variable `missing` not found"),
         ("true || missing", "Variable `missing` not found"),
-        ("false && 1", "Expected booleans for `&&`"),
-        ("true || 0u", "Expected booleans for `||`"),
-        ("not('a').", "Expected a boolean for `not`"),
+        ("false && 1", "Pattern b @ Bool() did not match"),
+        ("true || 0u", "Pattern b @ Bool() did not match"),
+        ("not('a').", "has no field `not`"),
     ] {
         assert_error(src, message);
     }

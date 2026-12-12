@@ -23,11 +23,41 @@ pub(super) fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<Strin
     .map_err(|errors| errors.iter().map(ToString::to_string).collect())
 }
 
+pub(super) fn primitive_env<'src>() -> Env<'src> {
+    let src: &'src str = include_str!("../../std/prim.eel");
+    // Keep the bundled signature spans separate from test input spans.
+    const OFFSET: usize = 1_000_000;
+    let mut tokens = lex::lexer().parse(src).unwrap();
+    for token in &mut tokens {
+        token.span = (token.span.start + OFFSET..token.span.end + OFFSET).into();
+    }
+    let (expr, _) = parse::expr_and_item_parsers();
+    let end = src.len() + OFFSET;
+    let syntax = parse::with_imports(expr)
+        .parse(tokens.as_slice().map((end..end).into(), Spanned::as_parts))
+        .unwrap();
+    let mut expr = fixity::resolve(syntax.body, &[]);
+    builtin::mark_primitive_method_bodies(&mut expr.value);
+    let Expr::LetRec(LetRec { bindings, .. }) = expr.value else {
+        panic!("Expected a group of primitive method factories");
+    };
+    // The language tests don't load modules. Methods that need the
+    // imported Str and Option wrappers are tested through the runner.
+    let mut private = builtin::env();
+    builtin::prim::install_intrinsics(&mut private);
+    interp::bind_rec_group(&bindings, &mut private).unwrap();
+    let mut env = builtin::env();
+    for (_, key, name) in builtin::prim::METHOD_FACTORIES {
+        env.insert_mut(key, private[name].clone());
+    }
+    env
+}
+
 fn ops_scope<'src>() -> (Env<'src>, Vec<OpSpec<'src>>) {
     let syntax = parse_expr(include_str!("../../std/ops.eel")).unwrap();
     let mut expr = fixity::resolve(syntax, &[]);
     builtin::mark_operator_forwarders(&mut expr.value);
-    let mut env = builtin::env();
+    let mut env = primitive_env();
     let Expr::LetRec(LetRec { bindings, .. }) = expr.value else {
         panic!("Expected a group of operator definitions");
     };

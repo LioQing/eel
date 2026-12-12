@@ -11,7 +11,7 @@ fn literals_use_the_bundled_tuple_constructor_even_when_shadowed() {
         let tuple = unit;
         let Tuple = fn() unit;
         case (20, (22,)) {
-            Tuple() => 1;
+            Tuple() => 1,
             t @ TupleCtor() => case t { (a, (b,)) => { a + b } }
         }
         ",
@@ -23,7 +23,7 @@ fn literals_use_the_bundled_tuple_constructor_even_when_shadowed() {
         import std.tuple.Tuple
         let t @ Tuple() = (42,);
         case () {
-            Tuple() => 1;
+            Tuple() => 1,
             unit => case (t, tuple.Tuple()) { (tuple.Tuple(), (..)) => 42 }
         }
         ",

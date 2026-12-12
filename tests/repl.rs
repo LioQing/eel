@@ -49,8 +49,8 @@ fn test_repl_prints_and_matches_new_primitives() {
     let output = run_repl(
         "let values = (42u, '🦀', true, false)
          values
-         case values { (42u, '🦀', true, false) => 1; _ => 0 }
-         case 42u { 42 => 0; 42u => 1 }
+         case values { (42u, '🦀', true, false) => 1, _ => 0 }
+         case 42u { 42 => 0, 42u => 1 }
          let f = fn(42u, '\\n', false) { 'x' }
          f(42u, '\\n', false).
          ('\\'', '\\\\', '\\n', '\\r', '\\t', '\\0')\n",
@@ -118,7 +118,7 @@ fn test_repl_evaluates_a_multiline_recursive_definition() {
         ":{
          let sum = fn(n) {
              case n {
-                 0 => 0;
+                 0 => 0,
                  _ => { n + sum(n - 1). }
              }
          };
@@ -134,8 +134,8 @@ fn test_repl_persists_a_multiline_recursive_group_and_operator() {
         "42
          :{
          let {
-             odd = fn(n) { case n { 0 => 0; _ => even(n - 1). } };
-             even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } };
+             odd = fn(n) { case n { 0 => 0, _ => even(n - 1). } };
+             even = fn(n) { case n { 0 => 1, _ => odd(n - 1). } };
              opr 2 sub = fn(a, b) { a - b }
          }
          :}

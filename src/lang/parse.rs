@@ -822,7 +822,7 @@ pub fn expr_and_item_parsers<
         before_arm.clone().not().ignore_then(arm_op_atom).boxed(),
     );
     let arm_body = arm_op
-        .then_ignore(semi.clone().or(just(Token::CloseBrace).rewind()))
+        .then_ignore(just(Token::Comma).or(just(Token::CloseBrace).rewind()))
         .or(block.then_ignore(before_arm.rewind()));
     let case_arm = case_arm_head
         .then(arm_body)
@@ -1462,7 +1462,7 @@ mod tests {
         let zero = Patt::Lit(Value::Prim(Prim::Int(0)));
         let one = Patt::Lit(Value::Prim(Prim::Int(1)));
         assert_parse!(
-            "case x { tag@0 | tag@1 => tag; _ => 2 }",
+            "case x { tag@0 | tag@1 => tag, _ => 2 }",
             case(
                 var("x"),
                 vec![
@@ -1494,8 +1494,8 @@ mod tests {
         assert_parse!(
             "
             case x {
-                w => 42;
-                42 => x;
+                w => 42,
+                42 => x,
                 y(z) => f(z)
             }
             ",
@@ -1973,6 +1973,7 @@ mod tests {
                 "case value { (tag @ #(x) x) | tag @ #T => tag }",
             ),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
+            ("case x { 0 => 1,_ => 2, }", "case x { 0 => 1, _ => 2 }"),
             (
                 "case x { tag@(0 | 1)| tag@_ => tag }",
                 "case x { tag @ (0 | 1) | tag @ _ => tag }",

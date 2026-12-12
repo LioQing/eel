@@ -1,7 +1,7 @@
 import std.opt.{ some, none }
 
 let find_score = fn(player) case player {
-    "Alice" => some(21).;
+    "Alice" => some(21).,
     _ => none().
 };
 

@@ -215,7 +215,7 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
     let source = SourceFile::new(
         "
         case io.Io {
-            fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)) => 42;
+            fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)) => 42,
             _ => 0
         }
         ",

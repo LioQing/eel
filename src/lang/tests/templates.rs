@@ -7,7 +7,7 @@ fn guard_uses_definition_scope_and_holes_in_both_directions() {
                 let limit = 50;";
     assert_returned(&format!("{defs} let Above(result) = Above(42); result"), 42);
     assert_returned(
-        &format!("{defs} case (0, 40) {{ Above(..) => 0; _ => 42 }}"),
+        &format!("{defs} case (0, 40) {{ Above(..) => 0, _ => 42 }}"),
         42,
     );
     let source = format!("{defs} Above(40)");
@@ -19,14 +19,14 @@ fn guard_uses_definition_scope_and_holes_in_both_directions() {
 fn guard_errors_require_a_structural_match() {
     let defs = "let T = #(x) (0, x) if { missing };";
     assert_returned(
-        &format!("{defs} case (1, 42) {{ T(x) => 0; (_, x) => x }}"),
+        &format!("{defs} case (1, 42) {{ T(x) => 0, (_, x) => x }}"),
         42,
     );
     assert_error(
-        &format!("{defs} case (0, 42) {{ T(..) => 0; _ => 42 }}"),
+        &format!("{defs} case (0, 42) {{ T(..) => 0, _ => 42 }}"),
         "Variable `missing` not found",
     );
-    for expr in ["T(42)", "case 42 { T(..) => 1; _ => 0 }"] {
+    for expr in ["T(42)", "case 42 { T(..) => 1, _ => 0 }"] {
         assert_error(
             &format!("let T = #(x) x if {{ x }}; {expr}"),
             "Expected a boolean guard, but got 42",
@@ -38,7 +38,7 @@ fn guard_errors_require_a_structural_match() {
 fn guard_uses_hole_fixities_even_on_match_only_templates() {
     assert_returned(
         "let T = #(sub, n) (_, opr 30 sub, n) if { n sub 3 sub 2 == 9 };
-         case (unit, -, 10) { T(..) => 42; _ => 0 }",
+         case (unit, -, 10) { T(..) => 42, _ => 0 }",
         42,
     );
 }
@@ -51,7 +51,7 @@ fn unbraced_guards_stop_at_enclosing_delimiters() {
     assert_returned("let (T, n) = (#(x) x if x == 42, 42); T(n)", 42);
     assert_returned("let T = #(x) x; if { true } { T(42) } else { 0 }", 42);
     assert_returned("let T = #(x) x if x > 0; if true { T(42) } else { 0 }", 42);
-    assert_returned("let T = #(x) x if x > 0; case 0 { T(_) => 1; _ => 42 }", 42);
+    assert_returned("let T = #(x) x if x > 0; case 0 { T(_) => 1, _ => 42 }", 42);
     assert_error("let T = #(x) x if x > 0; T(0)", "Template guard was false");
 }
 
@@ -116,7 +116,7 @@ fn template_pattern_extracts_only_holes_and_checks_fixed_parts() {
         ("B(C(E(42)), D(2), 4)", 0),
     ] {
         assert_returned(
-            &format!("{defs} case {value} {{ A(x @ E(..), 2) => x.a; _ => 0 }}"),
+            &format!("{defs} case {value} {{ A(x @ E(..), 2) => x.a, _ => 0 }}"),
             expected,
         );
     }
@@ -131,7 +131,7 @@ fn constrained_identity_and_composed_templates_capture_their_definition_scope() 
          let original = B(42);
          let B = fn(x) unit;
          let Wrapped(x) = (original, 1);
-         case original { B(..) => 0; OnlyB(y) => x }",
+         case original { B(..) => 0, OnlyB(y) => x }",
         42,
     );
     assert_error("let A = #(x) x @ Int(); A(true)", "did not match");
@@ -143,7 +143,7 @@ fn template_patterns_expose_only_positional_holes() {
     assert_returned(
         "let S = fn(a, b) unit; let T = #(x) S(42, x @ Int());
          let T(..) = S(42, 2);
-         case S(42, 2) { T(x, y) => 0; T(..) {a, ..} => 0; T(x @ 2) => x }",
+         case S(42, 2) { T(x, y) => 0, T(..) {a, ..} => 0, T(x @ 2) => x }",
         2,
     );
     assert_returned(
@@ -185,23 +185,23 @@ fn tag_patterns_compare_union_variants_by_resolved_constructor() {
          let Ordered = #(q) Alias(q, 1) | (q @ Int());
          let Cell = fn(x, y) unit;
          let Shadowed = #(r) Cell(r, 1) + (r @ Int());
-         case A { #DifferentPayload | #Ordered | #Shadowed => 0; #B => 42; _ => 0 }",
+         case A { #DifferentPayload | #Ordered | #Shadowed => 0, #B => 42, _ => 0 }",
         42,
     );
     assert_returned(
         "let A = #{Int() + (Bool() + Char())};
          let B = #{(Bool() + Char()) + Int()};
-         case B { #A => 42; _ => 0 }",
+         case B { #A => 42, _ => 0 }",
         42,
     );
     assert_returned(
         "let A = #{Int() | Bool()}; let B = #{Bool() | Int()};
-         case B { #A => 0; _ => 42 }",
+         case B { #A => 0, _ => 42 }",
         42,
     );
     assert_error(
         "let Alias = Int; let A = #{Int() + Bool()}; let B = #{Int() + Alias()};
-         case B { #A => 0; _ => 42 }",
+         case B { #A => 0, _ => 42 }",
         "Duplicate constructor `Alias`",
     );
 }
@@ -222,7 +222,7 @@ fn template_patterns_in_function_signatures() {
     assert_returned(
         "let Box = fn(x) unit; let A = #(x) Box(x);
          let use = fn(A(x)) x;
-         case use { fn(A(_)) => use(Box(42)).; _ => 0 }",
+         case use { fn(A(_)) => use(Box(42))., _ => 0 }",
         42,
     );
 }
@@ -269,10 +269,10 @@ fn constrained_holes_preserve_the_whole_argument() {
 fn checked_template_preserves_and_matches_the_whole_argument() {
     assert_returned(
         "let { T = #{(1, ..) | (2, ..)} }
-         case T((2, 42)) { T((2, n)) => n; _ => 0 }",
+         case T((2, 42)) { T((2, n)) => n, _ => 0 }",
         42,
     );
-    assert_returned("let T = #{Int()}; case true { T(_) => 0; _ => 42 }", 42);
+    assert_returned("let T = #{Int()}; case true { T(_) => 0, _ => 42 }", 42);
     assert_error("#{Int()}(true)", "Pattern Int() did not match value true");
     assert_error("#{Int()}(1, 2)", "Expected 1 arguments");
 }
@@ -281,7 +281,7 @@ fn checked_template_preserves_and_matches_the_whole_argument() {
 fn checked_template_tag_matches_the_explicit_form() {
     assert_returned(
         "let Explicit = #(value) value @ Int();
-         case #{Int()} { tag @ #Explicit => tag(42); _ => 0 }",
+         case #{Int()} { tag @ #Explicit => tag(42), _ => 0 }",
         42,
     );
 }
@@ -292,15 +292,15 @@ fn explicit_inline_tags_compare_hole_positions_without_binding_them() {
         "let T = #(x, y) (x, y);
          let a = 40;
          case T {
-             #(b, a) (a, b) => 0;
-             #(a, b) (a, b) => a + 2;
+             #(b, a) (a, b) => 0,
+             #(a, b) (a, b) => a + 2,
              _ => 0
          }",
         42,
     );
     assert_returned(
         "case (#() 42, #{Int()}) {
-             (#() 42, #(n) n @ Int()) if true => 42;
+             (#() 42, #(n) n @ Int()) if true => 42,
              _ => 0
          }",
         42,
@@ -351,11 +351,11 @@ fn inline_tag_patterns_resolve_constructors_in_their_own_scope() {
          let Stored = #(x) x @ Item();
          let Alias = Item;
          let Item = fn() unit;
-         case Stored { #{Item()} => 0; #{Alias()} => 42 }",
+         case Stored { #{Item()} => 0, #{Alias()} => 42 }",
         42,
     );
     assert_returned(
-        "case (42, #{Int()} if { true }) { (#{Int()}, _) | (_, #{Int()}) => 0; _ => 42 }",
+        "case (42, #{Int()} if { true }) { (#{Int()}, _) | (_, #{Int()}) => 0, _ => 42 }",
         42,
     );
     assert!(parse_expr("fn(#{x}) unit").is_err());
@@ -374,7 +374,7 @@ fn inline_and_named_tags_compare_in_templates_and_signatures() {
     );
     assert_returned(
         "let { A = #{(#A,)}; B = #{(#{(#B,)},)} }
-         case A { #B => 42; _ => 0 }",
+         case A { #B => 42, _ => 0 }",
         42,
     );
 }
@@ -383,9 +383,9 @@ fn inline_and_named_tags_compare_in_templates_and_signatures() {
 fn composed_inline_tags_respect_unbound_guard_locals() {
     assert_returned(
         "let T = #{Int()};
-         let A = #() unit if { let Int = Bool; case T { #{Int()} => true; _ => false } };
-         let B = #() unit if { let Int = Bool; case T { #T => true; _ => false } };
-         case A { #B => 0; _ => 42 }",
+         let A = #() unit if { let Int = Bool; case T { #{Int()} => true, _ => false } };
+         let B = #() unit if { let Int = Bool; case T { #T => true, _ => false } };
+         case A { #B => 0, _ => 42 }",
         42,
     );
 }
@@ -407,7 +407,7 @@ fn generic_box_uses_the_earlier_parameter_as_its_tag() {
     assert_returned(&format!("{defs} unbox_as(T, boxed)."), 42);
     assert_error(&format!("{defs} unbox_as(B, boxed)."), "did not match");
     assert_returned(
-        &format!("{defs} case I {{ fn T => 0; tag @ (#B | #T) => unbox_as(tag, boxed). }}"),
+        &format!("{defs} case I {{ fn T => 0, tag @ (#B | #T) => unbox_as(tag, boxed). }}"),
         42,
     );
     assert!(parse_expr("case I { tag @ #T | #B => tag }").is_err());
@@ -430,7 +430,7 @@ fn tag_patterns_compare_positions_and_resolve_captured_constructors() {
                 let C = fn(a,b) unit;
                 let Shadow = #(x,y) C(x,y);";
     assert_returned(
-        &format!("{defs} case (A,A,A) {{ (#Swap, ..) | (#Shadow, ..) => 0; (#B,..) => 42 }}"),
+        &format!("{defs} case (A,A,A) {{ (#Swap, ..) | (#Shadow, ..) => 0, (#B,..) => 42 }}"),
         42,
     );
 }
@@ -443,7 +443,7 @@ fn guard_comparison_respects_captures_and_shadowing_without_running_code() {
                 let C = #(z) z if { let y = 1 / 0; z + y == alias };
                 let n = 3;
                 let D = #(x) x if { let y = 1 / 0; x + y == n };";
-    assert_returned(&format!("{defs} case A {{ #B | #D => 0; #C => 42 }}"), 42);
+    assert_returned(&format!("{defs} case A {{ #B | #D => 0, #C => 42 }}"), 42);
     assert_error(
         "let A = #(x) x if { missing }; case A { #A => 1 }",
         "Variable `missing` not found",
@@ -452,7 +452,7 @@ fn guard_comparison_respects_captures_and_shadowing_without_running_code() {
         "let make = fn(n) fn() n; let f = make(1).; let g = f;
                      let A = #() unit if { f(). }; let B = #() unit if { g(). };
                      let f = make(2).; let C = #() unit if { f(). };
-                     case A { #C => 0; #B => 42 }",
+                     case A { #C => 0, #B => 42 }",
         42,
     );
 }
@@ -463,11 +463,11 @@ fn tag_lookup_uses_the_same_fields_as_other_named_patterns() {
     assert_returned(&format!("{defs} case T {{ #ns.Tag => 42 }}"), 42);
     assert_returned(&format!("{defs} case T {{ #ns.Alias => 42 }}"), 42);
     assert_returned(
-        &format!("{defs} case T {{ #ns.Missing => 0; #Missing => 0; _ => 42 }}"),
+        &format!("{defs} case T {{ #ns.Missing => 0, #Missing => 0, _ => 42 }}"),
         42,
     );
     assert_returned(
-        &format!("{defs} let f = fn(#ns.Alias) unit; case f {{ fn(#ns.Tag) => 42; _ => 0 }}"),
+        &format!("{defs} let f = fn(#ns.Alias) unit; case f {{ fn(#ns.Tag) => 42, _ => 0 }}"),
         42,
     );
 }
@@ -498,7 +498,7 @@ fn signatures_and_composed_tags_compare_templates_recursively() {
                 let concrete = fn(#U) 42; let generic = fn(U, #U) 0;";
     assert_returned(
         &format!(
-            "{defs} case generic {{ fn(_, #V) => 0; _ => case concrete {{ fn(#V) => concrete(V). }} }}"
+            "{defs} case generic {{ fn(_, #V) => 0, _ => case concrete {{ fn(#V) => concrete(V). }} }}"
         ),
         42,
     );
@@ -509,5 +509,5 @@ fn guards_compare_stored_struct_arguments_without_forcing_the_body() {
     let defs = "let Box = fn(x) { let field = 1 / 0; unit };
                 let a = Box((1, 42)); let b = Box((1, 42)); let c = Box((2, 42));
                 let A = #() unit if { a. }; let B = #() unit if { b. }; let C = #() unit if { c. };";
-    assert_returned(&format!("{defs} case A {{ #C => 0; #B => 42 }}"), 42);
+    assert_returned(&format!("{defs} case A {{ #C => 0, #B => 42 }}"), 42);
 }

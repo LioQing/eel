@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn deep_non_tail_calls() {
     assert_returned(
-        "let count = fn(n) { case n { 0 => 0; _ => 1 + count(n - 1). } }; count(10000).",
+        "let count = fn(n) { case n { 0 => 0, _ => 1 + count(n - 1). } }; count(10000).",
         10000,
     );
 }
@@ -12,7 +12,7 @@ fn deep_non_tail_calls() {
 fn deep_mutual_tail_calls() {
     assert_returned(
         "let {
-             even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } };
+             even = fn(n) { case n { 0 => 1, _ => odd(n - 1). } };
              odd = fn(n) { let next = n - 1; even(next). }
          }
          even(10000).",
@@ -22,8 +22,8 @@ fn deep_mutual_tail_calls() {
 
 #[test]
 fn test_mutual_recursion_works_in_both_declaration_orders() {
-    let odd = "odd = fn(n) { case n { 0 => 0; _ => even(n - 1). } }";
-    let even = "even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } }";
+    let odd = "odd = fn(n) { case n { 0 => 0, _ => even(n - 1). } }";
+    let even = "even = fn(n) { case n { 0 => 1, _ => odd(n - 1). } }";
 
     for (first, second) in [(odd, even), (even, odd)] {
         assert_returned(
@@ -47,7 +47,7 @@ fn test_escaped_recursive_closure_keeps_original_peers_and_struct_names() {
          let peer = fn(n) { 0 };
          let first = fn(n) { 0 };
          let value = alias(42);
-         case value { alias(42) => { case value. { peer(n) => 0; original => original. } } }",
+         case value { alias(42) => { case value. { peer(n) => 0, original => original. } } }",
         42,
     );
 }
@@ -99,7 +99,7 @@ fn test_recursive_closures_use_later_operators_with_independent_fixities() {
 fn test_template_and_function_can_reference_each_other_in_either_order() {
     let template = "Make = #(n) Box(n) if { accepts(n). }";
     let function = "accepts = fn(n) {
-        case n { 0 => true; _ => case Box(n - 1) { Make(_) => true; _ => false } }
+        case n { 0 => true, _ => case Box(n - 1) { Make(_) => true, _ => false } }
     }";
     for (first, second) in [(template, function), (function, template)] {
         assert_returned(
@@ -140,7 +140,7 @@ fn test_recursive_template_can_match_finite_nested_values() {
 fn test_template_tag_comparison_terminates_on_recursive_references() {
     assert_returned(
         "let { A = #() (#A, 1); B = #() (#B, 1); C = #() (#C, 2) }
-         case A { #C => 0; #B => 42 }",
+         case A { #C => 0, #B => 42 }",
         42,
     );
 }

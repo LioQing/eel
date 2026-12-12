@@ -18,10 +18,10 @@ fn literals_are_ordered_and_keep_elements_unforced() {
 fn patterns_match_only_arrays_with_the_required_elements() {
     assert_returned(
         "case ([1, 2], unit, (1, 2), [1], []) {
-             ([1], _, _, _, _) => 0;
-             (_, [..], _, _, _) => 0;
-             (_, _, [..], _, _) => 0;
-             (_, _, _, [_, .., _], _) => 0;
+             ([1], _, _, _, _) => 0,
+             (_, [..], _, _, _) => 0,
+             (_, _, [..], _, _) => 0,
+             (_, _, _, [_, .., _], _) => 0,
              ([.., 2], _, _, [1, ..], []) => 42
          }",
         42,
@@ -50,7 +50,7 @@ fn arrays_work_in_templates_and_signature_patterns() {
          let read = fn(Head(n)) n;
          let take = fn([1, ..]) unit;
          case (OtherHead, take, Build(42)) {
-             (#Head, fn([1, ..]), items) => read(items).;
+             (#Head, fn([1, ..]), items) => read(items).,
              _ => 0
          }",
         42,

@@ -14,7 +14,7 @@ fn constructor_value_paths_resolve_in_their_own_scopes() {
          let pair = tagged(42);
          let tagged(x) = pair;
          case (pair, f) {
-             ((fn ns.inner.Tag, _), _) => 0;
+             ((fn ns.inner.Tag, _), _) => 0,
              ((fn alias.Tag, _), fn(fn alias.Tag)) => x
          }",
         42,
@@ -31,7 +31,7 @@ fn named_constructor_patterns_use_definition_scope_in_templates() {
          let p = IntPoint(1, 2);
          let Point(fn Integer, _, _) = p;
          let IntPoint(a, b) = p;
-         case Point(Int, Int(), Int()) { IntPoint(_, _) => 0; _ => { a + b } }",
+         case Point(Int, Int(), Int()) { IntPoint(_, _) => 0, _ => { a + b } }",
         3,
     );
 }
@@ -44,7 +44,7 @@ fn named_constructor_patterns_distinguish_constructors_and_instances() {
          let f = fn(fn A) unit;
          let A = fn() unit;
          case (Alias, Alias(), f) {
-             (fn A, _, _) | (_, fn Alias, _) | (_, _, fn(fn A)) => 0;
+             (fn A, _, _) | (_, fn Alias, _) | (_, _, fn(fn A)) => 0,
              (fn Alias, Alias(), fn(fn Alias)) => 42
          }",
         42,
@@ -58,9 +58,9 @@ fn member_patterns_use_visible_fields_and_compose_with_arguments() {
          let A = fn(x) { let x = 40; let pair = (2, 3); missing };
          let read = fn(A(1) { pair = (y, _), x, }) { x + y };
          case A(1) {
-             _ { captured, .. } => 0;
-             A { x } => 0;
-             A(2) { .. } => 0;
+             _ { captured, .. } => 0,
+             A { x } => 0,
+             A(2) { .. } => 0,
              _(..) { x = 40, .. } => read(A(1)).
          }",
         42,
@@ -81,8 +81,8 @@ fn qualified_constructor_patterns_use_visible_fields_and_definition_identity() {
          let ns = unit;
          let ns_alias.inner.Tag(answer) = Tag(42);
          case (Tag(answer), read) {
-             (ns_alias.Other(_), _) => 0;
-             (ns_alias.Tag(_), _) => 0;
+             (ns_alias.Other(_), _) => 0,
+             (ns_alias.Tag(_), _) => 0,
              (ns_alias.inner.Tag(x), fn(ns_alias.inner.Tag(_))) => read(Tag(x)).
          }",
         42,
@@ -95,7 +95,7 @@ fn qualified_constructor_patterns_report_errors_from_field_initializers() {
         "let Tag = fn() unit;
          let Broken = fn() { let Tag = missing; unit };
          let ns = Broken();
-         case Tag() { ns.Tag() => 0; _ => 42 }",
+         case Tag() { ns.Tag() => 0, _ => 42 }",
         "Variable `missing` not found",
     );
 }
@@ -132,11 +132,11 @@ fn test_primitive_constructor_patterns_match_exact_types_and_bind_values() {
         let mut source = format!("case ({value}) {{\n");
         for (other, _) in cases {
             if other != ty {
-                source.push_str(&format!("{other}() => 0;\n"));
+                source.push_str(&format!("{other}() => 0,\n"));
             }
         }
         source.push_str(&format!(
-            "x @ {ty}() => {{ case x {{ {value} => 42; _ => 0 }} }}\n_ => 0 }}"
+            "x @ {ty}() => {{ case x {{ {value} => 42, _ => 0 }} }}\n_ => 0 }}"
         ));
         assert_returned(&source, 42);
     }
@@ -148,7 +148,7 @@ fn test_primitive_constructor_patterns_do_not_match_non_primitives() {
         let source = format!(
             "let Box = fn(value) missing;
              case ({value}) {{
-                 Unit() | Float() | Int() | Uint() | Char() | Bool() => 0;
+                 Unit() | Float() | Int() | Uint() | Char() | Bool() => 0,
                  _ => 42
              }}"
         );
@@ -164,7 +164,7 @@ fn test_primitive_constructor_patterns_in_let_parameters_and_signatures() {
          let Integer = Int;
          let Int = fn() missing;
          case g {
-             fn(Uint()) | fn(Int()) => 0;
+             fn(Uint()) | fn(Int()) => 0,
              fn(Integer()) => {
                  let x @ Integer() = f(g(42).).;
                  x
@@ -183,8 +183,8 @@ fn test_primitive_constructor_patterns_in_let_parameters_and_signatures() {
 fn test_primitive_constructor_patterns_have_no_destructurable_fields() {
     assert_returned(
         "case 42 {
-             Int(_) => 0;
-             _ { add, .. } => 0;
+             Int(_) => 0,
+             _ { add, .. } => 0,
              Int(..) {} => 42
          }",
         42,
@@ -199,7 +199,7 @@ fn test_primitive_constructor_patterns_resolve_aliases_and_shadowing() {
          let Int = fn() missing;
          let Int() = Int();
          case 42 {
-             Int() => 0;
+             Int() => 0,
              x @ ns.Integer() => x
          }",
         42,
@@ -212,8 +212,8 @@ fn test_primitive_constructors_match_zero_parameter_signatures() {
     assert_returned(
         "let Integer = Int;
          case (Integer, Int, 42) {
-             (fn(_), _, _) | (_, _, fn(..)) => 0;
-             (fn(), fn(..), Int()) => 42;
+             (fn(_), _, _) | (_, _, fn(..)) => 0,
+             (fn(), fn(..), Int()) => 42,
              _ => 0
          }",
         42,
@@ -236,7 +236,7 @@ fn test_primitive_constructors_are_not_callable() {
 fn test_signature_patterns() {
     assert_returned(
         "let f = fn(x) x;
-         case f { fn(_, _) => 0; matched @ fn(_) => matched(42). }",
+         case f { fn(_, _) => 0, matched @ fn(_) => matched(42). }",
         42,
     );
     assert_returned(
@@ -244,7 +244,7 @@ fn test_signature_patterns() {
          let f = fn(xs @ List(_)) missing; let any = fn(x) missing;
          let List = fn(x) x;
          case (f, any) {
-             (fn(List(_)), _) | (_, fn(Old(_))) => 0;
+             (fn(List(_)), _) | (_, fn(Old(_))) => 0,
              (fn(Old(_)), fn(_)) => 42
          }",
         42,
@@ -257,7 +257,7 @@ fn test_signature_patterns_do_not_resolve_shadowed_constructors() {
         "let T = fn(value) unit;
          let f = fn((T,), T(..)) unit;
          case f {
-             fn(.., T(..)) => 0;
+             fn(.., T(..)) => 0,
              fn(_, _) => 42
          }",
         42,
@@ -269,7 +269,7 @@ fn test_rest_matches_zero_or_more_fields() {
     assert_returned(
         "let S = fn(a, b, c) missing;
          let (S(1, .., x), .., y) = (S(1, 2, 20), 22);
-         case S { fn(_, _, _, _, ..) => 0; fn(.., _) => { x + y } }",
+         case S { fn(_, _, _, _, ..) => 0, fn(.., _) => { x + y } }",
         42,
     );
     assert_returned("case () { (..) => 42 }", 42);
@@ -282,7 +282,7 @@ fn test_rest_matches_zero_or_more_fields() {
         "_(. .)",
         "_(A(..), .., ..)",
     ] {
-        let source = format!("case 0 {{ _ => 42; {patt} => 0 }}");
+        let source = format!("case 0 {{ _ => 42, {patt} => 0 }}");
         assert!(parse_expr(&source).is_err(), "{source}");
     }
 }
@@ -303,7 +303,7 @@ fn test_struct_wildcard_matches_structs_and_primitives_without_forcing() {
 #[test]
 fn test_struct_wildcard_does_not_match_other_values() {
     for value in ["(42,)", "fn() missing", "Int"] {
-        let source = format!("case ({value}) {{ x @ _(..) => 0; _ => 42 }}");
+        let source = format!("case ({value}) {{ x @ _(..) => 0, _ => 42 }}");
         assert_returned(&source, 42);
     }
 
@@ -319,10 +319,10 @@ fn test_struct_wildcard_destructures_arguments_and_members() {
         "let A = fn(value) missing;
          let B = fn(head, ignored, tail) { let extra = 2; missing };
          case B(A(40), 0, 2) {
-             _() => 0;
-             _(_, _) => 0;
-             _(B(..), ..) => 0;
-             _(A(0), ..) => 0;
+             _() => 0,
+             _(_, _) => 0,
+             _(B(..), ..) => 0,
+             _(A(0), ..) => 0,
              _(A(x), .., y) { extra = 2, .. } => { x + y }
              _ => 0
          }",
@@ -346,7 +346,7 @@ fn test_struct_wildcard_in_parameter_and_signature_patterns() {
          let any_struct = fn(x @ _(..)) x.value;
          let any_value = fn(_) missing;
          case (named, any_struct, any_value, primitive) {
-             (_, _, fn(_(..)), _) => 0;
+             (_, _, fn(_(..)), _) => 0,
              (fn(_(..)), run @ fn(_(..)), _, num @ fn(_(..))) => { run(Box(40)). + num(2). }
              _ => 0
          }",
@@ -362,10 +362,10 @@ fn test_struct_wildcard_in_signatures_checks_argument_patterns() {
          let named = fn(B(A(_), _)) missing;
          let unnamed = fn(_(A(_), _)) missing;
          case (named, unnamed) {
-             (fn(_(A(_))), _) => 0;
-             (_, fn(B(A(_), _))) => 0;
-             (fn(_(B(..), ..)), _) => 0;
-             (fn(_(A(..), ..)), fn(_(A(_), _))) => 42;
+             (fn(_(A(_))), _) => 0,
+             (_, fn(B(A(_), _))) => 0,
+             (fn(_(B(..), ..)), _) => 0,
+             (fn(_(A(..), ..)), fn(_(A(_), _))) => 42,
              _ => 0
          }",
         42,
@@ -381,9 +381,9 @@ fn test_struct_wildcard_in_signatures_checks_argument_patterns() {
 
 #[test]
 fn test_alternatives_try_in_order_and_discard_failed_bindings() {
-    assert_returned("case (0, 42) { (x, 0) | (0, x) | (_, x) => x; _ => 1 }", 42);
+    assert_returned("case (0, 42) { (x, 0) | (0, x) | (_, x) => x, _ => 1 }", 42);
     assert_returned("case (42, 7) { (x, _) | (_, x) => x }", 42);
-    assert_returned("case (1, 2) { (3, _) | (4, _) => 0; _ => 42 }", 42);
+    assert_returned("case (1, 2) { (3, _) | (4, _) => 0, _ => 42 }", 42);
     assert_returned("case 42 { 0 | _ => 42 }", 42);
 }
 
@@ -400,8 +400,8 @@ fn test_constructor_union_dispatches_in_patterns() {
          let Right = fn(x) { let probe = missing; unit };
          let Left(x) + Right(x) { probe = 0, .. } = Left(42);
          case Left(x) {
-             Left(0) | Right(_) + Bool() => 0;
-             Left(0 | 1) + Right(_) => 0;
+             Left(0) | Right(_) + Bool() => 0,
+             Left(0 | 1) + Right(_) => 0,
              item @ (Right(_) + Left(_)) => { item.x + 0 }
              _ => 0
          }",
@@ -435,7 +435,7 @@ fn test_constructor_union_rejects_invalid_branches() {
         assert!(errors.join("\n").contains(message), "{errors:?}");
     }
     let source = "let Ns = fn(Ctor) unit; let ns = Ns(Int);
-                  case true { Bool() + Int() + ns.Ctor() => 0; _ => 42 }";
+                  case true { Bool() + Int() + ns.Ctor() => 0, _ => 42 }";
     let error = assert_error(source, "Duplicate constructor `ns.Ctor`");
     assert_eq!(&source[error.primary_span.into_range()], "ns.Ctor()");
     assert_eq!(&source[error.related_labels[0].span.into_range()], "Int()");
@@ -455,8 +455,8 @@ fn test_constructor_unions_in_signatures_match_by_constructor() {
         "let A = fn(x) unit; let Alias = A;
          let accept = fn(value @ (Bool() + A(42))) value;
          case accept {
-             fn(A(0) + Bool()) => 0;
-             fn(A(_)) => 0;
+             fn(A(0) + Bool()) => 0,
+             fn(A(_)) => 0,
              fn(Alias(_) + Bool()) => { let A(n) = accept(A(42)).; n }
              _ => 0
          }",
@@ -473,17 +473,20 @@ fn test_case_arm_arrow_is_contextual() {
 
 #[test]
 fn test_case_arm_separators_and_block_exception() {
-    assert_returned("case (20, 22) { 0 => 0; (x, y) => x + y; }", 42);
+    assert_returned("case (20, 22) { 0 => 0, (x, y) => x + y, }", 42);
     assert_returned("case (20, 22) { 0 => { 0 } (x, y) => x + y }", 42);
-    assert_returned("case 1 { 0 => { 0 }; _ => 42 }", 42);
-    assert_returned("case 0 { 0 => { fn(x) x }(42).; _ => 0 }", 42);
+    assert_returned("case 1 { 0 => { 0 }, _ => { let n = 42; n }, }", 42);
+    assert_returned("case 0 { 0 => { fn(x) x }(42)., _ => 0 }", 42);
     for source in [
         "case (20, 22) { 0 => 0 (x, y) => x + y }",
         "case 1 { 0 => (0) x => (x) }",
         "case 1 { 0 => fn(x) x (p) => p }",
         "case 1 { 0 => if true { 0 } else { 1 } _ => 42 }",
         "case 0 { 0 => { fn(x) x }(42). _ => 0 }",
-        "case 0 { 0 => 42;; }",
+        "case 0 { 0 => 42,, }",
+        "case 0 { 0 => 42; _ => 0 }",
+        "case 0 { 0 => { 42 }; _ => 0 }",
+        "case 0 { 0 => 42; }",
     ] {
         assert!(parse_expr(source).is_err(), "{source}");
     }
@@ -495,7 +498,7 @@ fn test_case_arm_guards_use_pattern_bindings() {
         "let Arg = fn(n) missing;
          let Struct = fn(arg, extra) missing;
          case Struct(Arg(100), unit) {
-             Struct(Arg(n), ..) if n == 99 => missing;
+             Struct(Arg(n), ..) if n == 99 => missing,
              Struct(Arg(n), ..) if n == 100 => { n - 58 }
              _ => missing
          }",
@@ -508,8 +511,8 @@ fn test_case_arm_guards_run_only_after_a_match_and_do_not_leak_bindings() {
     assert_returned(
         "let n = 42;
          case 0 {
-             1 if missing => missing;
-             n if false => missing;
+             1 if missing => missing,
+             n if false => missing,
              _ => n
          }",
         42,
@@ -521,7 +524,7 @@ fn test_case_arm_guards_run_only_after_a_match_and_do_not_leak_bindings() {
 fn test_case_arm_guards_use_the_patterns_operator_fixities() {
     assert_returned(
         "case (1, -, 10) {
-             (0, opr 30 sub, n) | (1, opr 30 sub, n) if n sub 3 sub 2 == 9 => 42;
+             (0, opr 30 sub, n) | (1, opr 30 sub, n) if n sub 3 sub 2 == 9 => 42,
              _ => 0
          }",
         42,
@@ -532,7 +535,7 @@ fn test_case_arm_guards_use_the_patterns_operator_fixities() {
 fn test_case_arm_guards_use_the_first_matching_alternative() {
     assert_returned(
         "case (0, 42) {
-             (n, _) | (_, n) if n == 42 => 0;
+             (n, _) | (_, n) if n == 42 => 0,
              (_, n) => n
          }",
         42,
@@ -541,11 +544,11 @@ fn test_case_arm_guards_use_the_first_matching_alternative() {
 
 #[test]
 fn test_case_arm_guards_report_evaluation_errors_and_require_boolean_values() {
-    let source = "case 42 { n if n + 1 => 0; _ => 1 }";
+    let source = "case 42 { n if n + 1 => 0, _ => 1 }";
     let error = assert_error(source, "Expected a boolean guard, but got 43");
     assert_eq!(&source[error.primary_span.into_range()], "n + 1");
     assert_error(
-        "case 42 { _ if missing => 0; _ => 42 }",
+        "case 42 { _ if missing => 0, _ => 42 }",
         "Variable `missing` not found",
     );
 }
@@ -570,7 +573,7 @@ fn test_alternatives_compare_bindings_by_name_not_position() {
 fn test_rejects_inconsistent_alternatives_even_if_unused() {
     for (source, messages) in [
         (
-            "case 0 { 0 => 42; (x, _) | (_, _) => 1 }",
+            "case 0 { 0 => 42, (x, _) | (_, _) => 1 }",
             &["Expected 1 names to bind to, but got 0"][..],
         ),
         (
@@ -607,7 +610,7 @@ fn test_alias_captures_original_struct_without_forcing() {
         "let Box = fn(item) missing;
          let old = Box((1, 22));
          case old {
-             whole @ Box((2 | 3, x)) => 0;
+             whole @ Box((2 | 3, x)) => 0,
              whole @ Box((0 | 1, x)) => { case whole.item { (_, y) => { x + y - 2 } } }
          }",
         42,
@@ -652,7 +655,7 @@ fn test_alternatives_and_aliases_preserve_scoped_fixities() {
         42,
     );
     assert_returned(
-        "case (42, 1) { (opl 1 op @ 0, _) | (1, opl 1 op @ _) => 0; _ => 42 }",
+        "case (42, 1) { (opl 1 op @ 0, _) | (1, opl 1 op @ _) => 0, _ => 42 }",
         42,
     );
     assert_error(

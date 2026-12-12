@@ -11,7 +11,7 @@ fn literals_construct_str_and_match_exact_contents() {
         let text = "🦀\"".push_back('\n').;
         case (text, "", text.len().) {
             (Str(), "", 3u) => case text {
-                "🦀\"" => 1;
+                "🦀\"" => 1,
                 "🦀\"\n" => 42
             }
         }

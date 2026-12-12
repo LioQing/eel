@@ -199,7 +199,7 @@ fn template_comparison_includes_captured_array_contents() {
         let V = Tag(different).;
 
         case (U, V) {
-            (#T, #T) => 0;
+            (#T, #T) => 0,
             (#T, _) => 42
         }
         ",

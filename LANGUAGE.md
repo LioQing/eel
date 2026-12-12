@@ -138,7 +138,7 @@ surrounding pattern. For example:
 
 ```eel
 case #(left, right) (left, right) {
-    #(a, b) (a, b) => true;
+    #(a, b) (a, b) => true,
     _ => false
 }
 ```
@@ -191,7 +191,7 @@ members. Types match exactly: `Int()` does not match `42u` or `42.0`. The
 
 ```eel
 case 42u {
-    x @ Uint() => x;
+    x @ Uint() => x,
     _ => unit
 }
 // 42u
@@ -234,7 +234,7 @@ let nil = fn() unit;
 
 let length = fn(xs) {
     case (xs) {
-        nil() => 0;
+        nil() => 0,
         cons(_, tail) => { 1 + length(tail). }
     }
 };
@@ -294,7 +294,7 @@ as an argument and uses `f(x).` to compute each new element.
 
 ```eel
 case (1, 42) {
-    whole @ ((0, n) | (1, n)) => (whole, n);
+    whole @ ((0, n) | (1, n)) => (whole, n),
     _ => unit
 }
 // ((1, 42), 42)
@@ -319,7 +319,7 @@ let Arg = fn(n) unit;
 let Struct = fn(arg, extra) unit;
 
 case Struct(Arg(100), unit) {
-    Struct(Arg(n), ..) if n == 100 => n;
+    Struct(Arg(n), ..) if n == 100 => n,
     _ => 0
 }
 // 100
@@ -334,7 +334,7 @@ In a `case` arm, `=>` introduces the body. It can still be bound and used as
 an operator in expressions. Parenthesize infix uses of `=>` in guards and arm
 bodies to distinguish them from the start of an arm.
 
-Separate arms with `;`. The semicolon is optional after a block body
+Separate arms with `,`. The comma is optional after a block body
 (`{ ... }`) and before the closing `}` of the case.
 
 ### Field access
@@ -547,7 +547,7 @@ import std.opt.{ Option, Some, None, some }
 let number = some(21).;
 let doubled = number.map(fn(n) { n * 2 }).;
 case doubled {
-    Option(Some(n)) => n;
+    Option(Some(n)) => n,
     Option(None()) => 0
 }
 // 42
@@ -588,7 +588,7 @@ and `\0`.
 You can match the constructor through the prelude namespace:
 
 ```eel
-case "Alice" { a @ str.Str() => a.len().; x => x }
+case "Alice" { a @ str.Str() => a.len()., x => x }
 // 5u
 ```
 
@@ -596,7 +596,7 @@ A string literal pattern matches the entire contents exactly:
 
 ```eel
 case "hi".push_back('!'). {
-    "hi!" => 1;
+    "hi!" => 1,
     _ => 0
 }
 ```
@@ -904,8 +904,8 @@ regardless of declaration order.
 
 ```text
 let {
-    odd = fn(n) { case n { 0 => 0; _ => even(n - 1). } };
-    even = fn(n) { case n { 0 => 1; _ => odd(n - 1). } }
+    odd = fn(n) { case n { 0 => 0, _ => even(n - 1). } };
+    even = fn(n) { case n { 0 => 1, _ => odd(n - 1). } }
 }
 even(4).
 // 1

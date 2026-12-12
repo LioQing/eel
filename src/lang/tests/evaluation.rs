@@ -176,7 +176,7 @@ fn test_field_access_excludes_captures_and_nested_bindings() {
             "let f = fn() { if true { let n = 42; n } else { 0 } }; f().n",
             "n",
         ),
-        ("let f = fn(y) { case y { 1 => 0; z => z } }; f(2).z", "z"),
+        ("let f = fn(y) { case y { 1 => 0, z => z } }; f(2).z", "z"),
         (
             "let f = fn() { case 1 { z => { let n = z; n } } }; f().n",
             "n",
@@ -186,7 +186,7 @@ fn test_field_access_excludes_captures_and_nested_bindings() {
     }
     assert_returned("let f = fn() { { let n = 42; n } }; f().", 42);
     assert_returned(
-        "let f = (fn(n) { case n { 0 => 42; _ => f(0). } }); f(1).",
+        "let f = (fn(n) { case n { 0 => 42, _ => f(0). } }); f(1).",
         42,
     );
 }

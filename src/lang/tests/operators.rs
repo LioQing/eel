@@ -218,7 +218,7 @@ fn test_bitwise_precedence_and_associativity() {
     }
     assert_bool("1 | 2 < 4", true);
     assert_bool("false && true | true", false);
-    assert_bool("case (1 | 2) { 2 | 3 => true; _ => false }", true);
+    assert_bool("case (1 | 2) { 2 | 3 => true, _ => false }", true);
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn test_fixity_on_local_binders() {
             9,
         ),
         (
-            "let sub = -; case (1, 2) { (opr 1 sub, 0) => 0; _ => { 10 sub 3 sub 2 } }",
+            "let sub = -; case (1, 2) { (opr 1 sub, 0) => 0, _ => { 10 sub 3 sub 2 } }",
             5,
         ),
         (
@@ -324,7 +324,7 @@ fn test_annotated_binders_require_binary_functions() {
     for src in [
         "let f = fn(opr 1 sub) 0; f(42).",
         "let f = fn(opr 1 sub, x) 0; 42 f 0",
-        "case (42,) { (opl 1 sub,) => 0; _ => 1 }",
+        "case (42,) { (opl 1 sub,) => 0, _ => 1 }",
     ] {
         assert_error(src, "exactly 2 parameters, but got 42");
     }

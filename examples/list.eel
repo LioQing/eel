@@ -9,12 +9,12 @@ let empty = List(Nil());
 let opr 0 : = fn(x, xs) List(Cons(x, xs));
 
 let length = fn(List(xs)) case xs {
-    Nil() => 0;
+    Nil() => 0,
     Cons(_, xs) => { 1 + length(xs). }
 };
 
 let map = fn(List(xs), f @ fn(_)) case (xs) {
-    Nil() => empty;
+    Nil() => empty,
     Cons(x, xs) => List(Cons(f(x)., map(xs, f).))
 };
 

@@ -22,9 +22,9 @@ let Iter = fn(step @ fn()) {
 
     let flatten = fn() {
         let pull = fn(outer @ fn(), inner @ fn()) case inner(). {
-            Option(Some((x, rest))) => some((x, Iter(fn() { pull(outer, rest.next). }))).;
+            Option(Some((x, rest))) => some((x, Iter(fn() { pull(outer, rest.next). }))).,
             Option(None()) => case outer(). {
-                Option(Some((cursor @ Iter(_), rest))) => pull(rest.next, cursor.next).;
+                Option(Some((cursor @ Iter(_), rest))) => pull(rest.next, cursor.next).,
                 Option(None()) => none().
             }
         };
@@ -33,8 +33,8 @@ let Iter = fn(step @ fn()) {
 
     let take = fn(n @ (Int() | Uint())) Iter(fn() {
         case n {
-            0 | 0u => none().;
-            k @ Int() if k < 0 => none().;
+            0 | 0u => none().,
+            k @ Int() if k < 0 => none().,
             _ => next()..map(fn((x, rest)) { (x, rest.take(n.to_uint(). - 1u).) }).
         }
     });
@@ -43,26 +43,26 @@ let Iter = fn(step @ fn()) {
         let skip = fn(remaining, pull @ fn()) {
             if remaining == 0u { pull(). } else {
                 case pull(). {
-                    Option(Some((_, rest))) => skip(remaining - 1u, rest.next).;
+                    Option(Some((_, rest))) => skip(remaining - 1u, rest.next).,
                     Option(None()) => none().
                 }
             }
         };
         Iter(fn() {
             case n {
-                k @ Int() if k < 0 => next().;
+                k @ Int() if k < 0 => next().,
                 _ => skip(n.to_uint()., next).
             }
         })
     };
 
     let find = fn(predicate @ fn(_)) case next(). {
-        Option(Some((x, rest))) => if predicate(x). { some(x). } else { rest.find(predicate). };
+        Option(Some((x, rest))) => if predicate(x). { some(x). } else { rest.find(predicate). },
         Option(None()) => none().
     };
 
     let fold = fn(acc, f @ fn(_, _)) case next(). {
-        Option(Some((x, rest))) => rest.fold(f(acc, x)., f).;
+        Option(Some((x, rest))) => rest.fold(f(acc, x)., f).,
         Option(None()) => acc
     };
 

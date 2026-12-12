@@ -7,7 +7,7 @@ let {
 }
 
 let length = fn(List(_, xs)) case xs {
-    Nil() => 0;
+    Nil() => 0,
     Cons(_, tail) => { 1 + length(tail). }
 };
 

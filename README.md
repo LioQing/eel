@@ -42,7 +42,7 @@ let cons = fn(x, tail) unit;
 
 let length = fn(xs) {
     case xs {
-        nil() => 0;
+        nil() => 0,
         cons(_, tail) => { 1 + length(tail). }
     }
 };
@@ -51,7 +51,7 @@ length(cons(1, cons(2, nil()))).
 // 2
 ```
 
-`case` checks which function made the struct. Separate arms with `;`, unless
+`case` checks which function made the struct. Separate arms with `,`, unless
 the arm body is a block. In the `cons` arm, `_`
 ignores the first element and `tail` names the rest of the list. Neither
 constructor needs a dot: only `length` needs to run.

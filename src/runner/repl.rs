@@ -453,7 +453,7 @@ mod tests {
         submit(&mut session, "let alias = F").unwrap();
         submit(
             &mut session,
-            "let G = fn(x) { case x { F(y) => y; _ => 0 } }",
+            "let G = fn(x) { case x { F(y) => y, _ => 0 } }",
         )
         .unwrap();
         submit(&mut session, definition).unwrap();
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn case_matches_strings_using_the_prelude_namespace() {
         let (output, diagnostics) = run_with_input(
-            "case \"Alice\" { a @ str.Str() => a.len().; x => x }\n",
+            "case \"Alice\" { a @ str.Str() => a.len()., x => x }\n",
             false,
         );
         assert!(diagnostics.is_empty(), "{diagnostics}");

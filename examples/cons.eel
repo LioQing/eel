@@ -2,12 +2,12 @@ let cons = fn(x, xs) unit;
 let nil = fn() unit;
 
 let length = fn(xs) case xs {
-    nil() => 0;
+    nil() => 0,
     cons(_, xs) => { 1 + length(xs). }
 };
 
 let map = fn(xs, f) case xs {
-    nil() => nil();
+    nil() => nil(),
     cons(x, xs) => cons(f(x)., map(xs, f).)
 };
 

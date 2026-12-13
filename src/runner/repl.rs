@@ -303,6 +303,30 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics}");
     }
 
+    #[test]
+    fn standard_templates_match_and_check_their_value_groups() {
+        let (output, diagnostics) = run_with_input(
+            r#"import std.templates.{ Integral, Scalar, Text }
+Integral(-1)
+Integral(1u)
+Scalar(-1)
+Scalar(1u)
+case 1.5 { Scalar(x) => x, _ => unit }
+Text('x')
+Text("eel")
+case 1.5 { Integral(..) => false, _ => true }
+case true { Scalar(..) => false, _ => true }
+case 1 { Text(..) => false, _ => true }
+"#,
+            false,
+        );
+        assert_eq!(
+            output,
+            "-1\n1u\n-1\n1u\n1.5\n'x'\n\"eel\"\ntrue\ntrue\ntrue\n"
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics}");
+    }
+
     fn assert_result(session: &mut Session<'_>, input: &str, expected: i64) {
         let result = submit(session, input).unwrap();
         assert_eq!(result.as_deref(), Some(&Value::Prim(Prim::Int(expected))));

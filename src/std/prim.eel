@@ -1,5 +1,6 @@
 import opt.{ none, some }
 import str.{ Str }
+import templates.Integral
 
 let {
     unit_methods = fn(value @ Unit()) {
@@ -33,7 +34,7 @@ let {
         let is_whitespace = fn() __prim_is_whitespace(value).;
         let is_alphabetic = fn() __prim_is_alphabetic(value).;
         let is_ascii_digit = fn() __prim_is_ascii_digit(value).;
-        let to_digit = fn(radix @ (Int() | Uint())) __prim_to_digit(value, radix, some, none).;
+        let to_digit = fn(radix @ Integral(..)) __prim_to_digit(value, radix, some, none).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
@@ -88,8 +89,8 @@ let {
         let bit_and = fn(b @ Int()) __prim_bit_and(value, b).;
         let bit_or = fn(b @ Int()) __prim_bit_or(value, b).;
         let bit_xor = fn(b @ Int()) __prim_bit_xor(value, b).;
-        let shl = fn(b @ (Int() | Uint())) __prim_shl(value, b).;
-        let shr = fn(b @ (Int() | Uint())) __prim_shr(value, b).;
+        let shl = fn(b @ Integral(..)) __prim_shl(value, b).;
+        let shr = fn(b @ Integral(..)) __prim_shr(value, b).;
         let complement = fn() __prim_complement(value).;
         let abs = fn() __prim_abs(value).;
         let signum = fn() __prim_signum(value).;
@@ -124,8 +125,8 @@ let {
         let bit_and = fn(b @ Uint()) __prim_bit_and(value, b).;
         let bit_or = fn(b @ Uint()) __prim_bit_or(value, b).;
         let bit_xor = fn(b @ Uint()) __prim_bit_xor(value, b).;
-        let shl = fn(b @ (Int() | Uint())) __prim_shl(value, b).;
-        let shr = fn(b @ (Int() | Uint())) __prim_shr(value, b).;
+        let shl = fn(b @ Integral(..)) __prim_shl(value, b).;
+        let shr = fn(b @ Integral(..)) __prim_shr(value, b).;
         let complement = fn() __prim_complement(value).;
         let checked_add = fn(b @ Uint()) __prim_checked_add(value, b, some, none).;
         let checked_sub = fn(b @ Uint()) __prim_checked_sub(value, b, some, none).;

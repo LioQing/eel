@@ -1,12 +1,13 @@
 import iter.{ Iter, unfold }
 import opt.{ none, some }
+import templates.Integral
 
 let Array = fn() {
     let len = fn() __array_len(__array_data).;
     let is_empty = fn() __array_is_empty(__array_data).;
 
     let concat = fn(other @ Array()) __array_concat(__array_data, other, Array()).;
-    let repeat = fn(n @ (Int() | Uint())) __array_repeat(__array_data, n, Array()).;
+    let repeat = fn(n @ Integral(..)) __array_repeat(__array_data, n, Array()).;
     let add = concat;
     let mul = repeat;
 
@@ -16,7 +17,7 @@ let Array = fn() {
     let split_last = fn() __array_split(__array_data, false, Array(), some, none).;
     let split_first = fn() __array_split(__array_data, true, Array(), some, none).;
 
-    let get = fn(n @ (Int() | Uint())) __array_get(__array_data, n, some, none).;
+    let get = fn(n @ Integral(..)) __array_get(__array_data, n, some, none).;
     let first = fn() get(0).;
     let last = fn() __array_last(__array_data, some, none).;
 
@@ -36,8 +37,8 @@ let Array = fn() {
     };
     let ne = fn(other @ Array()) eq(other)..not().;
 
-    let take = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, true, Array()).;
-    let drop = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, false, Array()).;
+    let take = fn(n @ Integral(..)) __array_slice(__array_data, n, true, Array()).;
+    let drop = fn(n @ Integral(..)) __array_slice(__array_data, n, false, Array()).;
 
     let iter = fn() unfold(0u, fn(i) {
         get(i)..map(fn(x) { (x, i + 1u) }).

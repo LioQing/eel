@@ -115,6 +115,7 @@ bundled_modules! {
         literal_constructor: Some((builtin::str::literal::CTOR, "Str")),
         install_intrinsics: Some(builtin::str::install),
     };
+    Templates: "templates.eel" { prelude_scope: PreludeScope::NONE };
     Tuple: "tuple.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("tuple")),
         prelude_scope: PreludeScope::CORE,

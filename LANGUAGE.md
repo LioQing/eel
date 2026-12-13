@@ -193,6 +193,29 @@ payload. For `Cons`, the `List` constructor uses `T(..)` to check the head and
 `#T` to check that the tail carries a matching element template. Standard
 arrays do not carry element templates.
 
+#### Standard templates
+
+Import `Integral`, `Scalar`, and `Text` from `std.templates` to match groups
+of standard values:
+
+- `Integral` matches `Int()` or `Uint()`.
+- `Scalar` matches `Integral(..)` or `Float()`.
+- `Text` matches `Char()` or `str.Str()`.
+
+```eel
+import std.templates.Integral
+
+let is_integral = fn(value) case value {
+    Integral(..) => true,
+    _ => false
+};
+is_integral(42u).   // true
+```
+
+Use `n @ Integral(..)` to bind the matched value or `Integral(n)` to extract
+it from the template's single hole. Calling `Integral(42u)` as an expression
+checks the argument and returns it unchanged.
+
 ## Primitive literals
 
 Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to

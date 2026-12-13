@@ -1,0 +1,7 @@
+import str.Str
+
+let Integral = #{Int() | Uint()};
+let Scalar = #{Integral(..) | Float()};
+let Text = #{Char() | Str()};
+
+unit

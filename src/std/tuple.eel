@@ -1,7 +1,8 @@
 import opt.{ Option, Some, None, none, some }
+import templates.Integral
 
 let Tuple = fn() {
-    let get = fn(n @ (Int() | Uint())) __tuple_get(__tuple_data, n, some, none).;
+    let get = fn(n @ Integral(..)) __tuple_get(__tuple_data, n, some, none).;
 
     let eq = fn(other @ Tuple()) {
         if __tuple_same_len(__tuple_data, other). {

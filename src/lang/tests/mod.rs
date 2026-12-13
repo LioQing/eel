@@ -41,10 +41,12 @@ pub(super) fn primitive_env<'src>() -> Env<'src> {
     let Expr::LetRec(LetRec { bindings, .. }) = expr.value else {
         panic!("Expected a group of primitive method factories");
     };
-    // The language tests don't load modules. Methods that need the
-    // imported Str and Option wrappers are tested through the runner.
+    // These tests don't load modules. Supply Integral for the shift counts;
+    // methods that need Str and Option are tested through the runner.
     let mut private = builtin::env();
     builtin::prim::install_intrinsics(&mut private);
+    let integral = fixity::resolve(parse_expr("#{Int() | Uint()}").unwrap(), &[]);
+    interp::bind(&"Integral".into(), &integral, &mut private).unwrap();
     interp::bind_rec_group(&bindings, &mut private).unwrap();
     let mut env = builtin::env();
     for (_, key, name) in builtin::prim::METHOD_FACTORIES {

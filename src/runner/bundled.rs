@@ -96,7 +96,11 @@ bundled_modules! {
         prelude_binding: Some(PreludeBinding::Namespace("io")),
         prelude_scope: PreludeScope::NONE,
     };
-    Iter: "iter.eel" { prelude_scope: PreludeScope::CORE_WITH_TUPLE };
+    Iter: "iter.eel" {
+        prelude_scope: PreludeScope::Only(&[
+            BundledId::Io, BundledId::Ops, BundledId::Tuple, BundledId::Array,
+        ]),
+    };
     Ops: "ops.eel" {
         prelude_binding: Some(PreludeBinding::Exports),
         prelude_scope: PreludeScope::NONE,

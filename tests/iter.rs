@@ -139,6 +139,103 @@ fn collect_reports_a_missing_from_iter_field_without_pulling() {
 }
 
 #[test]
+fn try_collect_calls_try_from_iter_on_custom_targets() {
+    let source = SourceFile::new(
+        "
+        import std.iter.Iter
+        import std.res.{ Result, Ok, ok }
+
+        let Digits = fn(base) {
+            let try_from_iter = fn(cursor @ Iter(_)) ok(cursor.fold(0, fn(acc, x) { acc * base + x }).).;
+            unit
+        };
+        let Result(Ok(n)) = [4, 2].iter()..try_collect(Digits(10)).;
+        n
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn try_collect_reports_a_missing_try_from_iter_field_without_pulling() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+
+        let Target = fn() {
+            let from_iter = fn(_) error("fell back to from_iter").;
+            unit
+        };
+        let poison = Iter(fn() { error("pulled before finding try_from_iter"). });
+        poison.try_collect(Target()).
+        "#,
+    );
+    assert_failure(&source.run(), "Struct has no field `try_from_iter`");
+}
+
+#[test]
+fn sequence_collects_payloads_using_only_bind_and_pure() {
+    let source = SourceFile::new(
+        "
+        import std.res.{ Result, Ok, ok }
+
+        let Identity = fn(value) {
+            let bind = fn(next) next(value).;
+            unit
+        };
+        let identity = fn(value) Identity(value);
+        let Identity([4, 2]) = [Identity(4), Identity(2)].iter()..sequence(identity).;
+        let Result(Ok([])) = [].iter()..sequence(ok).;
+        42
+        ",
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn sequence_does_not_pull_past_err_or_none() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.opt.{ Option, None, some, none }
+        import std.res.{ Result, Err, ok, err }
+
+        let poison = Iter(fn() { error("pulled past a short circuit"). });
+        let failure = Iter(fn() some((err("first")., poison)).);
+        let results = Iter(fn() some((ok(4)., failure)).);
+        let Result(Err("first")) = results.sequence(ok).;
+
+        let absent = Iter(fn() some((none()., poison)).);
+        let Option(None()) = absent.sequence(some).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn sequence_runs_io_actions_in_order_and_defers_pulling_the_tail() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.opt.some
+
+        let poison = Iter(fn() { error("pulled the tail before running the action"). });
+        let cursor = Iter(fn() some((io.return(unit)., poison)).);
+        let unused = cursor.sequence(io.return).;
+
+        let actions = [4, 2].iter()..map(fn(n) {
+            let _ <- io.print(n).;
+            io.return(n).
+        }).;
+        let [4, 2] <- actions.sequence(io.return).;
+        io.return(42).
+        "#,
+    );
+    assert_exit(&source.run(), 42, "4\n2\n", "");
+}
+
+#[test]
 fn flatten_drains_inner_iterators_in_order_and_on_demand() {
     let source = SourceFile::new(
         r#"

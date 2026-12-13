@@ -200,6 +200,41 @@ fn str_from_iter_stops_at_a_non_char() {
 }
 
 #[test]
+fn str_try_from_iter_returns_results_without_pulling_past_invalid_input() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.opt.some
+        import std.res.{ Result, Ok, Err }
+        import std.str.try_from_iter
+
+        let Result(Ok("🦀é")) = try_from_iter(['🦀', 'é'].iter().).;
+        let Result(Ok("")) = [].iter()..try_collect(str).;
+
+        let poison = Iter(fn() { error("pulled past the invalid item"). });
+        let bad = Iter(fn() some((unit, poison)).);
+        let cursor = Iter(fn() some(('a', bad)).);
+        let Result(Err("Expected a char from the iterator")) = cursor.try_collect(str).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn str_try_from_iter_does_not_catch_runtime_errors() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+
+        let poison = Iter(fn() { error("iterator step failed"). });
+        str.try_from_iter(poison).
+        "#,
+    );
+    assert_failure(&source.run(), "iterator step failed");
+}
+
+#[test]
 fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
     let source = SourceFile::new(
         "

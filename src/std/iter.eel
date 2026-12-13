@@ -68,6 +68,18 @@ let Iter = fn(step @ fn()) {
     };
 
     let collect = fn(target @ _(..)) target.from_iter(Iter(step)).;
+    let try_collect = fn(target @ _(..)) target.try_from_iter(Iter(step)).;
+
+    let sequence = fn(pure @ fn(_)) {
+        let gather = fn(pull @ fn(), acc) case pull(). {
+            Option(Some((item, rest))) => {
+                let x <- item;
+                gather(rest.next, acc.push_back(x).).
+            },
+            Option(None()) => pure(acc).
+        };
+        gather(next, []).
+    };
     unit
 };
 

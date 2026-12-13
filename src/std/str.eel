@@ -1,5 +1,6 @@
 import iter.{ Iter, unfold }
 import opt.{ none, some }
+import res.{ ok, err }
 import templates.{ Integral, Text }
 
 let Str = fn() {
@@ -42,9 +43,12 @@ let Str = fn() {
 };
 
 let new = fn() Str();
-let from_iter = fn(cursor @ Iter(_)) {
+let (from_iter, try_from_iter) = {
     let advance = fn(xs) xs.next()..unwrap_or(unit).;
-    __str_from_iter(cursor, advance, Str()).
+    (
+        fn(cursor @ Iter(_)) __str_from_iter(cursor, advance, Str()).,
+        fn(cursor @ Iter(_)) __str_try_from_iter(cursor, advance, Str(), ok, err).
+    )
 };
 
 unit

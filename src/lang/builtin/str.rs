@@ -4,6 +4,7 @@ use super::{count_arg, flag, index_arg, intrinsic, tuple, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 const DATA: &str = "__str_data";
+const NON_CHAR_ITEM: &str = "Expected a char from the iterator";
 
 pub mod literal {
     use super::*;
@@ -111,6 +112,29 @@ pub(super) fn with_backing<'src>(
     set_backing(&mut result, Rc::new(text));
 
     Ok(Value::Struct(result))
+}
+
+// The Eel wrapper unwraps Option into either a pair or unit.
+fn collect_chars(env: &Env<'_>, span: Span) -> Result<Option<String>, Diagnostic> {
+    let mut text = String::new();
+    let mut cursor = env["cursor"].clone();
+    let advance = &env["advance"];
+    loop {
+        let next = interp::eval_unary_function(advance, cursor, span)?;
+        let pair = match &next {
+            Value::Prim(Prim::Unit) => return Ok(Some(text)),
+            Value::Struct(pair) => tuple::contents(pair),
+            _ => None,
+        };
+        let Some([item, rest]) = pair else {
+            return Err(Diagnostic::new(span, "Expected an iterator step"));
+        };
+        let Value::Prim(Prim::Char(c)) = item.as_ref() else {
+            return Ok(None);
+        };
+        text.push(*c);
+        cursor = rest.clone();
+    }
 }
 
 /// Adds private intrinsics to the scope of the bundled std.str module only.
@@ -369,30 +393,25 @@ pub fn install(env: &mut Env<'_>) {
             Env::new(),
             &["cursor", "advance", "template"],
             Expr::Builtin(|expr, env| {
-                let mut text = String::new();
-                let mut cursor = env["cursor"].clone();
-                let advance = &env["advance"];
-                loop {
-                    // The Eel wrapper unwraps Option into either a pair or unit.
-                    let next = interp::eval_unary_function(advance, cursor, expr.span)?;
-                    let pair = match &next {
-                        Value::Prim(Prim::Unit) => break,
-                        Value::Struct(pair) => tuple::contents(pair),
-                        _ => None,
-                    };
-                    let Some([item, rest]) = pair else {
-                        return Err(Diagnostic::new(expr.span, "Expected an iterator step"));
-                    };
-                    let Value::Prim(Prim::Char(c)) = item.as_ref() else {
-                        return Err(Diagnostic::new(
-                            expr.span,
-                            "Expected a char from the iterator",
-                        ));
-                    };
-                    text.push(*c);
-                    cursor = rest.clone();
-                }
-                with_backing(env.get("template").map(ValueRef::as_ref), text, expr.span)
+                let text = collect_chars(env, expr.span)?
+                    .ok_or_else(|| Diagnostic::new(expr.span, NON_CHAR_ITEM))?;
+                with_backing(Some(&env["template"]), text, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_try_from_iter",
+        intrinsic(
+            "__str_try_from_iter",
+            Env::new(),
+            &["cursor", "advance", "template", "ok", "err"],
+            Expr::Builtin(|expr, env| {
+                let (wrap, text) = match collect_chars(env, expr.span)? {
+                    Some(text) => (&env["ok"], text),
+                    None => (&env["err"], NON_CHAR_ITEM.into()),
+                };
+                let value = with_backing(Some(&env["template"]), text, expr.span)?;
+                interp::eval_unary_function(wrap, ValueRef::new(value), expr.span)
             }),
         ),
     );

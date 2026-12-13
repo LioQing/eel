@@ -723,6 +723,11 @@ equivalent to `std.iter.from(text).`. No import is needed to call the method.
 cursor's `char` values in order. An empty cursor produces `""`; a non-`char`
 item raises an error.
 
+Use `str.try_from_iter(cursor).` or `cursor.try_collect(str).` for input that
+may contain other values. They return `ok(text).` on success, or
+`err("Expected a char from the iterator").` at the first non-`char` item,
+without pulling the rest. Runtime errors from the cursor still propagate.
+
 ```eel
 let text = str.Str().push_back('🦀').;
 let (rest, last) = text.split_last()..unwrap().;
@@ -836,6 +841,21 @@ calls `target.from_iter(cursor).` and returns its result. Use
 collect into an array, or `cursor.collect(str).` to collect characters into a
 string. Custom structs can provide their own `from_iter` function. Bound
 infinite sources with `take` before collecting.
+
+`cursor.try_collect(target).` calls `target.try_from_iter(cursor).` and returns
+its result. Targets can use this method to report recoverable conversion
+failures. There is no fallback to `from_iter`, and runtime errors aren't caught.
+
+`cursor.sequence(pure).` runs the `bind` of each item in order, collects the
+values passed to its continuation into an array, and calls `pure(array).`
+when the cursor ends. On an empty cursor it returns `pure([]).`. All items
+must use the same kind of wrapper as `pure`: use `ok` for `Result`, `some`
+for `Option`, or `io.return` for `Io`.
+
+The first pull happens when `sequence` is called. Further pulls happen only
+when the preceding item's `bind` calls its continuation. This stops at the
+first `Err` or `None` without pulling the rest, and lets `Io` defer those
+pulls until the action runs.
 
 ## I/O actions
 

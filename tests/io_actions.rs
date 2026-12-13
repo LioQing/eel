@@ -101,7 +101,7 @@ fn test_bind_accepts_an_io_function_as_the_continuation() {
 
 #[test]
 fn test_bind_accepts_a_template_as_the_continuation() {
-    let output = SourceFile::new("io.return(42)..bind(#(x) io.print(x @ Int())).").run();
+    let output = SourceFile::new("io.return(42)..bind(#(x) io.print(Int() as x)).").run();
     assert_success(&output, "42\n", "");
 }
 
@@ -257,11 +257,11 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
         ),
         (
             "io.print(42)..bind(0).",
-            "Pattern next @ fn(_) did not match value 0",
+            "Pattern fn(_) as next did not match value 0",
         ),
         (
             "io.print(42)..bind(fn() { unit }).",
-            "Pattern next @ fn(_) did not match value fn()",
+            "Pattern fn(_) as next did not match value fn()",
         ),
         (
             "io.return(42)..bind(fn(x) { x }).",

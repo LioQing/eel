@@ -13,7 +13,7 @@ let length = fn(List(xs)) case xs {
     Cons(_, xs) => { 1 + length(xs). }
 };
 
-let map = fn(List(xs), f @ fn(_)) case (xs) {
+let map = fn(List(xs), fn(_) as f) case (xs) {
     Nil() => empty,
     Cons(x, xs) => List(Cons(f(x)., map(xs, f).))
 };

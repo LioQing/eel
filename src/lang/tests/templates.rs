@@ -98,7 +98,7 @@ fn template_prefix_distinguishes_nested_templates_from_template_arguments() {
 fn templates_can_be_returned_and_stored_in_tuples() {
     assert_returned(
         "let make = fn(flag) { if flag { #(x) (20, x) } else { #(x) (x, 20) } };
-         let (left, right) = (make(true)., #(x) x @ Int());
+         let (left, right) = (make(true)., #(x) Int() as x);
          let (x, y) = left(right(22));
          x + y",
         42,
@@ -116,7 +116,7 @@ fn template_pattern_extracts_only_holes_and_checks_fixed_parts() {
         ("B(C(E(42)), D(2), 4)", 0),
     ] {
         assert_returned(
-            &format!("{defs} case {value} {{ A(x @ E(..), 2) => x.a, _ => 0 }}"),
+            &format!("{defs} case {value} {{ A(E(..) as x, 2) => x.a, _ => 0 }}"),
             expected,
         );
     }
@@ -134,16 +134,16 @@ fn constrained_identity_and_composed_templates_capture_their_definition_scope() 
          case original { B(..) => 0, OnlyB(y) => x }",
         42,
     );
-    assert_error("let A = #(x) x @ Int(); A(true)", "did not match");
-    assert_error("let A = #(x) x @ Int(); A(1, 2)", "Expected 1 arguments");
+    assert_error("let A = #(x) Int() as x; A(true)", "did not match");
+    assert_error("let A = #(x) Int() as x; A(1, 2)", "Expected 1 arguments");
 }
 
 #[test]
 fn template_patterns_expose_only_positional_holes() {
     assert_returned(
-        "let S = fn(a, b) unit; let T = #(x) S(42, x @ Int());
+        "let S = fn(a, b) unit; let T = #(x) S(42, Int() as x);
          let T(..) = S(42, 2);
-         case S(42, 2) { T(x, y) => 0, T(..) {a, ..} => 0, T(x @ 2) => x }",
+         case S(42, 2) { T(x, y) => 0, T(..) {a, ..} => 0, T(2 as x) => x }",
         2,
     );
     assert_returned(
@@ -179,12 +179,12 @@ fn constructor_union_templates_extract_or_check_but_do_not_choose_a_constructor(
 fn tag_patterns_compare_union_variants_by_resolved_constructor() {
     assert_returned(
         "let Cell = fn(x, y) unit; let Alias = Cell; let Integer = Int;
-         let A = #(x) (x @ Int()) + Cell(x, 1);
-         let B = #(y) Alias(y, 1) + (y @ Integer());
-         let DifferentPayload = #(p) Alias(p, 2) + (p @ Int());
-         let Ordered = #(q) Alias(q, 1) | (q @ Int());
+         let A = #(x) (Int() as x) + Cell(x, 1);
+         let B = #(y) Alias(y, 1) + (Integer() as y);
+         let DifferentPayload = #(p) Alias(p, 2) + (Int() as p);
+         let Ordered = #(q) Alias(q, 1) | (Int() as q);
          let Cell = fn(x, y) unit;
-         let Shadowed = #(r) Cell(r, 1) + (r @ Int());
+         let Shadowed = #(r) Cell(r, 1) + (Int() as r);
          case A { #DifferentPayload | #Ordered | #Shadowed => 0, #B => 42, _ => 0 }",
         42,
     );
@@ -253,14 +253,14 @@ fn template_parameters_are_identifiers_used_exactly_once() {
 #[test]
 fn constrained_holes_preserve_the_whole_argument() {
     assert_returned(
-        "let T = #(x) (0, x @ ((1, _, ..) | (2, ..)));
+        "let T = #(x) (0, ((1, _, ..) | (2, ..)) as x);
          let T((1, a, b)) = T((1, 40, 2));
          a + b",
         42,
     );
-    assert_error("let T = #(x) x @ (1, ..); T((2, 3))", "did not match");
+    assert_error("let T = #(x) (1, ..) as x; T((2, 3))", "did not match");
     assert_error(
-        "let T = #(x, y) x @ (y, ..); T((1, 2), 1)",
+        "let T = #(x, y) (y, ..) as x; T((1, 2), 1)",
         "match-only template",
     );
 }
@@ -280,8 +280,8 @@ fn checked_template_preserves_and_matches_the_whole_argument() {
 #[test]
 fn checked_template_tag_matches_the_explicit_form() {
     assert_returned(
-        "let Explicit = #(value) value @ Int();
-         case #{Int()} { tag @ #Explicit => tag(42), _ => 0 }",
+        "let Explicit = #(value) Int() as value;
+         case #{Int()} { #Explicit as tag => tag(42), _ => 0 }",
         42,
     );
 }
@@ -300,7 +300,14 @@ fn explicit_inline_tags_compare_hole_positions_without_binding_them() {
     );
     assert_returned(
         "case (#() 42, #{Int()}) {
-             (#() 42, #(n) n @ Int()) if true => 42,
+              (#() 42, #(n) Int() as n) if true => 42,
+              _ => 0
+          }",
+        42,
+    );
+    assert_returned(
+        "case #{Int()} {
+             (#(n) Int() as n) as tag => tag(42),
              _ => 0
          }",
         42,
@@ -325,7 +332,7 @@ fn explicit_inline_tags_validate_holes_like_template_expressions() {
 
 #[test]
 fn inline_tag_patterns_check_each_stored_pair_tag() {
-    let defs = "let Pair = fn(T, left @ T(..), right @ T(..)) unit;";
+    let defs = "let Pair = fn(T, T(..) as left, T(..) as right) unit;";
     let outer_tag = "#{Pair(#{Int()}, ..)}";
     let ints = "Pair(#{Int()}, 1, 2)";
     eval(&format!(
@@ -338,7 +345,7 @@ fn inline_tag_patterns_check_each_stored_pair_tag() {
         for (left, right, param) in [(&other[..], ints, "left"), (ints, &other, "right")] {
             assert_error(
                 &format!("{defs} Pair({outer_tag}, {left}, {right})"),
-                &format!("Pattern {param} @ T(..) did not match"),
+                &format!("Pattern T(..) as {param} did not match"),
             );
         }
     }
@@ -348,7 +355,7 @@ fn inline_tag_patterns_check_each_stored_pair_tag() {
 fn inline_tag_patterns_resolve_constructors_in_their_own_scope() {
     assert_returned(
         "let Item = fn() unit;
-         let Stored = #(x) x @ Item();
+         let Stored = #(x) Item() as x;
          let Alias = Item;
          let Item = fn() unit;
          case Stored { #{Item()} => 0, #{Alias()} => 42 }",
@@ -398,25 +405,25 @@ fn checked_template_guard_uses_the_defining_scope() {
 
 #[test]
 fn generic_box_uses_the_earlier_parameter_as_its_tag() {
-    let defs = "let Box = fn(T, value @ T(..)) unit;
+    let defs = "let Box = fn(T, T(..) as value) unit;
                 let unbox_as = fn(T, Box(#T, value)) value;
-                let T = #(x) x @ Int();
-                let I = #(y) y @ Int();
-                let B = #(z) z @ Bool();
+                let T = #(x) Int() as x;
+                let I = #(y) Int() as y;
+                let B = #(z) Bool() as z;
                 let boxed = Box(I, 42);";
     assert_returned(&format!("{defs} unbox_as(T, boxed)."), 42);
     assert_error(&format!("{defs} unbox_as(B, boxed)."), "did not match");
     assert_returned(
-        &format!("{defs} case I {{ fn T => 0, tag @ (#B | #T) => unbox_as(tag, boxed). }}"),
+        &format!("{defs} case I {{ fn T => 0, #B | #T as tag => unbox_as(tag, boxed). }}"),
         42,
     );
-    assert!(parse_expr("case I { tag @ #T | #B => tag }").is_err());
+    assert!(parse_expr("case I { #T | (#B as tag) => tag }").is_err());
     assert_error(
         &format!("{defs} let Tagged = #(x) (#T, x); Tagged(42)"),
         "match-only template",
     );
     assert_returned(
-        &format!("{defs} let Pass = #(tag) tag @ #T; case Pass(I) {{ fn I => 42 }}"),
+        &format!("{defs} let Pass = #(tag) #T as tag; case Pass(I) {{ fn I => 42 }}"),
         42,
     );
 }
@@ -493,7 +500,7 @@ fn tag_comparison_uses_ordinary_field_lookup() {
 
 #[test]
 fn signatures_and_composed_tags_compare_templates_recursively() {
-    let defs = "let A = #(x) x @ Int(); let B = #(y) y @ Int();
+    let defs = "let A = #(x) Int() as x; let B = #(y) Int() as y;
                 let U = #(p) (#A, A(p)); let V = #(q) (#B, B(q));
                 let concrete = fn(#U) 42; let generic = fn(U, #U) 0;";
     assert_returned(

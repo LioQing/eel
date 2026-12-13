@@ -570,11 +570,13 @@ pub fn expr_and_item_parsers<
             })
             .labelled("parenthesized pattern");
 
-        let bound_rest = binder
+        let alias = just(Token::As)
+            .ignore_then(binder.clone())
+            .labelled("pattern alias");
+        let bound_rest = rest
             .clone()
-            .then_ignore(just(Token::At))
-            .then(rest)
-            .map_with(|(binder, rest), e| {
+            .then(alias.clone())
+            .map_with(|(rest, binder), e| {
                 Spanned::new(
                     Patt::Alias(AliasPatt {
                         binder,
@@ -597,30 +599,7 @@ pub fn expr_and_item_parsers<
             .or(paren)
             .or(array);
 
-        let aliased = binder
-            .clone()
-            .then_ignore(just(Token::At))
-            .map_with(|binder, e| {
-                let span: Span = e.span();
-                (binder, span.start)
-            })
-            .repeated()
-            .collect::<Vec<_>>()
-            .then(atom)
-            .map_with(|(aliases, patt), e| {
-                let span: Span = e.span();
-                aliases.into_iter().rfold(patt, |patt, (binder, start)| {
-                    Spanned::new(
-                        Patt::Alias(AliasPatt {
-                            binder,
-                            patt: Box::new(patt),
-                        }),
-                        start..span.end,
-                    )
-                })
-            });
-
-        let union = aliased
+        let union = atom
             .separated_by(just(Token::Ident("+")))
             .at_least(1)
             .collect::<Vec<_>>()
@@ -660,6 +639,15 @@ pub fn expr_and_item_parsers<
 
                 check_alternative_binders(&alternatives, |err| emitter.emit(err));
                 Spanned::new(Patt::Or(alternatives), e.span())
+            })
+            .foldl_with(alias.repeated(), |patt, binder, e| {
+                Spanned::new(
+                    Patt::Alias(AliasPatt {
+                        binder,
+                        patt: Box::new(patt),
+                    }),
+                    e.span(),
+                )
             })
             .labelled("pattern")
     })
@@ -1304,8 +1292,8 @@ mod tests {
     #[test]
     fn array_patterns_reject_a_second_rest() {
         for (src, duplicate) in [
-            ("let [.., tail @ ..] = []; unit", "tail @ .."),
-            ("let [head @ .., ..] = []; unit", ".."),
+            ("let [.., .. as tail] = []; unit", ".. as tail"),
+            ("let [.. as head, ..] = []; unit", ".."),
         ] {
             let toks = lex::lexer().parse(src).unwrap();
             let (expr, _) = expr_and_item_parsers();
@@ -1373,9 +1361,7 @@ mod tests {
                 body: Box::new(field(var("this"), "x")),
             })),
         );
-        for src in ["fn() @ this { unit }", "fn() as { unit }"] {
-            assert!(parse_repl_item(src).is_err(), "{src}");
-        }
+        assert!(parse_repl_item("fn() as { unit }").is_err());
     }
 
     #[test]
@@ -1512,7 +1498,7 @@ mod tests {
     }
 
     #[test]
-    fn test_alias_binds_more_tightly_than_alternation() {
+    fn test_alias_binds_less_tightly_than_alternation_and_union() {
         let alias = |patt| {
             Patt::Alias(AliasPatt {
                 binder: spanned("tag".into()),
@@ -1522,7 +1508,7 @@ mod tests {
         let zero = Patt::Lit(Value::Prim(Prim::Int(0)));
         let one = Patt::Lit(Value::Prim(Prim::Int(1)));
         assert_parse!(
-            "case x { tag@0 | tag@1 => tag, _ => 2 }",
+            "case x { (0 as tag) | (1 as tag) => tag, _ => 2 }",
             case(
                 var("x"),
                 vec![
@@ -1538,13 +1524,32 @@ mod tests {
             ),
         );
         assert_parse!(
-            "case x { tag@(0 | 1) => tag }",
+            "case x { 0 | 1 as tag => tag }",
             case(
                 var("x"),
                 vec![(
                     alias(Patt::Or(vec![spanned(zero), spanned(one)])),
                     var("tag")
                 )],
+            ),
+        );
+        let a = struct_patt("A", vec![]);
+        let b = struct_patt("B", vec![]);
+        assert_parse!(
+            "case x { (A() as tag) + (B() as tag) => tag }",
+            case(
+                var("x"),
+                vec![(
+                    Patt::Union(vec![spanned(alias(a.clone())), spanned(alias(b.clone()))]),
+                    var("tag")
+                )],
+            ),
+        );
+        assert_parse!(
+            "case x { A() + B() as tag => tag }",
+            case(
+                var("x"),
+                vec![(alias(Patt::Union(vec![spanned(a), spanned(b)])), var("tag"))],
             ),
         );
     }
@@ -1802,7 +1807,12 @@ mod tests {
     }
 
     fn parse_repl_item(src: &str) -> Result<ReplItem<'_>, Vec<String>> {
-        let toks = lex::lexer().parse(src).unwrap();
+        let toks = lex::lexer().parse(src).into_result().map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| error.to_string())
+                .collect::<Vec<_>>()
+        })?;
         let (_, item) = expr_and_item_parsers();
         item.parse(
             toks.as_slice()
@@ -1828,9 +1838,12 @@ mod tests {
             "case v { 0 | | 1 => 2 }",
             "case v { 0 or 1 => 2 }",
             "case v { 0 || 1 => 2 }",
-            "case v { name @ => 1 }",
-            "case v { _ @ 0 => 1 }",
-            "case v { 0 @ _ => 1 }",
+            "case v { 0 as => 1 }",
+            "case v { as name => 1 }",
+            "case v { _ as 0 => 1 }",
+            "case v { 0 as _ => 1 }",
+            "case v { name @ 0 => 1 }",
+            "case v { 0 as name | 1 => name }",
             "case v { _ => _ }",
             "let { _ = fn() 0 }",
             "let opl 2 _ = +",
@@ -1841,7 +1854,7 @@ mod tests {
 
     #[test]
     fn test_reports_the_inconsistent_alternative_span() {
-        let src = "case v { x @ _ | opr 1 x @ (0 | 1) => x }";
+        let src = "case v { (_ as x) | (0 | 1 as opr 1 x) => x }";
         let tokens = lex::lexer().parse(src).unwrap();
         let (expr, _) = expr_and_item_parsers();
         let errors = expr
@@ -1857,7 +1870,7 @@ mod tests {
             error.to_string(),
             "Expected matching bind annotations: expected unannotated `x`, but got `opr 1 x`"
         );
-        assert_eq!(&src[error.span().into_range()], "opr 1 x @ (0 | 1)");
+        assert_eq!(&src[error.span().into_range()], "0 | 1 as opr 1 x");
     }
 
     #[test]
@@ -1965,7 +1978,7 @@ mod tests {
 
     #[test]
     fn test_checked_template_rejects_bindings() {
-        for src in ["#{x}", "#{x @ Int()}", "#{(1, x)}"] {
+        for src in ["#{x}", "#{Int() as x}", "#{(1, x)}"] {
             let errors = parse_repl_item(src).unwrap_err();
             assert!(
                 errors
@@ -1992,9 +2005,7 @@ mod tests {
 
     #[test]
     fn test_templates_require_hash() {
-        for src in ["@(x) x", "case tag { @T => 42 }"] {
-            assert!(parse_repl_item(src).is_err(), "{src}");
-        }
+        assert!(parse_repl_item("@(x) x").is_err());
     }
 
     #[test]
@@ -2009,6 +2020,56 @@ mod tests {
     }
 
     #[test]
+    fn test_pattern_alias_display_round_trips() {
+        for (src, expected) in [
+            (
+                "case value { #tags.T  as tag => tag }",
+                "case value { #tags.T as tag => tag }",
+            ),
+            (
+                "case value { #{Int()}as tag => tag }",
+                "case value { #{Int()} as tag => tag }",
+            ),
+            (
+                "case value { (#(x)x) | #T => 42 }",
+                "case value { (#(x) x) | #T => 42 }",
+            ),
+            (
+                "case value { ((#(x)Int() as x) as tag) | (#T as tag) => tag }",
+                "case value { ((#(x) Int() as x) as tag) | (#T as tag) => tag }",
+            ),
+            (
+                "case value { (#T | (#(x)Int() as x)) as tag => tag }",
+                "case value { (#T | #(x) Int() as x) as tag => tag }",
+            ),
+            (
+                "case x { ((0| 1) as tag) | (_ as tag) => tag }",
+                "case x { (0 | 1 as tag) | (_ as tag) => tag }",
+            ),
+            (
+                "case x { (A() + B())as tag as whole => whole }",
+                "case x { A() + B() as tag as whole => whole }",
+            ),
+            (
+                "case x { (A() as tag) + (B() as tag) => tag }",
+                "case x { (A() as tag) + (B() as tag) => tag }",
+            ),
+            (
+                "case x { ((A() + B()) | C()) as tag => tag }",
+                "case x { A() + B() | C() as tag => tag }",
+            ),
+            ("let [..as rest] = []", "let [.. as rest] = []"),
+        ] {
+            let item = parse_repl_item(src).unwrap();
+            assert_eq!(item.to_string(), expected, "{src}");
+            assert!(
+                item.spanless_eq(&parse_repl_item(expected).unwrap()),
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
     fn test_repl_item_display() {
         for (src, expected) in [
             ("1 + 2", "(1 + 2)"),
@@ -2016,28 +2077,8 @@ mod tests {
             ("let t = (1, (2,),)", "let t = (1, (2,))"),
             ("let t = #(x)Pair(x, 2)", "let t = #(x) Pair(x, 2)"),
             ("#{ (1, ..) | (2, ..) }", "#{(1, ..) | (2, ..)}"),
-            (
-                "case value { tag@#tags.T => tag }",
-                "case value { tag @ #tags.T => tag }",
-            ),
-            (
-                "case value { tag@#{Int()} => tag }",
-                "case value { tag @ #{Int()} => tag }",
-            ),
-            (
-                "case value { (#(x)x) | #T => 42 }",
-                "case value { (#(x) x) | #T => 42 }",
-            ),
-            (
-                "case value { tag@(#(x)x) | tag@#T => tag }",
-                "case value { (tag @ #(x) x) | tag @ #T => tag }",
-            ),
             ("case t { (x,) => (x,) }", "case t { (x,) => (x,) }"),
             ("case x { 0 => 1,_ => 2, }", "case x { 0 => 1, _ => 2 }"),
-            (
-                "case x { tag@(0 | 1)| tag@_ => tag }",
-                "case x { tag @ (0 | 1) | tag @ _ => tag }",
-            ),
             ("let  x = 42", "let x = 42"),
             (
                 "let opr 3 sub = fn(a,b){a - b}",

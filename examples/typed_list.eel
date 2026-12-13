@@ -12,7 +12,7 @@ let length = fn(List(_, xs)) case xs {
 };
 
 let Integer = #{Int()};
-let AlsoInteger = #(n) n @ Int();
+let AlsoInteger = #(n) Int() as n;
 let Boolean = #{Bool()};
 let Scalar = #{Int() + Bool()};
 let AlsoScalar = #{Bool() + Int()};

@@ -115,7 +115,7 @@ fn collect_calls_from_iter_on_custom_structs() {
         import std.iter
 
         let Digits = fn(base) {
-            let from_iter = fn(cursor @ iter.Iter(_)) cursor.fold(0, fn(acc, x) { acc * base + x }).;
+            let from_iter = fn(iter.Iter(_) as cursor) cursor.fold(0, fn(acc, x) { acc * base + x }).;
             unit
         };
         iter.from([4, 2])..collect(Digits(10)).
@@ -146,7 +146,7 @@ fn try_collect_calls_try_from_iter_on_custom_targets() {
         import std.res.{ Result, Ok, ok }
 
         let Digits = fn(base) {
-            let try_from_iter = fn(cursor @ Iter(_)) ok(cursor.fold(0, fn(acc, x) { acc * base + x }).).;
+            let try_from_iter = fn(Iter(_) as cursor) ok(cursor.fold(0, fn(acc, x) { acc * base + x }).).;
             unit
         };
         let Result(Ok(n)) = [4, 2].iter()..try_collect(Digits(10)).;

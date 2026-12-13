@@ -41,7 +41,7 @@ fn str_splits_unicode_scalars_without_mutating() {
         let empty = new().;
         let single = empty.push_back('🦀').;
         let text = single.push_front('é').;
-        let Option(Some(pair @ tuple.Tuple())) = text.split_last().;
+        let Option(Some(tuple.Tuple() as pair)) = text.split_last().;
         let ("é", '🦀') = pair;
 
         case (text.split_first()., single.split_last()., single.split_first().,
@@ -257,7 +257,7 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
 fn push_requires_a_char_at_application() {
     for method in ["push_back", "push_front"] {
         let source = SourceFile::new(format!("import std.str.Str\nStr().{method}(42)"));
-        assert_failure(&source.run(), "Pattern c @ Char() did not match value 42");
+        assert_failure(&source.run(), "Pattern Char() as c did not match value 42");
     }
 }
 

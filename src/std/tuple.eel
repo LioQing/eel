@@ -2,9 +2,9 @@ import opt.{ Option, Some, None, none, some }
 import templates.Integral
 
 let Tuple = fn() {
-    let get = fn(n @ Integral(..)) __tuple_get(__tuple_data, n, some, none).;
+    let get = fn(Integral(..) as n) __tuple_get(__tuple_data, n, some, none).;
 
-    let eq = fn(other @ Tuple()) {
+    let eq = fn(Tuple() as other) {
         if __tuple_same_len(__tuple_data, other). {
             let other_get = other.get;
             let compare_at = fn(i) case get(i). {
@@ -16,7 +16,7 @@ let Tuple = fn() {
             compare_at(0u).
         } else { false }
     };
-    let ne = fn(other @ Tuple()) eq(other)..not().;
+    let ne = fn(Tuple() as other) eq(other)..not().;
 
     unit
 };

@@ -92,7 +92,7 @@ fn array_contains_propagates_equality_errors() {
         ),
         (
             "[42].contains(42u).",
-            "Pattern b @ Int() did not match value 42u",
+            "Pattern Int() as b did not match value 42u",
         ),
         (
             "let Tag = fn(eq) unit; [Tag(fn(_) 1)].contains(1).",
@@ -123,7 +123,7 @@ fn array_concat_requires_an_array_at_application() {
     let source = SourceFile::new("[].concat(unit)");
     assert_failure(
         &source.run(),
-        "Pattern other @ Array() did not match value unit",
+        "Pattern Array() as other did not match value unit",
     );
 }
 
@@ -249,7 +249,7 @@ fn named_rest_keeps_array_identity_and_methods() {
         import std.array.Array
 
         let values = [1, 20, 22, 4];
-        let [1, middle @ .., 4] = values;
+        let [1, .. as middle, 4] = values;
         let (rest, last) = middle.split_last()..unwrap().;
         case (middle, rest, values.len().) {
             (Array(), [first], 4u) => { first + last }

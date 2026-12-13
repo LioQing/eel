@@ -242,7 +242,7 @@ fn test_primitive_method_arguments_match_at_application() {
         "let Int = unit; let add = 40.add; let other = 1.add; add(2).",
         42,
     );
-    assert_returned("let add @ fn(Int()) = 40.add; add(2).", 42);
+    assert_returned("let fn(Int()) as add = 40.add; add(2).", 42);
 }
 
 #[test]

@@ -201,7 +201,10 @@ mod patt {
         fn ends_with_explicit_template(&self) -> bool {
             match self {
                 Self::TemplateTag(TemplateTag::Inline(template)) => !template.is_shorthand(),
-                Self::Alias(alias) => alias.patt.value.ends_with_explicit_template(),
+                Self::Or(branches) | Self::Union(branches) => branches.last().is_some_and(|last| {
+                    // Nested alternatives are printed in parentheses.
+                    !matches!(last.value, Self::Or(_)) && last.value.ends_with_explicit_template()
+                }),
                 _ => false,
             }
         }
@@ -323,7 +326,7 @@ mod patt {
                             write!(f, "{separator}")?;
                         }
                         match &patt.value {
-                            inner @ Patt::Or(_) => write!(f, "({inner})")?,
+                            inner @ (Patt::Or(_) | Patt::Alias(_)) => write!(f, "({inner})")?,
                             // An explicit template body would consume the next alternative.
                             inner
                                 if index + 1 < alternatives.len()
@@ -342,10 +345,10 @@ mod patt {
                     write!(f, "{}", patt.value)
                 }
                 Patt::Alias(AliasPatt { binder, patt }) => match &patt.value {
-                    inner @ (Patt::Or(_) | Patt::Union(_)) => {
-                        write!(f, "{} @ ({inner})", binder.value)
+                    inner if inner.ends_with_explicit_template() => {
+                        write!(f, "({inner}) as {}", binder.value)
                     }
-                    inner => write!(f, "{} @ {inner}", binder.value),
+                    inner => write!(f, "{inner} as {}", binder.value),
                 },
             }
         }

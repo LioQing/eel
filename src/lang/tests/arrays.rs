@@ -31,8 +31,8 @@ fn patterns_match_only_arrays_with_the_required_elements() {
 #[test]
 fn named_rest_handles_empty_and_full_slices() {
     assert_returned(
-        "let [whole @ ..] = [20, 22];
-         let [first, gap @ .., last] = whole;
+        "let [.. as whole] = [20, 22];
+         let [first, .. as gap, last] = whole;
          case gap {
              [] => { first + last }
              _ => 0
@@ -60,7 +60,7 @@ fn arrays_work_in_templates_and_signature_patterns() {
 #[test]
 fn template_with_named_rest_is_match_only() {
     assert_error(
-        "let Rest = #(tail) [0, tail @ ..];
+        "let Rest = #(tail) [0, .. as tail];
          Rest([42])",
         "Cannot construct a value with a match-only template",
     );

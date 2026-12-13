@@ -1,17 +1,17 @@
 import opt.{ Option, Some, None, some, none }
 import templates.Integral
 
-let Iter = fn(step @ fn()) {
+let Iter = fn(fn() as step) {
     let next = fn() {
-        let result @ Option(None() + Some((_, Iter(_)))) = step().;
+        let Option(None() + Some((_, Iter(_)))) as result = step().;
         result
     };
 
-    let map = fn(f @ fn(_)) Iter(fn() {
+    let map = fn(fn(_) as f) Iter(fn() {
         next()..map(fn((x, rest)) { (f(x)., rest.map(f).) }).
     });
 
-    let filter = fn(predicate @ fn(_)) Iter(fn() {
+    let filter = fn(fn(_) as predicate) Iter(fn() {
         case next(). {
             Option(Some((x, rest))) => {
                 let tail = rest.filter(predicate).;
@@ -22,26 +22,26 @@ let Iter = fn(step @ fn()) {
     });
 
     let flatten = fn() {
-        let pull = fn(outer @ fn(), inner @ fn()) case inner(). {
+        let pull = fn(fn() as outer, fn() as inner) case inner(). {
             Option(Some((x, rest))) => some((x, Iter(fn() { pull(outer, rest.next). }))).,
             Option(None()) => case outer(). {
-                Option(Some((cursor @ Iter(_), rest))) => pull(rest.next, cursor.next).,
+                Option(Some((Iter(_) as cursor, rest))) => pull(rest.next, cursor.next).,
                 Option(None()) => none().
             }
         };
         Iter(fn() { pull(next, none). })
     };
 
-    let take = fn(n @ Integral(..)) Iter(fn() {
+    let take = fn(Integral(..) as n) Iter(fn() {
         case n {
             0 | 0u => none().,
-            k @ Int() if k < 0 => none().,
+            Int() as k if k < 0 => none().,
             _ => next()..map(fn((x, rest)) { (x, rest.take(n.to_uint(). - 1u).) }).
         }
     });
 
-    let drop = fn(n @ Integral(..)) {
-        let skip = fn(remaining, pull @ fn()) {
+    let drop = fn(Integral(..) as n) {
+        let skip = fn(remaining, fn() as pull) {
             if remaining == 0u { pull(). } else {
                 case pull(). {
                     Option(Some((_, rest))) => skip(remaining - 1u, rest.next).,
@@ -51,27 +51,27 @@ let Iter = fn(step @ fn()) {
         };
         Iter(fn() {
             case n {
-                k @ Int() if k < 0 => next().,
+                Int() as k if k < 0 => next().,
                 _ => skip(n.to_uint()., next).
             }
         })
     };
 
-    let find = fn(predicate @ fn(_)) case next(). {
+    let find = fn(fn(_) as predicate) case next(). {
         Option(Some((x, rest))) => if predicate(x). { some(x). } else { rest.find(predicate). },
         Option(None()) => none().
     };
 
-    let fold = fn(acc, f @ fn(_, _)) case next(). {
+    let fold = fn(acc, fn(_, _) as f) case next(). {
         Option(Some((x, rest))) => rest.fold(f(acc, x)., f).,
         Option(None()) => acc
     };
 
-    let collect = fn(target @ _(..)) target.from_iter(Iter(step)).;
-    let try_collect = fn(target @ _(..)) target.try_from_iter(Iter(step)).;
+    let collect = fn(_(..) as target) target.from_iter(Iter(step)).;
+    let try_collect = fn(_(..) as target) target.try_from_iter(Iter(step)).;
 
-    let sequence = fn(pure @ fn(_)) {
-        let gather = fn(pull @ fn(), acc) case pull(). {
+    let sequence = fn(fn(_) as pure) {
+        let gather = fn(fn() as pull, acc) case pull(). {
             Option(Some((item, rest))) => {
                 let x <- item;
                 gather(rest.next, acc.push_back(x).).
@@ -90,14 +90,14 @@ let repeat = fn(x) {
     Iter(step)
 };
 
-let unfold = fn(state, advance @ fn(_)) Iter(fn() {
-    let result @ Option(_) = advance(state).;
+let unfold = fn(state, fn(_) as advance) Iter(fn() {
+    let Option(_) as result = advance(state).;
     result.map(fn((x, state)) { (x, unfold(state, advance).) }).
 });
 
-let from = fn(xs @ _(..)) xs.iter().;
+let from = fn(_(..) as xs) xs.iter().;
 
-let range = fn(start @ Int(), end @ Int()) unfold(start, fn(i) {
+let range = fn(Int() as start, Int() as end) unfold(start, fn(i) {
     if i < end { some((i, i + 1)). } else { none(). }
 }).;
 

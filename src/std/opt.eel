@@ -2,9 +2,9 @@ let {
     Some = fn(value) unit;
     None = fn() unit;
 
-    Option = fn(variant @ (Some(_) + None())) {
+    Option = fn(Some(_) + None() as variant) {
         let eq = fn(Option(other)) {
-            let equal @ Bool() = case variant {
+            let Bool() as equal = case variant {
                 Some(value) => case other {
                     Some(rhs) => value == rhs,
                     None() => false
@@ -16,7 +16,7 @@ let {
             };
             equal
         };
-        let ne = fn(other @ Option(_)) eq(other)..not().;
+        let ne = fn(Option(_) as other) eq(other)..not().;
 
         let is_some = fn() case variant {
             Some(_) => true,
@@ -32,31 +32,31 @@ let {
             Some(value) => value,
             None() => default
         };
-        let unwrap_or_else = fn(fallback @ fn()) case variant {
+        let unwrap_or_else = fn(fn() as fallback) case variant {
             Some(value) => value,
             None() => fallback().
         };
 
-        let map = fn(f @ fn(_)) case variant {
+        let map = fn(fn(_) as f) case variant {
             Some(value) => Option(Some(f(value).)),
             None() => Option(variant)
         };
-        let and_then = fn(next @ fn(_)) case variant {
+        let and_then = fn(fn(_) as next) case variant {
             Some(value) => {
-                let option @ Option(_) = next(value).;
+                let Option(_) as option = next(value).;
                 option
             }
             None() => Option(variant)
         };
         let bind = and_then;
-        let or_else = fn(fallback @ fn()) case variant {
+        let or_else = fn(fn() as fallback) case variant {
             Some(_) => Option(variant),
             None() => {
-                let option @ Option(_) = fallback().;
+                let Option(_) as option = fallback().;
                 option
             }
         };
-        let filter = fn(predicate @ fn(_)) case variant {
+        let filter = fn(fn(_) as predicate) case variant {
             Some(value) => if predicate(value). { Option(variant) } else { Option(None()) },
             None() => Option(variant)
         };

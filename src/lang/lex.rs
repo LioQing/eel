@@ -30,7 +30,7 @@ pub fn lexer<'src>()
         !c.is_whitespace()
             && !matches!(
                 c,
-                '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | '.' | '@' | '#' | '"'
+                '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | '.' | '#' | '"'
             )
     });
 
@@ -95,7 +95,6 @@ pub fn lexer<'src>()
         just(',').to(Token::Comma),
         just(';').to(Token::Semicolon),
         just('.').to(Token::Dot),
-        just('@').to(Token::At),
         just('#').to(Token::Hash),
     ));
 
@@ -424,7 +423,7 @@ mod tests {
     #[test]
     fn test_ident() {
         assert_lex!(
-            r#"foo bar _baz abc123 🦀 ::<> a+b foo"bar"foo"#,
+            r#"foo bar _baz abc123 🦀 ::<> a+b @ @T a@b foo"bar"foo"#,
             Token::Ident("foo"),
             Token::Ident("bar"),
             Token::Ident("_baz"),
@@ -432,6 +431,9 @@ mod tests {
             Token::Ident("🦀"),
             Token::Ident("::<>"),
             Token::Ident("a+b"),
+            Token::Ident("@"),
+            Token::Ident("@T"),
+            Token::Ident("a@b"),
             Token::Ident("foo"),
             Token::Str(String::from("bar").into()),
             Token::Ident("foo"),
@@ -452,15 +454,15 @@ mod tests {
     }
 
     #[test]
-    fn test_pattern_tokens_without_spaces() {
+    fn test_pattern_alias_tokens() {
         assert_lex!(
-            "whole@Some(_)|(_name,)",
-            Token::Ident("whole"),
-            Token::At,
+            "Some(_)as whole |(_name,)",
             Token::Ident("Some"),
             Token::OpenParen,
             Token::Wildcard,
             Token::CloseParen,
+            Token::As,
+            Token::Ident("whole"),
             Token::Ident("|"),
             Token::OpenParen,
             Token::Ident("_name"),
@@ -472,13 +474,13 @@ mod tests {
     #[test]
     fn test_template_tokens_without_spaces() {
         assert_lex!(
-            "tag@#tags.T #{Int()}",
-            Token::Ident("tag"),
-            Token::At,
+            "#tags.T as tag #{Int()}",
             Token::Hash,
             Token::Ident("tags"),
             Token::Dot,
             Token::Ident("T"),
+            Token::As,
+            Token::Ident("tag"),
             Token::Hash,
             Token::OpenBrace,
             Token::Ident("Int"),

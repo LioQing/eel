@@ -72,7 +72,7 @@ Box(42).get().
 // 42
 ```
 
-`as` is a reserved keyword. Pattern aliases still use `name @ pattern`.
+`as` is a reserved keyword. Patterns also use it to bind a matched value.
 During a top-level `let` initializer, the alias exposes parameter fields and
 fields from earlier declarations. Selecting any other field or forcing the
 same struct with a trailing dot reports an error. A field pattern matches
@@ -97,19 +97,19 @@ Templates are expressions: you can store, pass, return, or call them.
 To call an explicit template literal, group the entire literal:
 `(#(x) x)(43)` returns `43`. A template with no holes still needs a parameter
 list: `#() Pair(1, 2)`. Constructor paths resolve where the template is defined.
-A constrained hole such as `#(x) x @ Int()` checks its argument when called
+A constrained hole such as `#(x) Int() as x` checks its argument when called
 and checks the same constraint when matching. The argument supplies the whole
 value, so the constraint can be any pattern that binds no names. For example,
-`#(x) x @ (1, _, ..)` returns its argument unchanged if it is a tuple starting
+`#(x) (1, _, ..) as x` returns its argument unchanged if it is a tuple starting
 with `1` and containing at least two elements.
 
 Use `#{pattern}` as shorthand for one constrained hole. For example,
-`#{Int()}` works like `#(x) x @ Int()`, but does not introduce a name you can
+`#{Int()}` works like `#(x) Int() as x`, but does not introduce a name you can
 refer to. The pattern must bind no names. The braces also accept alternatives,
 as in `#{Int() | Uint()}`. A shorthand literal can be called without grouping:
 `#{Int()}(42)` returns `42`.
 
-A template can end with a guard: `let Positive = #(x) x @ Int() if x > 0;`.
+A template can end with a guard: `let Positive = #(x) Int() as x if x > 0;`.
 Braces are optional. An unbraced guard can include calls and infix operators.
 To call a guarded literal, group it as in `(#(x) x if x > 0)(42)`.
 For the shorthand, a braced guard also marks where the call starts.
@@ -125,7 +125,7 @@ Either makes the template **match-only**: `#(x) Pair(_, x)` extracts the second
 field, but cannot build a pair. Alternatives, constructor unions, anonymous
 constructors, member tests and function signature tests are also match-only
 outside constraints. A constraint that binds another
-parameter, such as `#(x, y) x @ (y, ..)`, is match-only: it extracts both the
+parameter, such as `#(x, y) (y, ..) as x`, is match-only: it extracts both the
 whole tuple and its first element. `Swapped(..)` checks the template without extracting
 its holes. Member tests on `Swapped` itself are not supported.
 
@@ -134,10 +134,10 @@ For example, these two tags have the same structure even though only one names
 its hole:
 
 ```eel
-let Box = fn(T, value @ T(..)) unit;
+let Box = fn(T, T(..) as value) unit;
 let unbox_as = fn(T, Box(#T, value)) value;
 let Number = #{Int()};
-let Integer = #(n) n @ Int();
+let Integer = #(n) Int() as n;
 unbox_as(Number, Box(Integer, 42)).   // 42
 ```
 
@@ -146,7 +146,7 @@ The same syntax creates a template in an expression. In both positions, the
 pattern inside the braces must bind no names.
 
 ```eel
-let Pair = fn(T, left @ T(..), right @ T(..)) unit;
+let Pair = fn(T, T(..) as left, T(..) as right) unit;
 Pair(#{Pair(#{Int()}, ..)}, Pair(#{Int()}, 1, 2), Pair(#{Int()}, 3, 4))
 ```
 
@@ -165,9 +165,11 @@ case #(left, right) (left, right) {
 }
 ```
 
-Group the whole tag pattern to separate it from an outer alternative, as in
-`(#(a, b) (a, b)) | #Other`. Inline tag patterns compare against unguarded
-templates. Use `#T` to compare against a named template with a guard.
+Group the whole tag pattern before an outer alternative or alias, as in
+`(#(a, b) (a, b)) | #Other` or `(#(x) Int() as x) as tag`. Without the
+parentheses, the alternative or alias is part of the template's pattern.
+Inline tag patterns compare against unguarded templates. Use `#T` to compare
+against a named template with a guard.
 
 `#tags.Number` looks up `tags.Number` the same way as `tags.Number(..)` or
 `fn tags.Number`. Qualified references inside a template's pattern or guard
@@ -183,7 +185,7 @@ Constructor unions compare by resolved constructor and then by payload pattern,
 not by variant order. For example, `#{Int() + Bool()}` and `#{Bool() + Int()}`
 match the same template tag. Ordered `|` alternatives still compare in order.
 
-Use `tag @ #T`, `tag @ #{Int()}`, or `tag @ (#A | #B)` to keep the actual
+Use `#T as tag`, `#{Int()} as tag`, or `#A | #B as tag` to keep the actual
 matched value. A bare tag pattern in a template is match-only, since it does
 not supply a value to construct.
 
@@ -212,7 +214,7 @@ let is_integral = fn(value) case value {
 is_integral(42u).   // true
 ```
 
-Use `n @ Integral(..)` to bind the matched value or `Integral(n)` to extract
+Use `Integral(..) as n` to bind the matched value or `Integral(n)` to extract
 it from the template's single hole. Calling `Integral(42u)` as an expression
 checks the argument and returns it unchanged.
 
@@ -227,7 +229,7 @@ These literals also work in patterns. A pattern matches the same type and
 value, so `42u` does not match `42`.
 
 Use a constructor pattern such as `Int()` to match any value of that primitive
-type, or `x @ Int()` to also bind the matched value to `x`. The built-in
+type, or `Int() as x` to also bind the matched value to `x`. The built-in
 constructor names are `Unit`, `Float`, `Int`, `Uint`, `Char`, and `Bool`. They
 can be aliased or shadowed like other constructor names. Primitive constructors
 are for matching, not calling, and have no positional arguments or destructurable
@@ -236,7 +238,7 @@ members. Types match exactly: `Int()` does not match `42u` or `42.0`. The
 
 ```eel
 case 42u {
-    x @ Uint() => x,
+    Uint() as x => x,
     _ => unit
 }
 // 42u
@@ -345,7 +347,7 @@ as an argument and uses `f(x).` to compute each new element.
 - `..` skips zero or more fields in an array, tuple, struct, or function
   signature pattern. It can appear once per list, at either end or in the
   middle: `(first, .., last)` requires at least two elements. In an array
-  pattern, `rest @ ..` binds the skipped elements as an array.
+  pattern, `.. as rest` binds the skipped elements as an array.
 - `A { x, y = p }` binds `x` and matches `p` against `y`, using the same
   fields as `.x` and `.y`. Without `..`, the list must cover every visible
   field. End it with `..` to ignore other fields. You can also match arguments
@@ -355,7 +357,7 @@ as an argument and uses `f(x).` to compute each new element.
   evaluating a body. It does not match functions or nonempty tuples. A wildcard
   constructor takes the same argument patterns as a named one: `_(A(x), ..)`
   matches `A(x)` against the first argument and ignores the rest. `_(x)` matches
-  a struct with exactly one argument. Use `value @ _(..)` to bind the whole value.
+  a struct with exactly one argument. Use `_(..) as value` to bind the whole value.
 - `fn Name` matches the constructor itself by identity, so aliases match too.
   The name can be a path, such as `fn str.Str` or `fn ns.inner.Tag`, using
   the same field lookup as a struct pattern.
@@ -364,7 +366,7 @@ as an argument and uses `f(x).` to compute each new element.
   template's definition scope when building a value.
 - `fn(_)` matches a function with exactly one parameter; `fn(_, _)` requires
   two. `fn(List(_))` inspects the declared parameter pattern, so a function
-  declared as `fn(x) x` does not match it. Use `f @ fn(_)` to bind the matched
+  declared as `fn(x) x` does not match it. Use `fn(_) as f` to bind the matched
   function to `f`. A named constructor in a signature pattern cannot match a
   constructor supplied by an earlier parameter, whose value is not yet known.
   Primitive constructors such as `Int` have an empty signature, so `fn()` and
@@ -379,13 +381,15 @@ as an argument and uses `f(x).` to compute each new element.
   error. Only the payload pattern for the value's constructor is tried. If it
   fails or no branch has that constructor, the union does not match.
   Use `|` inside a payload for ordered alternatives, as in `A(0 | 1) + B(_)`.
-- `name @ p` binds the entire matched value to `name`, in addition to any
-  names bound by `p`. Write `name @ (p | q)` or `name @ (A() + B())` to
-  capture the whole value whichever branch matched.
+- `p as name` binds the entire matched value to `name`, in addition to any
+  names bound by `p`. Write `p | q as name` or `A() + B() as name` to
+  capture the whole value whichever branch matched. To put an alias inside a
+  branch, group it: `(0 as n) | (1 as n)`. Use `p as x as y` to bind the
+  same value to both names.
 
 ```eel
 case (1, 42) {
-    whole @ ((0, n) | (1, n)) => (whole, n),
+    (0, n) | (1, n) as whole => (whole, n),
     _ => unit
 }
 // ((1, 42), 42)
@@ -396,10 +400,11 @@ In function signature tests, a `+` pattern checks a declared union with the
 same constructors in any order and matches their payload patterns.
 
 Only standalone `|` and `+` tokens between patterns separate alternatives
-and union branches. `@` binds more tightly than `+`, which binds more tightly
-than `|`. In expressions, `|` is still bitwise OR and `+` is still addition.
-`or` is an ordinary identifier, `@` is reserved for alias patterns, and `#` is
-reserved for template expressions and tag patterns.
+and union branches. `+` binds more tightly than `|`, and `as` binds less
+tightly than both. In expressions, `|` is still bitwise OR and `+` is still
+addition. `or` and `@` are ordinary identifiers, and `@` can also appear in
+longer names such as `a@b`. `#` is reserved for template expressions and
+tag patterns.
 
 ### Pattern guards
 
@@ -536,8 +541,8 @@ trailing comma is allowed. `f(x, y)` passes two arguments, while `f((x, y))`
 passes one tuple. Tuple elements are evaluated left to right, but a struct
 stored in a tuple is not forced.
 
-Tuple literals construct `std.tuple.Tuple` values. Use `t @ tuple.Tuple()`
-to match the constructor, or import `std.tuple.Tuple` and use `t @ Tuple()`.
+Tuple literals construct `std.tuple.Tuple` values. Use `tuple.Tuple() as t`
+to match the constructor, or import `std.tuple.Tuple` and use `Tuple() as t`.
 Calling `tuple.Tuple()` directly constructs an empty tuple, distinct from `unit`.
 
 `t.get(n).` takes a zero-based `int` or `uint` index and returns
@@ -547,7 +552,7 @@ It does not force the item.
 ```eel
 import std.tuple.Tuple
 
-let t @ Tuple() = (20, 22);
+let Tuple() as t = (20, 22);
 t.get(1)..unwrap().
 // 22
 ```
@@ -584,7 +589,7 @@ expression uses the caller's scope. Each parameter pattern uses the function's
 definition scope plus bindings from earlier parameters. For example:
 
 ```eel
-let Point = fn(T, x @ T(..), y @ T(..)) unit;
+let Point = fn(T, T(..) as x, T(..) as y) unit;
 let Box = fn(value) unit;
 let p = Point(Box, Box(20), Box(22));
 p.x.value + p.y.value
@@ -630,7 +635,7 @@ Both modules require an explicit import.
 
 The wrappers check the variant when constructed, but `Some`, `Ok`, and `Err`
 can hold any value. To check a payload when you use it, match it with a pattern
-such as `Option(Some(n @ Int()))`.
+such as `Option(Some(Int() as n))`.
 
 ```eel
 import std.opt.{ Option, Some, None, some }
@@ -679,7 +684,7 @@ and `\0`.
 You can match the constructor through the prelude namespace:
 
 ```eel
-case "Alice" { a @ str.Str() => a.len()., x => x }
+case "Alice" { str.Str() as a => a.len()., x => x }
 // 5u
 ```
 
@@ -746,7 +751,7 @@ not supported. Brackets are reserved delimiters, not identifier characters.
 
 Array patterns match elements by position. `[]` matches only an empty array,
 and `[a, b]` requires exactly two elements. One `..` can skip any number of
-elements, including zero. `[first, middle @ .., last]` requires at least two
+elements, including zero. `[first, .. as middle, last]` requires at least two
 elements and binds `middle` to a new array containing the skipped elements.
 The original array is unchanged. Neither `[]` nor `[..]` matches `unit` or
 a tuple.

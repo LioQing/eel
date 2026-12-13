@@ -723,7 +723,11 @@ mod tests {
                             assert_eq!(err.primary_span, span);
                         }
                         _ => {
-                            assert!(err.message.starts_with("Pattern b @"), "{err:?}");
+                            assert!(
+                                err.message.starts_with("Pattern ")
+                                    && err.message.contains(" as b did not match"),
+                                "{err:?}"
+                            );
                             assert_eq!(err.related_labels[0].span, span);
                         }
                     }
@@ -786,7 +790,8 @@ mod tests {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
                     let err = eval(&expr, ops_env()).unwrap_err();
                     assert!(
-                        err.message.starts_with("Pattern b @"),
+                        err.message.starts_with("Pattern ")
+                            && err.message.contains(" as b did not match"),
                         "{a} {op} {b}: {err:?}"
                     );
                     assert_eq!(err.related_labels[0].span, span);

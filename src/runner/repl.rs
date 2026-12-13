@@ -472,7 +472,7 @@ case 1 { Text(..) => false, _ => true }
             &mut session,
             r#"let str = unit;
                let render = '🦀'.to_str;
-               let text @ Str() = render()..concat(42u.to_str().).;
+               let Str() as text = render()..concat(42u.to_str().).;
                case (text, -42.to_str()., 2.5.to_str()., true.to_str()., unit.to_str()., '\n'.to_str().) {
                    ("🦀42", "-42", "2.5", "true", "unit", "\n") => 42
                }"#,
@@ -709,7 +709,7 @@ case 1 { Text(..) => false, _ => true }
     #[test]
     fn case_matches_strings_using_the_prelude_namespace() {
         let (output, diagnostics) = run_with_input(
-            "case \"Alice\" { a @ str.Str() => a.len()., x => x }\n",
+            "case \"Alice\" { str.Str() as a => a.len()., x => x }\n",
             false,
         );
         assert!(diagnostics.is_empty(), "{diagnostics}");

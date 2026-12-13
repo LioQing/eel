@@ -2,9 +2,9 @@ let {
     Ok = fn(value) unit;
     Err = fn(reason) unit;
 
-    Result = fn(variant @ (Ok(_) + Err(_))) {
+    Result = fn(Ok(_) + Err(_) as variant) {
         let eq = fn(Result(other)) {
-            let equal @ Bool() = case variant {
+            let Bool() as equal = case variant {
                 Ok(value) => case other {
                     Ok(rhs) => value == rhs,
                     Err(_) => false
@@ -16,7 +16,7 @@ let {
             };
             equal
         };
-        let ne = fn(other @ Result(_)) eq(other)..not().;
+        let ne = fn(Result(_) as other) eq(other)..not().;
 
         let is_ok = fn() case variant {
             Ok(_) => true,
@@ -36,31 +36,31 @@ let {
             Ok(value) => value,
             Err(_) => default
         };
-        let unwrap_or_else = fn(fallback @ fn(_)) case variant {
+        let unwrap_or_else = fn(fn(_) as fallback) case variant {
             Ok(value) => value,
             Err(reason) => fallback(reason).
         };
 
-        let map = fn(f @ fn(_)) case variant {
+        let map = fn(fn(_) as f) case variant {
             Ok(value) => Result(Ok(f(value).)),
             Err(_) => Result(variant)
         };
-        let map_err = fn(f @ fn(_)) case variant {
+        let map_err = fn(fn(_) as f) case variant {
             Ok(_) => Result(variant),
             Err(reason) => Result(Err(f(reason).))
         };
-        let and_then = fn(next @ fn(_)) case variant {
+        let and_then = fn(fn(_) as next) case variant {
             Ok(value) => {
-                let result @ Result(_) = next(value).;
+                let Result(_) as result = next(value).;
                 result
             }
             Err(_) => Result(variant)
         };
         let bind = and_then;
-        let or_else = fn(fallback @ fn(_)) case variant {
+        let or_else = fn(fn(_) as fallback) case variant {
             Ok(_) => Result(variant),
             Err(reason) => {
-                let result @ Result(_) = fallback(reason).;
+                let Result(_) as result = fallback(reason).;
                 result
             }
         };

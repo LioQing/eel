@@ -62,7 +62,7 @@ fn test_operator_dispatch_requires_a_callable_left_member() {
     );
     assert_error(
         "let Box = fn(add) unit; 1 + Box(fn(x) x)",
-        "Pattern b @ Int() did not match",
+        "Pattern Int() as b did not match",
     );
 }
 
@@ -93,11 +93,11 @@ fn test_comparisons_in_infix_and_call_syntax() {
 #[test]
 fn test_comparison_type_errors_in_infix_and_prefix_calls() {
     for (a, op, b, expected) in [
-        ("1", "!=", "1.0", "Pattern b @ Int() did not match"),
-        ("1", "==", "1.0", "Pattern b @ Int() did not match"),
-        ("1u", "==", "1", "Pattern b @ Uint() did not match"),
-        ("true", "==", "1", "Pattern b @ Bool() did not match"),
-        ("'a'", "<", "97u", "Pattern b @ Char() did not match"),
+        ("1", "!=", "1.0", "Pattern Int() as b did not match"),
+        ("1", "==", "1.0", "Pattern Int() as b did not match"),
+        ("1u", "==", "1", "Pattern Uint() as b did not match"),
+        ("true", "==", "1", "Pattern Bool() as b did not match"),
+        ("'a'", "<", "97u", "Pattern Char() as b did not match"),
         (
             "false",
             "<",
@@ -139,8 +139,8 @@ fn test_unsigned_arithmetic_errors() {
         ("0u - 1u", "Unsigned integer underflow"),
         ("1u / 0u", "Cannot divide 1u by 0u"),
         ("1u % 0u", "Cannot modulo 1u by 0u"),
-        ("1u + 1", "Pattern b @ Uint() did not match"),
-        ("1.0 + 1u", "Pattern b @ Float() did not match"),
+        ("1u + 1", "Pattern Uint() as b did not match"),
+        ("1.0 + 1u", "Pattern Float() as b did not match"),
     ] {
         assert_error(src, message);
     }
@@ -232,8 +232,8 @@ fn test_bitwise_precedence_and_associativity() {
 #[test]
 fn test_bitwise_rejects_invalid_operand_types_and_shift_counts() {
     for (src, message) in [
-        ("1 & 1u", "Pattern b @ Int() did not match"),
-        ("true | 1", "Pattern b @ Bool() did not match"),
+        ("1 & 1u", "Pattern Int() as b did not match"),
+        ("true | 1", "Pattern Bool() as b did not match"),
         ("1.0 ^ 2.0", "has no field `bit_xor`"),
         ("1 << true", "did not match value true"),
         ("'a' >> 1", "has no field `shr`"),
@@ -290,8 +290,8 @@ fn test_boolean_functions_are_eager_and_require_booleans() {
     for (src, message) in [
         ("false && missing", "Variable `missing` not found"),
         ("true || missing", "Variable `missing` not found"),
-        ("false && 1", "Pattern b @ Bool() did not match"),
-        ("true || 0u", "Pattern b @ Bool() did not match"),
+        ("false && 1", "Pattern Bool() as b did not match"),
+        ("true || 0u", "Pattern Bool() as b did not match"),
         ("not('a').", "has no field `not`"),
     ] {
         assert_error(src, message);
@@ -360,4 +360,9 @@ fn test_infix_operator_requirements() {
     ] {
         assert_error(src, message);
     }
+}
+#[test]
+fn test_at_can_be_bound_as_an_operator() {
+    assert_returned("let opl 2 @ = +; let a@b = 40; a@b @ 2", 42);
+    assert_returned("let Int() as @ = 42; @", 42);
 }

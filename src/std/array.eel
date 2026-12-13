@@ -6,8 +6,8 @@ let Array = fn() {
     let len = fn() __array_len(__array_data).;
     let is_empty = fn() __array_is_empty(__array_data).;
 
-    let concat = fn(other @ Array()) __array_concat(__array_data, other, Array()).;
-    let repeat = fn(n @ Integral(..)) __array_repeat(__array_data, n, Array()).;
+    let concat = fn(Array() as other) __array_concat(__array_data, other, Array()).;
+    let repeat = fn(Integral(..) as n) __array_repeat(__array_data, n, Array()).;
     let add = concat;
     let mul = repeat;
 
@@ -17,11 +17,11 @@ let Array = fn() {
     let split_last = fn() __array_split(__array_data, false, Array(), some, none).;
     let split_first = fn() __array_split(__array_data, true, Array(), some, none).;
 
-    let get = fn(n @ Integral(..)) __array_get(__array_data, n, some, none).;
+    let get = fn(Integral(..) as n) __array_get(__array_data, n, some, none).;
     let first = fn() get(0).;
     let last = fn() __array_last(__array_data, some, none).;
 
-    let eq = fn(other @ Array()) {
+    let eq = fn(Array() as other) {
         let length = len().;
         if length != other.len(). { false } else {
             let other_get = other.get;
@@ -35,10 +35,10 @@ let Array = fn() {
             compare_at(0u).
         }
     };
-    let ne = fn(other @ Array()) eq(other)..not().;
+    let ne = fn(Array() as other) eq(other)..not().;
 
-    let take = fn(n @ Integral(..)) __array_slice(__array_data, n, true, Array()).;
-    let drop = fn(n @ Integral(..)) __array_slice(__array_data, n, false, Array()).;
+    let take = fn(Integral(..) as n) __array_slice(__array_data, n, true, Array()).;
+    let drop = fn(Integral(..) as n) __array_slice(__array_data, n, false, Array()).;
 
     let iter = fn() unfold(0u, fn(i) {
         get(i)..map(fn(x) { (x, i + 1u) }).
@@ -50,6 +50,6 @@ let Array = fn() {
 };
 
 let new = fn() Array();
-let from_iter = fn(cursor @ Iter(_)) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
+let from_iter = fn(Iter(_) as cursor) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
 
 unit

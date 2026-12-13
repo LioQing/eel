@@ -681,6 +681,8 @@ contents. An empty string matches in all three methods, even on empty text.
 `text.concat(other).` returns a new string with `other` appended.
 `text.repeat(n).` returns `n` copies of the whole string in order. It accepts
 an `int` or `uint` count and returns `""` for zero or negative counts.
+`text + other` calls `add`, an alias for `concat`, and `text * n` calls `mul`,
+an alias for `repeat`.
 
 `text.split_first().` returns `Option(Some((first, rest)))`, and
 `text.split_last().` returns `Option(Some((rest, last)))`. Both return
@@ -738,6 +740,8 @@ returns `false` without comparing anything.
 followed by those of `other`, leaving both originals unchanged.
 `items.repeat(n).` returns `n` copies of the whole array's elements in order.
 It accepts an `int` or `uint` count and returns `[]` for zero or negative counts.
+`items + other` calls `add`, an alias for `concat`, and `items * n` calls `mul`,
+an alias for `repeat`.
 
 `items.split_first().` returns `Option(Some((first, rest)))`, and
 `items.split_last().` returns `Option(Some((rest, last)))`. Both return
@@ -928,6 +932,12 @@ and integer division or remainder by zero are Eel errors in both debug
 and release builds. The overflow rule includes both
 `-9223372036854775808 / -1` and `-9223372036854775808 % -1`.
 
+### Floating-point remainder
+
+On floats, `%` computes the remainder after truncating the quotient toward
+zero. For example, `-5.5 % 2.0` gives `-1.5`. Both operands must be floats, and
+a divisor of `0.0` or `-0.0` raises an error.
+
 ### Bitwise operators
 
 `&`, `|`, and `^` compute AND, OR, and XOR on two integers of the same
@@ -949,8 +959,23 @@ like `not`. The `complement(x).` function from `std.ops` calls this member.
 ### Comparisons and booleans
 
 Comparisons return `true` or `false`, not `1` or `0`. `==` and `!=` compare
-two values of the same primitive type. `<`, `<=`, `>`, and `>=` compare
-two values of the same numeric type, or two characters by Unicode code point.
+two values of the same primitive type or two values of the same supported
+standard-library type:
+
+- `Str` compares exact text, without Unicode normalization.
+- `Array` and `Tuple` compare lengths first, then compare elements with `==`
+  from left to right, stopping at the first unequal pair.
+- `Option` and `Result` compare variants first. Two `None` values are equal.
+  Matching `Some`, `Ok`, or `Err` variants compare their payloads with `==`.
+
+If an element or payload comparison is reached but does not support `==`
+with the given right operand, it raises an error. For these structs, `!=`
+negates `==`. `Iter` and `Io` do not support equality.
+
+`<`, `<=`, `>`, and `>=` compare two values of the same numeric type, two
+characters by Unicode code point, or two strings lexicographically by Unicode
+code point. A proper prefix sorts before the longer string. String ordering
+does not apply locale rules or Unicode normalization.
 
 Use `a && b`, `a || b`, and `not(a).` with booleans. `&&` binds more tightly
 than `||`. Both binary operators evaluate both operands, even if the left

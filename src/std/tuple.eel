@@ -1,7 +1,21 @@
-import opt.{ none, some }
+import opt.{ Option, Some, None, none, some }
 
 let Tuple = fn() {
     let get = fn(n @ (Int() | Uint())) __tuple_get(__tuple_data, n, some, none).;
+
+    let eq = fn(other @ Tuple()) {
+        if __tuple_same_len(__tuple_data, other). {
+            let other_get = other.get;
+            let compare_at = fn(i) case get(i). {
+                Option(Some(item)) => if item == other_get(i)..unwrap(). {
+                    compare_at(i + 1u).
+                } else { false },
+                Option(None()) => true
+            };
+            compare_at(0u).
+        } else { false }
+    };
+    let ne = fn(other @ Tuple()) eq(other)..not().;
 
     unit
 };

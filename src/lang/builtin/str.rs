@@ -48,6 +48,24 @@ pub fn contents<'a>(applied: &'a Struct<'_>) -> Option<&'a str> {
     (applied.ctor == ctor.definition().id).then_some(text)
 }
 
+fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
+    match value {
+        Value::Struct(value) => contents(value),
+        _ => None,
+    }
+    .ok_or_else(|| Diagnostic::new(span, "Expected a Str"))
+}
+
+fn compare<'src>(
+    env: &Env<'src>,
+    span: Span,
+    test: impl FnOnce(&str, &str) -> bool,
+) -> Result<Value<'src>, Diagnostic> {
+    let text = require_backing(env.get("data"), span)?;
+    let other = require_str(&env["other"], span)?;
+    Ok(Value::Prim(Prim::Bool(test(text, other))))
+}
+
 fn native<'src>(text: Rc<String>) -> ValueRef<'src> {
     ValueRef::new(Value::Native(NativeValue::Str(text)))
 }
@@ -98,6 +116,31 @@ pub(super) fn with_backing<'src>(
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(DATA, native(Rc::default()));
+    // Lexicographic order of valid UTF-8 also orders Unicode scalar values.
+    for (name, body) in [
+        (
+            "__str_eq",
+            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a == b)),
+        ),
+        (
+            "__str_lt",
+            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a < b)),
+        ),
+        (
+            "__str_le",
+            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a <= b)),
+        ),
+        (
+            "__str_gt",
+            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a > b)),
+        ),
+        (
+            "__str_ge",
+            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a >= b)),
+        ),
+    ] {
+        env.insert_mut(name, intrinsic(name, Env::new(), &["data", "other"], body));
+    }
     env.insert_mut(
         "__str_len",
         intrinsic(
@@ -150,11 +193,7 @@ pub fn install(env: &mut Env<'_>) {
             &["data", "other", "template"],
             Expr::Builtin(|expr, env| {
                 let text = require_backing(env.get("data"), expr.span)?;
-                let other = match env["other"].as_ref() {
-                    Value::Struct(other) => contents(other),
-                    _ => None,
-                }
-                .ok_or_else(|| Diagnostic::new(expr.span, "Expected a Str"))?;
+                let other = require_str(&env["other"], expr.span)?;
                 with_backing(
                     env.get("template").map(ValueRef::as_ref),
                     [text, other].concat(),

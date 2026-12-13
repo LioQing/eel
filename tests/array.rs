@@ -75,7 +75,8 @@ fn array_checks_emptiness_and_contains_uses_element_eq() {
         let items = [1, 42];
         let (true, false, false) = (array.new()..is_empty()., items.is_empty()., [].contains("x").);
         let (true, false) = (items.contains(42)., items.contains(7).);
-        let true = [Tag(1), Tag(42), "no eq"].contains(42).;
+        let NoEq = fn() unit;
+        let true = [Tag(1), Tag(42), NoEq()].contains(42).;
         42
         "#,
     );
@@ -85,7 +86,10 @@ fn array_checks_emptiness_and_contains_uses_element_eq() {
 #[test]
 fn array_contains_propagates_equality_errors() {
     for (program, diagnostic) in [
-        (r#"["x"].contains("x")."#, "Struct has no field `eq`"),
+        (
+            "let NoEq = fn() unit; [NoEq()].contains(NoEq()).",
+            "Struct has no field `eq`",
+        ),
         (
             "[42].contains(42u).",
             "Pattern b @ Int() did not match value 42u",

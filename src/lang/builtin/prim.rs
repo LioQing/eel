@@ -365,7 +365,10 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
             .map(|value| Value::Prim(Int(value)))
             .ok_or_else(|| Diagnostic::new(span, format!("Integer overflow: {a} % {b}"))),
         (Uint(a), Value::Prim(Uint(b))) if *b != 0 => Ok(Value::Prim(Uint(a % b))),
-        (Int(_), Value::Prim(Int(0))) | (Uint(_), Value::Prim(Uint(0))) => {
+        (Float(a), Value::Prim(Float(b))) if *b != 0.0 => Ok(Value::Prim(Float(a % b))),
+        (Int(_), Value::Prim(Int(0)))
+        | (Uint(_), Value::Prim(Uint(0)))
+        | (Float(_), Value::Prim(Float(0.0))) => {
             Err(Diagnostic::new(span, format!("Cannot modulo {a} by {b}")))
         }
         _ => Err(invalid_operands(span)),
@@ -653,12 +656,15 @@ mod tests {
     }
 
     #[test]
-    fn test_float_arithmetic_unchanged() {
+    fn test_float_arithmetic() {
         for (a, op, b, expected) in [
             (1.5, "+", 2.5, 4.0),
             (1.5, "-", 2.5, -1.0),
             (1.5, "*", 2.0, 3.0),
             (7.0, "/", -2.0, -3.5),
+            (-5.5, "%", 2.0, -1.5),
+            (5.5, "%", -2.0, 1.5),
+            (5.5, "%", f64::INFINITY, 5.5),
             (1e308, "*", 1e308, f64::INFINITY),
             (-1e308, "*", 1e308, f64::NEG_INFINITY),
         ] {
@@ -679,17 +685,17 @@ mod tests {
         ));
 
         for (a, b) in [(1.0, 0.0), (1.0, -0.0), (0.0, 0.0)] {
-            for (expr, span) in applications(
-                "/",
-                Value::Prim(Prim::Float(a)),
-                Value::Prim(Prim::Float(b)),
-            ) {
-                let err = eval(&expr, ops_env()).unwrap_err();
-                assert!(
-                    err.message.starts_with("Cannot divide"),
-                    "{a} / {b}: {err:?}"
-                );
-                assert_eq!(err.primary_span, span);
+            for (op, action) in [("/", "divide"), ("%", "modulo")] {
+                for (expr, span) in
+                    applications(op, Value::Prim(Prim::Float(a)), Value::Prim(Prim::Float(b)))
+                {
+                    let err = eval(&expr, ops_env()).unwrap_err();
+                    assert!(
+                        err.message.starts_with(&format!("Cannot {action}")),
+                        "{a} {op} {b}: {err:?}"
+                    );
+                    assert_eq!(err.primary_span, span);
+                }
             }
         }
     }
@@ -711,8 +717,8 @@ mod tests {
             ] {
                 for (expr, span) in applications(op, a.clone(), b.clone()) {
                     let err = eval(&expr, ops_env()).unwrap_err();
-                    match (&a, op) {
-                        (Value::Prim(Prim::Unit), _) | (Value::Prim(Prim::Float(_)), "%") => {
+                    match &a {
+                        Value::Prim(Prim::Unit) => {
                             assert!(err.message.ends_with(&format!("has no field `{method}`")));
                             assert_eq!(err.primary_span, span);
                         }
@@ -724,21 +730,6 @@ mod tests {
                 }
             }
         }
-
-        assert_eq!(
-            eval(
-                &applications(
-                    "%",
-                    Value::Prim(Prim::Float(1.0)),
-                    Value::Prim(Prim::Float(2.0))
-                )[0]
-                .0,
-                ops_env()
-            )
-            .unwrap_err()
-            .message,
-            "Primitive type `float` has no field `mod`",
-        );
     }
 
     #[test]

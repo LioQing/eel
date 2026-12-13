@@ -309,6 +309,137 @@ mod tests {
     }
 
     #[test]
+    fn standard_struct_equality() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        submit(&mut session, "import std.opt.{ some, none }").unwrap();
+        submit(&mut session, "import std.res.{ ok, err }").unwrap();
+        submit(
+            &mut session,
+            "let Tag = fn(value) { let eq = fn(Tag(other)) { value == other }; unit };",
+        )
+        .unwrap();
+        for (input, expected) in [
+            (r#"str.new(). == """#, true),
+            (r#""🦀a".eq("🦀".concat("a").)."#, true),
+            ("\"é\".ne(\"e\u{301}\").", true),
+            (r#"["x"].contains("x")."#, true),
+            ("[] == array.new().", true),
+            ("[1, 2] != [2, 1]", true),
+            ("[1, 2] == [1, 3]", false),
+            ("[Tag(1)] != [Tag(1)]", false),
+            ("[Tag(1)] != [Tag(2)]", true),
+            ("[0, fn() unit] == [1, fn() unit]", false),
+            ("[fn() unit] == []", false),
+            ("tuple.Tuple() == tuple.Tuple()", true),
+            ("(unit,) != tuple.Tuple()", true),
+            ("(Tag(1), unit).ne((Tag(1), unit)).", false),
+            ("(0, fn() unit) != (1, fn() unit)", true),
+            ("(fn() unit,) != tuple.Tuple()", true),
+            ("none(). == none().", true),
+            ("some(fn() unit). != none().", true),
+            ("none(). == some(fn() unit).", false),
+            ("some(Tag(1))..ne(some(Tag(2)).).", true),
+            ("ok([0]). == ok([1]).", false),
+            (r#"err("x"). == err("x")."#, true),
+            ("err(Tag(1)). != err(Tag(2)).", true),
+            ("ok(fn() unit). != err(fn() unit).", true),
+            ("err(fn() unit). == ok(fn() unit).", false),
+            (
+                r#"some([("🦀", ok(none().).)]). == some([("🦀", ok(none().).)])."#,
+                true,
+            ),
+            ("let xs = [(-1.0).sqrt().]; xs != xs", true),
+        ] {
+            let result =
+                submit(&mut session, input).unwrap_or_else(|err| panic!("{input}: {err:?}"));
+            assert_eq!(
+                result.as_deref(),
+                Some(&Value::Prim(Prim::Bool(expected))),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn standard_struct_equality_reports_comparison_errors() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        submit(&mut session, "import std.opt.some").unwrap();
+        submit(&mut session, "import std.res.err").unwrap();
+        for input in [
+            r#""x" != 'x'"#,
+            "[] == unit",
+            "(unit,) != [unit]",
+            "some(unit). == err(unit).",
+            "err(unit). != some(unit).",
+            "[1] == [1u]",
+            "(1,) != (1u,)",
+            "some(1). == some(1u).",
+            "err(1). != err(1u).",
+        ] {
+            let errors = expect_diagnostics(&mut session, input);
+            assert!(
+                errors[0].message.contains("did not match"),
+                "{input}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn string_and_array_arithmetic_aliases() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for input in [
+            r#"let "a🦀🦀" = "a" + "🦀" * 2u; 42"#,
+            r#"let "ab" = "a".add("b").; let "" = "ab".mul(-1).; 42"#,
+            "let [1, unit, 2, unit, 2] = [1] + [unit, 2] * 2; 42",
+            "let [1, 2] = [1].add([2]).; let [] = [1].mul(0u).; 42",
+        ] {
+            assert_result(&mut session, input, 42);
+        }
+
+        for input in [r#""a" + 'b'"#, r#""a" * 2.0"#, "[1] + unit", "[1] * 2.0"] {
+            let errors = expect_diagnostics(&mut session, input);
+            assert!(
+                errors[0].message.contains("did not match"),
+                "{input}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn strings_order_lexicographically() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for (input, expected) in [
+            (r#""" < "a""#, true),
+            (r#""ab" < "abc""#, true),
+            (r#""a🦀" < "b""#, true),
+            (r#""é" < "🦀""#, true),
+            (r#""é" < "é""#, false),
+            (r#""é" <= "é""#, true),
+            (r#""é" > "é""#, false),
+            (r#""é" >= "é""#, true),
+            (r#""🦀" <= "é""#, false),
+            (r#""🦀" > "é""#, true),
+            (r#""é" >= "🦀""#, false),
+            (r#""é".lt("🦀")."#, true),
+        ] {
+            let result =
+                submit(&mut session, input).unwrap_or_else(|err| panic!("{input}: {err:?}"));
+            assert_eq!(
+                result.as_deref(),
+                Some(&Value::Prim(Prim::Bool(expected))),
+                "{input}"
+            );
+        }
+
+        let errors = expect_diagnostics(&mut session, r#""a" < 'b'"#);
+        assert!(errors[0].message.contains("did not match"), "{errors:?}");
+    }
+
+    #[test]
     fn primitive_to_str_returns_a_regular_str() {
         let arena = Arena::new();
         let mut session = new_session(&arena);

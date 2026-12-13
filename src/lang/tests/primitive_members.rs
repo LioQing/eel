@@ -8,6 +8,7 @@ fn test_primitive_operator_members_without_the_prelude() {
         ("21u.mul(2u).", "42u"),
         ("84.0.div(2.0).", "42"),
         ("43.mod(42).", "1"),
+        ("5.5.mod(2.0).", "1.5"),
         ("6.bit_and(3).", "2"),
         ("40.bit_or(2).", "42"),
         ("63u.bit_xor(21u).", "42u"),
@@ -134,7 +135,7 @@ fn test_unknown_primitive_members_report_the_field_name() {
         ("true.max", "bool", "max"),
         ("true.to_int", "bool", "to_int"),
         ("unit.to_float", "unit", "to_float"),
-        ("1.0.mod", "float", "mod"),
+        ("1.0.complement", "float", "complement"),
     ] {
         let diagnostic = assert_error(
             source,

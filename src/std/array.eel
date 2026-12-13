@@ -7,6 +7,8 @@ let Array = fn() {
 
     let concat = fn(other @ Array()) __array_concat(__array_data, other, Array()).;
     let repeat = fn(n @ (Int() | Uint())) __array_repeat(__array_data, n, Array()).;
+    let add = concat;
+    let mul = repeat;
 
     let push_back = fn(value) __array_push(__array_data, value, false, Array()).;
     let push_front = fn(value) __array_push(__array_data, value, true, Array()).;
@@ -17,6 +19,22 @@ let Array = fn() {
     let get = fn(n @ (Int() | Uint())) __array_get(__array_data, n, some, none).;
     let first = fn() get(0).;
     let last = fn() __array_last(__array_data, some, none).;
+
+    let eq = fn(other @ Array()) {
+        let length = len().;
+        if length != other.len(). { false } else {
+            let other_get = other.get;
+            let compare_at = fn(i) {
+                if i == length { true } else {
+                    if get(i)..unwrap(). == other_get(i)..unwrap(). {
+                        compare_at(i + 1u).
+                    } else { false }
+                }
+            };
+            compare_at(0u).
+        }
+    };
+    let ne = fn(other @ Array()) eq(other)..not().;
 
     let take = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, true, Array()).;
     let drop = fn(n @ (Int() | Uint())) __array_slice(__array_data, n, false, Array()).;

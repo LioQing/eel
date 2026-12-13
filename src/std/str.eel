@@ -5,11 +5,20 @@ let Str = fn() {
     let len = fn() __str_len(__str_data).;
     let is_empty = fn() __str_is_empty(__str_data).;
 
+    let eq = fn(other @ Str()) __str_eq(__str_data, other).;
+    let ne = fn(other @ Str()) eq(other)..not().;
+    let lt = fn(other @ Str()) __str_lt(__str_data, other).;
+    let le = fn(other @ Str()) __str_le(__str_data, other).;
+    let gt = fn(other @ Str()) __str_gt(__str_data, other).;
+    let ge = fn(other @ Str()) __str_ge(__str_data, other).;
+
     let contains = fn(needle @ (Char() | Str())) __str_contains(__str_data, needle).;
     let starts_with = fn(prefix @ (Char() | Str())) __str_starts_with(__str_data, prefix).;
     let ends_with = fn(suffix @ (Char() | Str())) __str_ends_with(__str_data, suffix).;
     let concat = fn(other @ Str()) __str_concat(__str_data, other, Str()).;
     let repeat = fn(n @ (Int() | Uint())) __str_repeat(__str_data, n, Str()).;
+    let add = concat;
+    let mul = repeat;
 
     let push_back = fn(c @ Char()) __str_push(__str_data, c, false, Str()).;
     let push_front = fn(c @ Char()) __str_push(__str_data, c, true, Str()).;

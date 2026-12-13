@@ -47,6 +47,7 @@ let {
         let sub = fn(b @ Float()) __prim_sub(value, b).;
         let mul = fn(b @ Float()) __prim_mul(value, b).;
         let div = fn(b @ Float()) __prim_div(value, b).;
+        let mod = fn(b @ Float()) __prim_mod(value, b).;
         let eq = fn(b @ Float()) __prim_eq(value, b).;
         let ne = fn(b @ Float()) __prim_ne(value, b).;
         let gt = fn(b @ Float()) __prim_gt(value, b).;

@@ -69,6 +69,23 @@ fn set_backing<'src>(applied: &mut Struct<'src>, elements: Rc<[ValueRef<'src>]>)
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(DATA, native(Rc::default()));
     env.insert_mut(
+        "__tuple_same_len",
+        intrinsic(
+            "__tuple_same_len",
+            Env::new(),
+            &["data", "other"],
+            Expr::Builtin(|expr, env| {
+                let elements = require_backing(env.get("data"), expr.span)?;
+                let other = match env["other"].as_ref() {
+                    Value::Struct(other) => contents(other),
+                    _ => None,
+                }
+                .ok_or_else(|| Diagnostic::new(expr.span, "Expected a Tuple"))?;
+                Ok(Value::Prim(Prim::Bool(elements.len() == other.len())))
+            }),
+        ),
+    );
+    env.insert_mut(
         "__tuple_get",
         intrinsic(
             "__tuple_get",

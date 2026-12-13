@@ -3,6 +3,21 @@ let {
     Err = fn(reason) unit;
 
     Result = fn(variant @ (Ok(_) + Err(_))) {
+        let eq = fn(Result(other)) {
+            let equal @ Bool() = case variant {
+                Ok(value) => case other {
+                    Ok(rhs) => value == rhs,
+                    Err(_) => false
+                },
+                Err(reason) => case other {
+                    Ok(_) => false,
+                    Err(rhs) => reason == rhs
+                }
+            };
+            equal
+        };
+        let ne = fn(other @ Result(_)) eq(other)..not().;
+
         let is_ok = fn() case variant {
             Ok(_) => true,
             Err(_) => false

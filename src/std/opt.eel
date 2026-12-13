@@ -3,6 +3,21 @@ let {
     None = fn() unit;
 
     Option = fn(variant @ (Some(_) + None())) {
+        let eq = fn(Option(other)) {
+            let equal @ Bool() = case variant {
+                Some(value) => case other {
+                    Some(rhs) => value == rhs,
+                    None() => false
+                },
+                None() => case other {
+                    Some(_) => false,
+                    None() => true
+                }
+            };
+            equal
+        };
+        let ne = fn(other @ Option(_)) eq(other)..not().;
+
         let is_some = fn() case variant {
             Some(_) => true,
             None() => false

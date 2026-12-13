@@ -129,6 +129,38 @@ fn test_repl_evaluates_a_multiline_recursive_definition() {
 }
 
 #[test]
+fn test_repl_drops_a_deep_list_when_rebinding() {
+    let output = run_repl(
+        "let Cons = fn(head, tail) unit
+         let build = fn(n, tail) case n { 0 => tail, _ => build(n - 1, Cons(n, tail)). }
+         let list = build(20000, unit).
+         case list { Cons(head, _) => head }
+         let list = unit
+         42
+         :quit\n",
+    );
+    assert_success(&output, "1\n42\n", "");
+}
+
+#[test]
+fn test_repl_keeps_a_shared_deep_tail_until_its_last_owner_is_rebound() {
+    let output = run_repl(
+        "let Cons = fn(head, tail) unit
+         let build = fn(n, tail) case n { 0 => tail, _ => build(n - 1, Cons(n, tail)). }
+         let tail = build(20000, unit).
+         let left = Cons(41, tail)
+         let right = Cons(42, tail)
+         let tail = unit
+         let left = unit
+         case right { Cons(_, Cons(head, _)) => head }
+         let right = unit
+         42
+         :quit\n",
+    );
+    assert_success(&output, "1\n42\n", "");
+}
+
+#[test]
 fn test_repl_persists_a_multiline_recursive_group_and_operator() {
     let output = run_repl(
         "42

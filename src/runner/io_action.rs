@@ -1,7 +1,4 @@
-use std::{
-    io::{self, Write},
-    rc::Rc,
-};
+use std::io::{self, Write};
 
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
@@ -23,7 +20,7 @@ pub struct IoConstructors<'src> {
 impl<'src> IoConstructors<'src> {
     pub fn from_bindings(env: &Env<'src>, span: Span) -> Result<Self, Diagnostic> {
         // Read the actual exported closures from the trusted bundled module.
-        let constructor = |name| match env.get(name).map(Rc::as_ref) {
+        let constructor = |name| match env.get(name).map(ValueRef::as_ref) {
             Some(Value::Closure(closure)) => Ok(closure.definition().id),
             _ => Err(Diagnostic::new(
                 span,
@@ -69,7 +66,7 @@ fn run_result<'src>(
         return Ok(result.value);
     }
 
-    let mut current = Rc::new(result.value);
+    let mut current = ValueRef::new(result.value);
     let span = result.span;
     let mut pending = Vec::new();
     loop {
@@ -98,14 +95,14 @@ fn run_result<'src>(
         };
 
         let value = match (plan.ctor, plan.args.as_ref()) {
-            (id, [arg]) if id == constructors.r#return => Rc::clone(&arg.value),
+            (id, [arg]) if id == constructors.r#return => arg.value.clone(),
             (id, [arg]) if id == constructors.print => {
                 writeln!(output, "{}", arg.value).map_err(ActionError::Output)?;
-                Rc::new(Value::Prim(Prim::Unit))
+                ValueRef::new(Value::Prim(Prim::Unit))
             }
             (id, [arg]) if id == constructors.eprint => {
                 writeln!(diagnostics, "{}", arg.value).map_err(ActionError::Output)?;
-                Rc::new(Value::Prim(Prim::Unit))
+                ValueRef::new(Value::Prim(Prim::Unit))
             }
             (id, [first, next]) if id == constructors.bind => {
                 if next.value.arity() != Some(1) {
@@ -115,8 +112,8 @@ fn run_result<'src>(
                     )));
                 }
 
-                pending.push(Rc::clone(&next.value));
-                current = Rc::clone(&first.value);
+                pending.push(next.value.clone());
+                current = first.value.clone();
 
                 continue;
             }
@@ -132,7 +129,7 @@ fn run_result<'src>(
             return Ok(value.as_ref().clone());
         };
 
-        current = Rc::new(
+        current = ValueRef::new(
             interp::eval_unary_function(&next, value, span).map_err(ActionError::Diagnostic)?,
         );
     }

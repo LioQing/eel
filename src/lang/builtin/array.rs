@@ -14,7 +14,7 @@ pub mod literal {
     pub const CTOR: &str = "array literal constructor";
 
     pub fn create<'src>(
-        elements: Vector<Rc<Value<'src>>>,
+        elements: Vector<ValueRef<'src>>,
         env: &Env<'src>,
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
@@ -29,35 +29,36 @@ pub mod literal {
     }
 }
 
-fn backing<'a, 'src>(value: Option<&'a Rc<Value<'src>>>) -> Option<&'a Vector<Rc<Value<'src>>>> {
-    match value.map(Rc::as_ref) {
+fn backing<'a, 'src>(value: Option<&'a ValueRef<'src>>) -> Option<&'a Vector<ValueRef<'src>>> {
+    match value.map(ValueRef::as_ref) {
         Some(Value::Native(NativeValue::Array(elements))) => Some(elements),
         _ => None,
     }
 }
 
 fn require_backing<'a, 'src>(
-    value: Option<&'a Rc<Value<'src>>>,
+    value: Option<&'a ValueRef<'src>>,
     span: Span,
-) -> Result<&'a Vector<Rc<Value<'src>>>, Diagnostic> {
+) -> Result<&'a Vector<ValueRef<'src>>, Diagnostic> {
     backing(value).ok_or_else(|| Diagnostic::new(span, "Expected native Array backing"))
 }
 
-pub fn contents<'a, 'src>(applied: &'a Struct<'src>) -> Option<&'a Vector<Rc<Value<'src>>>> {
+pub fn contents<'a, 'src>(applied: &'a Struct<'src>) -> Option<&'a Vector<ValueRef<'src>>> {
     let elements = backing(applied.applied_env.get(DATA))?;
-    let Some(Value::Closure(ctor)) = applied.applied_env.get("Array").map(Rc::as_ref) else {
+    let Some(Value::Closure(ctor)) = applied.applied_env.get("Array").map(ValueRef::as_ref) else {
         return None;
     };
     (applied.ctor == ctor.definition().id).then_some(elements)
 }
 
-fn set_backing<'src>(array: &mut Struct<'src>, elements: Vector<Rc<Value<'src>>>) {
-    array
-        .applied_env
-        .insert_mut(DATA, Rc::new(Value::Native(NativeValue::Array(elements))));
+fn set_backing<'src>(array: &mut Struct<'src>, elements: Vector<ValueRef<'src>>) {
+    array.applied_env.insert_mut(
+        DATA,
+        ValueRef::new(Value::Native(NativeValue::Array(elements))),
+    );
 }
 
-fn slice<'src>(elements: &Vector<Rc<Value<'src>>>, range: Range<usize>) -> Vector<Rc<Value<'src>>> {
+fn slice<'src>(elements: &Vector<ValueRef<'src>>, range: Range<usize>) -> Vector<ValueRef<'src>> {
     if range.len() == elements.len() {
         elements.clone()
     } else {
@@ -72,7 +73,7 @@ fn slice<'src>(elements: &Vector<Rc<Value<'src>>>, range: Range<usize>) -> Vecto
 
 pub fn with_slice<'src>(
     array: &Struct<'src>,
-    elements: &Vector<Rc<Value<'src>>>,
+    elements: &Vector<ValueRef<'src>>,
     range: Range<usize>,
 ) -> Value<'src> {
     let mut result = array.clone();
@@ -83,12 +84,12 @@ pub fn with_slice<'src>(
 }
 
 fn with_backing<'src>(
-    result: Option<&Rc<Value<'src>>>,
-    elements: Vector<Rc<Value<'src>>>,
+    result: Option<&ValueRef<'src>>,
+    elements: Vector<ValueRef<'src>>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
     // The bundled wrapper supplies a fresh Array() to preserve the constructor.
-    let Some(Value::Struct(result)) = result.map(Rc::as_ref) else {
+    let Some(Value::Struct(result)) = result.map(ValueRef::as_ref) else {
         return Err(Diagnostic::new(span, "Expected a fresh Array"));
     };
     require_backing(result.applied_env.get(DATA), span)?;
@@ -102,7 +103,7 @@ fn with_backing<'src>(
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(
         DATA,
-        Rc::new(Value::Native(NativeValue::Array(Vector::new()))),
+        ValueRef::new(Value::Native(NativeValue::Array(Vector::new()))),
     );
     env.insert_mut(
         "__array_len",
@@ -170,7 +171,7 @@ pub fn install(env: &mut Env<'_>) {
                     elements
                         .len()
                         .checked_mul(count)
-                        .and_then(|len| Layout::array::<Rc<Value<'_>>>(len).ok())
+                        .and_then(|len| Layout::array::<ValueRef<'_>>(len).ok())
                         .ok_or_else(|| Diagnostic::new(expr.span, "Repeated array is too large"))?;
                     let mut repeated = elements.clone();
                     repeated.extend((1..count).flat_map(|_| elements.iter().cloned()));
@@ -188,7 +189,7 @@ pub fn install(env: &mut Env<'_>) {
             &["data", "element", "front", "result"],
             Expr::Builtin(|expr, env| {
                 let elements = require_backing(env.get("data"), expr.span)?;
-                let element = Rc::clone(&env["element"]);
+                let element = env["element"].clone();
                 let updated = if flag(env, "front") {
                     std::iter::once(element)
                         .chain(elements.iter().cloned())
@@ -220,11 +221,11 @@ pub fn install(env: &mut Env<'_>) {
                 let Some((edge, remaining)) = split else {
                     return wrap_option(None, env, expr.span);
                 };
-                let rest = Rc::new(with_backing(env.get("result"), remaining, expr.span)?);
-                let edge = Rc::clone(edge);
+                let rest = ValueRef::new(with_backing(env.get("result"), remaining, expr.span)?);
+                let edge = edge.clone();
                 let pair = if front { [edge, rest] } else { [rest, edge] };
                 let pair = tuple::literal::create(Rc::new(pair), env, expr.span)?;
-                wrap_option(Some(Rc::new(pair)), env, expr.span)
+                wrap_option(Some(ValueRef::new(pair)), env, expr.span)
             }),
         ),
     );

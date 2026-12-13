@@ -219,7 +219,7 @@ mod tests {
         expected: Span,
         msg: &str,
     ) {
-        let env = Env::new().insert(builtin.0, Rc::new(builtin.1));
+        let env = Env::new().insert(builtin.0, ValueRef::new(builtin.1));
         let error = eval(&expr, env).unwrap_err();
         assert_eq!(error.message, msg);
         assert_eq!(error.primary_span, expected);

@@ -1,4 +1,4 @@
-use std::{ops::Range, rc::Rc};
+use std::ops::Range;
 
 use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
@@ -151,7 +151,7 @@ fn collect_field_bindings<'src, T>(
 fn match_fields<'a, 'src: 'a, T>(
     patterns: &'a [Spanned<Patt<'src>>],
     values: &'a [T],
-    value_of: impl Fn(&'a T) -> &'a Rc<Value<'src>>,
+    value_of: impl Fn(&'a T) -> &'a ValueRef<'src>,
     env: &Env<'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     collect_field_bindings(align_fields(patterns, values.len())?, |(patt, index)| {
@@ -373,7 +373,7 @@ fn match_signature_branch<'src>(
 
 pub(super) fn match_patt<'src>(
     patt: &Spanned<Patt<'src>>,
-    value: &Rc<Value<'src>>,
+    value: &ValueRef<'src>,
     env: &Env<'src>,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
     match_patt_branch(patt, value, env, false)
@@ -381,7 +381,7 @@ pub(super) fn match_patt<'src>(
 
 fn match_patt_branch<'src>(
     patt: &Spanned<Patt<'src>>,
-    value: &Rc<Value<'src>>,
+    value: &ValueRef<'src>,
     env: &Env<'src>,
     constructor_checked: bool,
 ) -> Option<Result<Bindings<'src>, Diagnostic>> {
@@ -440,9 +440,9 @@ fn match_patt_branch<'src>(
             }
             (builtin::str::contents(applied) == Some(text.as_str())).then(|| Ok(vec![]))
         }
-        (Patt::Var(binder), _) => Some(
-            validated_binding(*binder, Rc::clone(value), patt.span).map(|binding| vec![binding]),
-        ),
+        (Patt::Var(binder), _) => {
+            Some(validated_binding(*binder, value.clone(), patt.span).map(|binding| vec![binding]))
+        }
         (Patt::Or(alternatives), _) => alternatives
             .iter()
             .find_map(|alternative| match_patt(alternative, value, env)),
@@ -466,7 +466,7 @@ fn match_patt_branch<'src>(
         (Patt::Alias(AliasPatt { binder, patt }), _) => {
             let matched = match_patt_branch(patt, value, env, constructor_checked)?;
             Some(
-                validated_binding(binder.value, Rc::clone(value), binder.span).and_then(|alias| {
+                validated_binding(binder.value, value.clone(), binder.span).and_then(|alias| {
                     let mut bindings = vec![alias];
                     bindings.extend(matched?);
                     Ok(bindings)
@@ -492,7 +492,7 @@ fn match_patt_branch<'src>(
                     let Patt::Alias(alias) = &patt.value else {
                         unreachable!("only named rest patterns are emitted");
                     };
-                    let rest = Rc::new(builtin::array::with_slice(applied, elements, range));
+                    let rest = ValueRef::new(builtin::array::with_slice(applied, elements, range));
                     Some(
                         validated_binding(alias.binder.value, rest, alias.binder.span)
                             .map(|binding| vec![binding]),
@@ -569,7 +569,7 @@ fn match_patt_branch<'src>(
 
 pub(super) fn require_match<'src>(
     patt: &Spanned<Patt<'src>>,
-    value: &Rc<Value<'src>>,
+    value: &ValueRef<'src>,
     env: &Env<'src>,
 ) -> Result<Bindings<'src>, Diagnostic> {
     match_patt(patt, value, env).ok_or_else(|| {

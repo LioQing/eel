@@ -1,13 +1,10 @@
-use std::{
-    io::{self, BufRead, Write},
-    rc::Rc,
-};
+use std::io::{self, BufRead, Write};
 
 use chumsky::prelude::*;
 use typed_arena::Arena;
 
 use crate::lang::{
-    declare::{Env, LetItem, OpSpec, ReplItem, Spanned, Value},
+    declare::{Env, LetItem, OpSpec, ReplItem, Spanned, ValueRef},
     diagnostic::Diagnostic,
     fixity, interp, parse,
 };
@@ -146,7 +143,7 @@ impl<'src> Session<'src> {
         input: String,
         output: impl Write,
         diagnostics: impl Write,
-    ) -> Result<Option<Rc<Value<'src>>>, SubmitError> {
+    ) -> Result<Option<ValueRef<'src>>, SubmitError> {
         let name = format!("<repl:{}>", self.next_input);
         self.next_input += 1;
         let source = self.sources.add(name, SourceOrigin::Repl, input);
@@ -183,14 +180,14 @@ impl<'src> Session<'src> {
                     output,
                     diagnostics,
                 ) {
-                    Ok(value) => Rc::new(value),
+                    Ok(value) => ValueRef::new(value),
                     Err(ActionError::Diagnostic(error)) => {
                         return Err(SubmitError::Diagnostics(vec![error]));
                     }
                     Err(ActionError::Output(error)) => return Err(SubmitError::Output(error)),
                 };
 
-                env.insert_mut("it", Rc::clone(&value));
+                env.insert_mut("it", value.clone());
 
                 // An implicit binding shadows any explicit fixity for `it`.
                 specs.retain(|spec| spec.name != "it");
@@ -221,7 +218,7 @@ impl<'src> Session<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::declare::Prim;
+    use crate::lang::declare::{Prim, Value};
 
     fn new_session(arena: &Arena<String>) -> Session<'_> {
         Session::new(arena, io::sink()).unwrap()
@@ -230,7 +227,7 @@ mod tests {
     fn submit<'src>(
         session: &mut Session<'src>,
         input: &str,
-    ) -> Result<Option<Rc<Value<'src>>>, SubmitError> {
+    ) -> Result<Option<ValueRef<'src>>, SubmitError> {
         session.submit(input.into(), io::sink(), io::sink())
     }
 

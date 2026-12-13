@@ -179,7 +179,7 @@ impl<'src> Cache<SourceId<'_>> for &SourceMap<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::{builtin, fixity, interp::eval, parse};
+    use crate::lang::{builtin, declare::ValueRef, fixity, interp::eval, parse};
 
     #[test]
     fn runtime_diagnostic_uses_the_original_source_and_byte_offsets() {
@@ -204,7 +204,7 @@ mod tests {
         let syntax = expr
             .parse(toks.as_slice().map(source.eof(), Spanned::as_parts))
             .unwrap();
-        let env = builtin::env().insert("f", std::rc::Rc::new(closure));
+        let env = builtin::env().insert("f", ValueRef::new(closure));
         let error = eval(&fixity::resolve(syntax, &[]), env).unwrap_err();
 
         let mut output = Vec::new();

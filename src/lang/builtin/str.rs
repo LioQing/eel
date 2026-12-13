@@ -29,38 +29,35 @@ pub mod literal {
     }
 }
 
-fn backing<'a>(value: Option<&'a Rc<Value<'_>>>) -> Option<&'a str> {
-    match value.map(Rc::as_ref) {
+fn backing<'a>(value: Option<&'a ValueRef<'_>>) -> Option<&'a str> {
+    match value.map(ValueRef::as_ref) {
         Some(Value::Native(NativeValue::Str(text))) => Some(text.as_str()),
         _ => None,
     }
 }
 
-fn require_backing<'a>(
-    value: Option<&'a Rc<Value<'_>>>,
-    span: Span,
-) -> Result<&'a str, Diagnostic> {
+fn require_backing<'a>(value: Option<&'a ValueRef<'_>>, span: Span) -> Result<&'a str, Diagnostic> {
     backing(value).ok_or_else(|| Diagnostic::new(span, "Expected native Str backing"))
 }
 
 pub fn contents<'a>(applied: &'a Struct<'_>) -> Option<&'a str> {
     let text = backing(applied.applied_env.get(DATA))?;
-    let Some(Value::Closure(ctor)) = applied.applied_env.get("Str").map(Rc::as_ref) else {
+    let Some(Value::Closure(ctor)) = applied.applied_env.get("Str").map(ValueRef::as_ref) else {
         return None;
     };
     (applied.ctor == ctor.definition().id).then_some(text)
 }
 
-fn native<'src>(text: Rc<String>) -> Rc<Value<'src>> {
-    Rc::new(Value::Native(NativeValue::Str(text)))
+fn native<'src>(text: Rc<String>) -> ValueRef<'src> {
+    ValueRef::new(Value::Native(NativeValue::Str(text)))
 }
 
 fn set_backing(applied: &mut Struct<'_>, text: Rc<String>) {
     applied.applied_env.insert_mut(DATA, native(text));
 }
 
-fn char_value<'src>(c: char) -> Rc<Value<'src>> {
-    Rc::new(Value::Prim(Prim::Char(c)))
+fn char_value<'src>(c: char) -> ValueRef<'src> {
+    ValueRef::new(Value::Prim(Prim::Char(c)))
 }
 
 fn search<'src>(
@@ -159,7 +156,7 @@ pub fn install(env: &mut Env<'_>) {
                 }
                 .ok_or_else(|| Diagnostic::new(expr.span, "Expected a Str"))?;
                 with_backing(
-                    env.get("template").map(Rc::as_ref),
+                    env.get("template").map(ValueRef::as_ref),
                     [text, other].concat(),
                     expr.span,
                 )
@@ -184,7 +181,11 @@ pub fn install(env: &mut Env<'_>) {
                         repeated.push_str(text);
                     }
                 }
-                with_backing(env.get("template").map(Rc::as_ref), repeated, expr.span)
+                with_backing(
+                    env.get("template").map(ValueRef::as_ref),
+                    repeated,
+                    expr.span,
+                )
             }),
         ),
     );
@@ -195,7 +196,7 @@ pub fn install(env: &mut Env<'_>) {
             Env::new(),
             &["data", "c", "front", "template"],
             Expr::Builtin(|expr, env| {
-                let Some(Value::Prim(Prim::Char(c))) = env.get("c").map(Rc::as_ref) else {
+                let Some(Value::Prim(Prim::Char(c))) = env.get("c").map(ValueRef::as_ref) else {
                     return Err(Diagnostic::new(expr.span, "Expected a char to insert"));
                 };
                 let text = require_backing(env.get("data"), expr.span)?;
@@ -207,7 +208,11 @@ pub fn install(env: &mut Env<'_>) {
                     updated.push_str(text);
                     updated.push(*c);
                 }
-                with_backing(env.get("template").map(Rc::as_ref), updated, expr.span)
+                with_backing(
+                    env.get("template").map(ValueRef::as_ref),
+                    updated,
+                    expr.span,
+                )
             }),
         ),
     );
@@ -234,15 +239,15 @@ pub fn install(env: &mut Env<'_>) {
                 } else {
                     &text[..text.len() - edge.len_utf8()]
                 };
-                let rest = Rc::new(with_backing(
-                    env.get("template").map(Rc::as_ref),
+                let rest = ValueRef::new(with_backing(
+                    env.get("template").map(ValueRef::as_ref),
                     rest.to_owned(),
                     expr.span,
                 )?);
                 let edge = char_value(edge);
                 let pair = if front { [edge, rest] } else { [rest, edge] };
                 let pair = tuple::literal::create(Rc::new(pair), env, expr.span)?;
-                wrap_option(Some(Rc::new(pair)), env, expr.span)
+                wrap_option(Some(ValueRef::new(pair)), env, expr.span)
             }),
         ),
     );
@@ -288,7 +293,7 @@ pub fn install(env: &mut Env<'_>) {
                 let (prefix, suffix) = text.split_at(offset);
                 let slice = if flag(env, "prefix") { prefix } else { suffix };
                 with_backing(
-                    env.get("template").map(Rc::as_ref),
+                    env.get("template").map(ValueRef::as_ref),
                     slice.to_owned(),
                     expr.span,
                 )
@@ -311,10 +316,10 @@ pub fn install(env: &mut Env<'_>) {
                 let Some((c, offset)) = next else {
                     return wrap_option(None, env, expr.span);
                 };
-                let offset = Rc::new(Value::Prim(Prim::Uint(offset as u64)));
+                let offset = ValueRef::new(Value::Prim(Prim::Uint(offset as u64)));
                 let pair =
                     tuple::literal::create(Rc::new([char_value(c), offset]), env, expr.span)?;
-                wrap_option(Some(Rc::new(pair)), env, expr.span)
+                wrap_option(Some(ValueRef::new(pair)), env, expr.span)
             }),
         ),
     );
@@ -326,7 +331,7 @@ pub fn install(env: &mut Env<'_>) {
             &["cursor", "advance", "template"],
             Expr::Builtin(|expr, env| {
                 let mut text = String::new();
-                let mut cursor = Rc::clone(&env["cursor"]);
+                let mut cursor = env["cursor"].clone();
                 let advance = &env["advance"];
                 loop {
                     // The Eel wrapper unwraps Option into either a pair or unit.
@@ -346,9 +351,9 @@ pub fn install(env: &mut Env<'_>) {
                         ));
                     };
                     text.push(*c);
-                    cursor = Rc::clone(rest);
+                    cursor = rest.clone();
                 }
-                with_backing(env.get("template").map(Rc::as_ref), text, expr.span)
+                with_backing(env.get("template").map(ValueRef::as_ref), text, expr.span)
             }),
         ),
     );

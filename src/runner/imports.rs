@@ -37,12 +37,12 @@ impl<'src> Module<'src> {
         ModuleRef(Rc::downgrade(&self.definition))
     }
 
-    fn value(&self) -> Rc<Value<'src>> {
-        Rc::new(Value::Module(self.reference()))
+    fn value(&self) -> ValueRef<'src> {
+        ValueRef::new(Value::Module(self.reference()))
     }
 
-    fn symbol(&self, name: Spanned<&'src str>) -> Rc<Value<'src>> {
-        Rc::new(Value::Import(ImportedSymbol {
+    fn symbol(&self, name: Spanned<&'src str>) -> ValueRef<'src> {
+        ValueRef::new(Value::Import(ImportedSymbol {
             module: self.reference(),
             name,
         }))
@@ -57,10 +57,10 @@ enum ResolvedImport<'src> {
 fn imported_value<'src>(
     module: &Module<'src>,
     name: Spanned<&'src str>,
-) -> Result<Rc<Value<'src>>, Diagnostic> {
+) -> Result<ValueRef<'src>, Diagnostic> {
     let env = interp::module_bindings(&module.definition, name.span)
         .map_err(|error| error.with_related(name.span, "Imported here"))?;
-    Ok(Rc::clone(&env[name.value]))
+    Ok(env[name.value].clone())
 }
 
 // Only path resolution can recurse while linking. An ordinary back edge to a
@@ -82,7 +82,7 @@ impl<'src> ImportScope<'src> {
         }
     }
 
-    fn bind(&mut self, name: &'src str, fixity: Option<Fixity>, value: Rc<Value<'src>>) {
+    fn bind(&mut self, name: &'src str, fixity: Option<Fixity>, value: ValueRef<'src>) {
         self.env.insert_mut(name, value);
         self.specs.push(Binder { name, fixity }.into());
         self.namespaces.remove(name);

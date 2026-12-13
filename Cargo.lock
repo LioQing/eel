@@ -73,6 +73,7 @@ dependencies = [
  "chumsky",
  "reblessive",
  "rpds",
+ "stacker",
  "typed-arena",
 ]
 

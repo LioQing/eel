@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, mem::discriminant, rc::Rc};
+use std::{cmp::Ordering, mem::discriminant};
 
 use super::{intrinsic, str, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic};
@@ -200,7 +200,7 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
         ($name:literal [$span:ident, $a:ident, $b:ident] => $body:expr) => {{
             method!($name [$span, $a, $b] [env, "some", "none"] => {
                 let value: Option<Prim> = $body;
-                wrap_option(value.map(|v| Rc::new(Value::Prim(v))), env, $span)
+                wrap_option(value.map(|v| ValueRef::new(Value::Prim(v))), env, $span)
             })
         }};
     }
@@ -414,12 +414,14 @@ pub fn install(env: &mut Env<'_>) {
         PrimType::Char,
         PrimType::Bool,
     ] {
-        env.insert_mut(ty.constructor_name(), Rc::new(Value::PrimCtor(ty)));
+        env.insert_mut(ty.constructor_name(), ValueRef::new(Value::PrimCtor(ty)));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
     use crate::lang::{
         builtin::tests::{binding, call, evaluate, function, op, spanned, var},
@@ -759,16 +761,16 @@ mod tests {
         let args: StructArgs<'_> = Rc::from([
             StructArg {
                 name: Some("a"),
-                value: Rc::new(Value::Prim(Prim::Int(1))),
+                value: ValueRef::new(Value::Prim(Prim::Int(1))),
             },
             StructArg {
                 name: Some("b"),
-                value: Rc::new(Value::Prim(Prim::Int(2))),
+                value: ValueRef::new(Value::Prim(Prim::Int(2))),
             },
         ]);
         let applied_env = args
             .iter()
-            .map(|arg| (arg.name.unwrap(), Rc::clone(&arg.value)))
+            .map(|arg| (arg.name.unwrap(), arg.value.clone()))
             .collect();
         let deferred = Value::Struct(Struct {
             self_alias: None,

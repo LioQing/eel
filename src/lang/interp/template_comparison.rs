@@ -11,10 +11,10 @@ pub(super) fn resolve_tag<'src>(
     tag: &TemplateTag<'src>,
     env: &Env<'src>,
     span: Span,
-) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     match tag {
         TemplateTag::Named(path) => resolve_path(path, env, span),
-        TemplateTag::Inline(template) => Ok(Some(Rc::new(Value::Template(TemplateValue {
+        TemplateTag::Inline(template) => Ok(Some(ValueRef::new(Value::Template(TemplateValue {
             template: Rc::clone(template),
             scope: TemplateScope::Captured(env.clone()),
         })))),

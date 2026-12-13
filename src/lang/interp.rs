@@ -15,7 +15,7 @@ fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<RecursionGrou
                 group: Rc::clone(group),
                 closure_index,
             });
-            env.insert_mut(name, Rc::new(closure));
+            env.insert_mut(name, ValueRef::new(closure));
         }
     }
     for template_def in &group.templates {
@@ -23,7 +23,7 @@ fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<RecursionGrou
             template: Rc::clone(&template_def.template),
             scope: TemplateScope::Recursive(Rc::clone(group)),
         });
-        env.insert_mut(template_def.name, Rc::new(template));
+        env.insert_mut(template_def.name, ValueRef::new(template));
     }
 }
 
@@ -54,7 +54,7 @@ async fn prepare_closure_call<'src, T, F>(
     callee_span: Span,
 ) -> Result<Struct<'src>, Diagnostic>
 where
-    F: Future<Output = Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>>,
+    F: Future<Output = Result<(ValueRef<'src>, Option<Span>), Diagnostic>>,
 {
     let name = closure.name;
     let ClosureDef {
@@ -125,7 +125,7 @@ impl<'src> Struct<'src> {
         // TODO: This could extend or become part of a future field visibility modifier feature.
         let mut env = self.applied_env.clone();
         if let Some(alias) = &self.self_alias {
-            env.insert_mut(alias.name, Rc::new(Value::Struct(self.clone())));
+            env.insert_mut(alias.name, ValueRef::new(Value::Struct(self.clone())));
         }
         env
     }
@@ -135,7 +135,7 @@ fn lookup_field<'src>(
     applied: &Struct<'src>,
     field: &str,
     span: Span,
-) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     EvalStack::new()
         .enter(|_| lookup_field_frame(applied, field, span))
         .finish()
@@ -181,11 +181,11 @@ async fn module_field<'src>(
     module: &ModuleRef<'src>,
     field: &str,
     span: Span,
-) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     let module = module.definition();
     if module.exports.contains_key(field) {
         let env = module_bindings_frame(&module, span).await?;
-        Ok(Some(Rc::clone(&env[field])))
+        Ok(Some(env[field].clone()))
     } else {
         let structure = module.structure();
         Ok(structure
@@ -199,20 +199,20 @@ async fn module_field<'src>(
 async fn import_frame<'src>(
     import: &ImportedSymbol<'src>,
     span: Span,
-) -> Result<Rc<Value<'src>>, Diagnostic> {
+) -> Result<ValueRef<'src>, Diagnostic> {
     let module = import.module.definition();
     let env = module_bindings_frame(&module, span)
         .await
         .map_err(|error| error.with_related(import.name.span, "Imported here"))?;
-    Ok(Rc::clone(&env[import.name.value]))
+    Ok(env[import.name.value].clone())
 }
 
 pub fn lookup_binding<'src>(
     env: &Env<'src>,
     name: &str,
     span: Span,
-) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
-    match env.get(name).map(Rc::as_ref) {
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
+    match env.get(name).map(ValueRef::as_ref) {
         Some(Value::Import(import)) => EvalStack::new()
             .enter(|_| import_frame(import, span))
             .finish()
@@ -303,7 +303,7 @@ fn resolve_path<'src>(
     path: &PattPath<'src>,
     env: &Env<'src>,
     span: Span,
-) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     let Some(mut value) = lookup_binding(env, path.root, span)? else {
         return Ok(None);
     };
@@ -366,7 +366,7 @@ fn validate_operator_arity(name: Option<&str>, arity: usize, span: Span) -> Resu
 
 fn validated_binding<'src>(
     binder: Binder<'src>,
-    value: Rc<Value<'src>>,
+    value: ValueRef<'src>,
     span: Span,
 ) -> Result<Binding<'src>, Diagnostic> {
     if binder.fixity.is_some() {
@@ -408,7 +408,7 @@ async fn fill_template<'src>(
     Ok(match &part.value {
         Patt::Var(binder) => {
             let value = &holes[&binder.name];
-            validated_binding(*binder, Rc::clone(value), part.span)?;
+            validated_binding(*binder, value.clone(), part.span)?;
             value.as_ref().clone()
         }
         Patt::Alias(alias) => {
@@ -435,7 +435,7 @@ async fn fill_template<'src>(
         Patt::Tuple(parts) | Patt::Array(parts) => {
             let mut values = Vec::with_capacity(parts.len());
             for p in parts {
-                values.push(Rc::new(
+                values.push(ValueRef::new(
                     EvalFrame::enter_run(|_| fill_template(p, holes, env)).await?,
                 ));
             }
@@ -461,7 +461,7 @@ async fn fill_template<'src>(
                     |p| async move {
                         fill_template(p, holes, env)
                             .await
-                            .map(|v| (Rc::new(v), Some(p.span)))
+                            .map(|v| (ValueRef::new(v), Some(p.span)))
                     },
                     CallOrigin::Ordinary,
                     part.span,
@@ -483,7 +483,7 @@ async fn apply_function<'src, T, F>(
     callee_span: Span,
 ) -> Result<Value<'src>, Diagnostic>
 where
-    F: Future<Output = Result<(Rc<Value<'src>>, Option<Span>), Diagnostic>>,
+    F: Future<Output = Result<(ValueRef<'src>, Option<Span>), Diagnostic>>,
 {
     if origin == CallOrigin::Infix {
         let arity = callee.arity().ok_or_else(|| {
@@ -574,7 +574,7 @@ async fn bind_frame<'src>(
     env: &mut Env<'src>,
 ) -> Result<(), Diagnostic> {
     let Patt::Var(binder) = patt.value else {
-        let value = Rc::new(eval_child(expr, env.clone()).await?);
+        let value = ValueRef::new(eval_child(expr, env.clone()).await?);
         let bindings = require_match(patt, &value, env)
             .map_err(|error| error.with_related(expr.span, "Initializer supplied here"))?;
 
@@ -613,7 +613,7 @@ async fn bind_frame<'src>(
         }
     };
 
-    let binding = validated_binding(binder, Rc::new(v), patt.span)
+    let binding = validated_binding(binder, ValueRef::new(v), patt.span)
         .map_err(|error| error.with_related(expr.span, "Initializer supplied here"))?;
 
     env.insert_mut(binding.name, binding.value);
@@ -683,7 +683,7 @@ pub fn apply_nullary_closure<'src>(
 /// The equivalent of `f(arg).` for a native caller with an evaluated argument.
 pub fn eval_unary_function<'src>(
     function: &Value<'src>,
-    arg: Rc<Value<'src>>,
+    arg: ValueRef<'src>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
     let applied = EvalStack::new()
@@ -737,7 +737,7 @@ async fn lookup_field_frame<'src>(
     applied: &Struct<'src>,
     field: &str,
     span: Span,
-) -> Result<Option<Rc<Value<'src>>>, Diagnostic> {
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     let get_field =
         |(env, names): &FieldScope<'src>| env.get(field).filter(|_| names.contains(field)).cloned();
     if let Some(scope) = applied.active_fields() {
@@ -756,7 +756,7 @@ async fn primitive_field<'src>(
     receiver: Prim,
     field: Spanned<&str>,
     env: &Env<'src>,
-) -> Result<Rc<Value<'src>>, Diagnostic> {
+) -> Result<ValueRef<'src>, Diagnostic> {
     let ty = receiver.prim_type();
     let missing = || {
         Diagnostic::new(
@@ -769,14 +769,14 @@ async fn primitive_field<'src>(
     };
     let factory = match factory.as_ref() {
         Value::Import(import) => import_frame(import, field.span).await?,
-        _ => Rc::clone(factory),
+        _ => factory.clone(),
     };
     let Value::Closure(factory) = factory.as_ref() else {
         unreachable!("primitive method factory must be a closure");
     };
     let wrapped = prepare_closure_call(
         factory,
-        std::iter::once(Rc::new(Value::Prim(receiver))),
+        std::iter::once(ValueRef::new(Value::Prim(receiver))),
         |value| std::future::ready(Ok((value, None))),
         field.span,
         field.span,
@@ -819,7 +819,7 @@ async fn eval_frame<'src>(
                 scope: TemplateScope::Captured(env),
             }),
             Expr::Str(text) => builtin::str::literal::create(Rc::clone(text), &env, expr.span)?,
-            Expr::Var(x) => match env.get(*x).map(Rc::as_ref) {
+            Expr::Var(x) => match env.get(*x).map(ValueRef::as_ref) {
                 Some(Value::Import(import)) => {
                     import_frame(import, expr.span).await?.as_ref().clone()
                 }
@@ -834,7 +834,7 @@ async fn eval_frame<'src>(
             Expr::Tuple(elements) | Expr::Array(elements) => {
                 let mut values = Vec::with_capacity(elements.len());
                 for element in elements {
-                    values.push(Rc::new(eval_child(element, env.clone()).await?));
+                    values.push(ValueRef::new(eval_child(element, env.clone()).await?));
                 }
                 if matches!(expr.value, Expr::Tuple(_)) {
                     builtin::tuple::literal::create(values.into(), &env, expr.span)?
@@ -855,7 +855,7 @@ async fn eval_frame<'src>(
                         async move {
                             eval_child(arg, env)
                                 .await
-                                .map(|value| (Rc::new(value), Some(arg.span)))
+                                .map(|value| (ValueRef::new(value), Some(arg.span)))
                         }
                     },
                     *origin,
@@ -955,7 +955,7 @@ async fn eval_frame<'src>(
                 continue;
             }
             Expr::Case(Case { scrutinee, arms }) => {
-                let v = Rc::new(eval_child(scrutinee, env.clone()).await?);
+                let v = ValueRef::new(eval_child(scrutinee, env.clone()).await?);
 
                 for CaseArm { patt, guard, body } in &arms.value {
                     let Some(bindings) = match_patt(patt, &v, &env) else {
@@ -1017,7 +1017,7 @@ mod tests {
             &mut env,
             bindings.into_iter().map(|(name, value)| Binding {
                 name,
-                value: Rc::new(value),
+                value: ValueRef::new(value),
             }),
         );
         env
@@ -1250,7 +1250,7 @@ mod tests {
                 body: Rc::clone(&body),
                 args: Rc::from([StructArg {
                     name: Some("y"),
-                    value: Rc::new(Value::Prim(Prim::Int(42)))
+                    value: ValueRef::new(Value::Prim(Prim::Int(42)))
                 }]),
                 applied_env: env_from([("id", id), ("y", Value::Prim(Prim::Int(42)))]),
                 initial_fields: Rc::from(["y"]),
@@ -1266,14 +1266,17 @@ mod tests {
             panic!("expected a struct");
         };
         assert!(Rc::ptr_eq(&applied_body, &body));
-        assert!(Rc::ptr_eq(&args[0].value, applied_env.get("y").unwrap()));
+        assert!(ValueRef::ptr_eq(
+            &args[0].value,
+            applied_env.get("y").unwrap()
+        ));
     }
 
     #[test]
     fn test_eval_struct() {
-        let x_arg = Rc::new(Value::Prim(Prim::Int(43)));
+        let x_arg = ValueRef::new(Value::Prim(Prim::Int(43)));
         let applied_env =
-            env_from([("y", Value::Prim(Prim::Float(3.14)))]).insert("x", Rc::clone(&x_arg));
+            env_from([("y", Value::Prim(Prim::Float(3.14)))]).insert("x", x_arg.clone());
         let env = env_from([
             ("x", Value::Prim(Prim::Int(42))),
             ("y", Value::Prim(Prim::Float(3.14))),
@@ -1363,7 +1366,7 @@ mod tests {
             shadowed.get("x").unwrap().as_ref(),
             &Value::Prim(Prim::Int(42))
         );
-        assert!(Rc::ptr_eq(
+        assert!(ValueRef::ptr_eq(
             first.get("y").unwrap(),
             shadowed.get("y").unwrap()
         ));
@@ -1380,7 +1383,10 @@ mod tests {
         else {
             panic!("expected a struct");
         };
-        assert!(Rc::ptr_eq(&args[0].value, applied_env.get("x").unwrap()));
+        assert!(ValueRef::ptr_eq(
+            &args[0].value,
+            applied_env.get("x").unwrap()
+        ));
 
         let env = env_from([("value", value.clone())]);
         let force = evaluate(var("value"));
@@ -1422,11 +1428,11 @@ mod tests {
             [
                 Binding {
                     name: "x",
-                    value: Rc::new(Value::Prim(Prim::Int(42))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(42))),
                 },
                 Binding {
                     name: "y",
-                    value: Rc::new(Value::Prim(Prim::Int(3))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(3))),
                 },
             ],
         );
@@ -1503,11 +1509,11 @@ mod tests {
             [
                 Binding {
                     name: "x",
-                    value: Rc::new(Value::Prim(Prim::Int(42))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(42))),
                 },
                 Binding {
                     name: "y",
-                    value: Rc::new(Value::Prim(Prim::Int(3))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(3))),
                 },
             ],
         );
@@ -1904,7 +1910,7 @@ mod tests {
             for arg_patterns in patterns {
                 let pattern = struct_pattern(name, arg_patterns);
                 assert_eq!(
-                    match_patt(&pattern, &Rc::new(value.clone()), &pattern_env())
+                    match_patt(&pattern, &ValueRef::new(value.clone()), &pattern_env())
                         .transpose()
                         .unwrap(),
                     None
@@ -1923,7 +1929,7 @@ mod tests {
         let value = struct_value("empty", vec![]);
         let pattern = struct_pattern("empty", vec![]);
         assert_eq!(
-            match_patt(&pattern, &Rc::new(value.clone()), &pattern_env())
+            match_patt(&pattern, &ValueRef::new(value.clone()), &pattern_env())
                 .transpose()
                 .unwrap(),
             Some(vec![])
@@ -1951,7 +1957,7 @@ mod tests {
                 spanned(Patt::Var("b".into())),
             ],
         );
-        let bindings = match_patt(&pattern, &Rc::new(value.clone()), &pattern_env())
+        let bindings = match_patt(&pattern, &ValueRef::new(value.clone()), &pattern_env())
             .transpose()
             .unwrap()
             .unwrap();
@@ -1960,11 +1966,11 @@ mod tests {
             vec![
                 Binding {
                     name: "a",
-                    value: Rc::new(Value::Prim(Prim::Int(42))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(42))),
                 },
                 Binding {
                     name: "b",
-                    value: Rc::new(Value::Prim(Prim::Int(7))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(7))),
                 },
             ]
         );
@@ -1972,7 +1978,7 @@ mod tests {
             panic!("expected a struct");
         };
         for (binding, arg) in bindings.iter().zip(pair.args.iter()) {
-            assert!(Rc::ptr_eq(&binding.value, &arg.value));
+            assert!(ValueRef::ptr_eq(&binding.value, &arg.value));
         }
         assert_eval(
             case(
@@ -2004,17 +2010,17 @@ mod tests {
             ],
         );
         assert_eq!(
-            match_patt(&pattern, &Rc::new(value.clone()), &pattern_env())
+            match_patt(&pattern, &ValueRef::new(value.clone()), &pattern_env())
                 .transpose()
                 .unwrap(),
             Some(vec![
                 Binding {
                     name: "a",
-                    value: Rc::new(Value::Prim(Prim::Int(7))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(7))),
                 },
                 Binding {
                     name: "b",
-                    value: Rc::new(Value::Prim(Prim::Int(42))),
+                    value: ValueRef::new(Value::Prim(Prim::Int(42))),
                 }
             ])
         );
@@ -2055,7 +2061,7 @@ mod tests {
                 ],
             );
             assert_eq!(
-                match_patt(&pattern, &Rc::new(value.clone()), &pattern_env())
+                match_patt(&pattern, &ValueRef::new(value.clone()), &pattern_env())
                     .transpose()
                     .unwrap(),
                 None
@@ -2066,7 +2072,7 @@ mod tests {
             );
             assert_eval(
                 expr,
-                pattern_env().insert("tag", Rc::new(Value::Prim(Prim::Int(99)))),
+                pattern_env().insert("tag", ValueRef::new(Value::Prim(Prim::Int(99)))),
                 Value::Prim(Prim::Int(99)),
             );
         }

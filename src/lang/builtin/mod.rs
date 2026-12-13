@@ -16,7 +16,7 @@ pub fn env<'src>() -> Env<'src> {
         Env::new(),
         &["message"],
         Expr::Builtin(|expr, env| {
-            let message = match env.get("message").map(Rc::as_ref) {
+            let message = match env.get("message").map(ValueRef::as_ref) {
                 Some(Value::Struct(value)) => str::contents(value),
                 Some(Value::Native(NativeValue::Str(text))) => Some(text.as_str()),
                 _ => None,
@@ -37,16 +37,16 @@ fn intrinsic<'src>(
     env: Env<'src>,
     params: &[&'static str],
     body: Expr<'src>,
-) -> Rc<Value<'src>> {
+) -> ValueRef<'src> {
     let params = params
         .iter()
         .map(|name| Spanned::new(Patt::Var(Binder { name, fixity: None }), 0..0))
         .collect();
-    Rc::new(closure(name, env, params, body))
+    ValueRef::new(closure(name, env, params, body))
 }
 
-fn integer_arg(value: Option<&Rc<Value<'_>>>, span: Span) -> Result<i128, Diagnostic> {
-    match value.map(Rc::as_ref) {
+fn integer_arg(value: Option<&ValueRef<'_>>, span: Span) -> Result<i128, Diagnostic> {
+    match value.map(ValueRef::as_ref) {
         Some(Value::Prim(Prim::Int(n))) => Ok(i128::from(*n)),
         Some(Value::Prim(Prim::Uint(n))) => Ok(i128::from(*n)),
         _ => Err(Diagnostic::new(span, "Expected an integer")),
@@ -68,7 +68,7 @@ fn flag(env: &Env<'_>, name: &str) -> bool {
 }
 
 fn wrap_option<'src>(
-    value: Option<Rc<Value<'src>>>,
+    value: Option<ValueRef<'src>>,
     env: &Env<'src>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {

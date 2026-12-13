@@ -165,9 +165,9 @@ impl fmt::Display for Prim {
 /// Private storage captured by Rust-backed standard library structs.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NativeValue<'src> {
-    Array(rpds::Vector<Rc<Value<'src>>>),
+    Array(rpds::Vector<ValueRef<'src>>),
     Str(Rc<String>),
-    Tuple(Rc<[Rc<Value<'src>>]>),
+    Tuple(Rc<[ValueRef<'src>]>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +181,64 @@ pub enum Value<'src> {
     // Only stored in captured environments, never returned to Eel code.
     Import(ImportedSymbol<'src>),
     Native(NativeValue<'src>),
+}
+
+/// Shared ownership of a runtime value, separate from the value's representation.
+#[derive(Clone, PartialEq)]
+pub struct ValueRef<'src>(Rc<OwnedValue<'src>>);
+
+#[derive(PartialEq)]
+struct OwnedValue<'src>(Value<'src>);
+
+impl Drop for OwnedValue<'_> {
+    fn drop(&mut self) {
+        if matches!(self.0, Value::Prim(_) | Value::PrimCtor(_)) {
+            return;
+        }
+
+        // Only the last Rc owner reaches this point. Drop the value on the
+        // checked stack so releasing its children can repeat the check.
+        stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
+            drop(std::mem::replace(&mut self.0, Value::Prim(Prim::Unit)));
+        });
+    }
+}
+
+impl<'src> ValueRef<'src> {
+    pub fn new(value: Value<'src>) -> Self {
+        Self(Rc::new(OwnedValue(value)))
+    }
+
+    #[cfg(test)]
+    pub fn ptr_eq(a: &Self, b: &Self) -> bool {
+        Rc::ptr_eq(&a.0, &b.0)
+    }
+}
+
+impl<'src> AsRef<Value<'src>> for ValueRef<'src> {
+    fn as_ref(&self) -> &Value<'src> {
+        self
+    }
+}
+
+impl<'src> std::ops::Deref for ValueRef<'src> {
+    type Target = Value<'src>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0.as_ref().0
+    }
+}
+
+impl fmt::Debug for ValueRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_ref(), f)
+    }
+}
+
+impl fmt::Display for ValueRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self.as_ref(), f)
+    }
 }
 
 impl Value<'_> {

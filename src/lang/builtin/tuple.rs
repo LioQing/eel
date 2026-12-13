@@ -14,13 +14,13 @@ pub mod literal {
     pub(in crate::lang::builtin) fn scope<'src>(env: &Env<'src>) -> Env<'src> {
         let mut scope = Env::new();
         if let Some(ctor) = env.get(CTOR) {
-            scope.insert_mut(CTOR, Rc::clone(ctor));
+            scope.insert_mut(CTOR, ctor.clone());
         }
         scope
     }
 
     pub fn create<'src>(
-        elements: Rc<[Rc<Value<'src>>]>,
+        elements: Rc<[ValueRef<'src>]>,
         env: &Env<'src>,
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
@@ -35,33 +35,33 @@ pub mod literal {
     }
 }
 
-fn backing<'a, 'src>(value: Option<&'a Rc<Value<'src>>>) -> Option<&'a [Rc<Value<'src>>]> {
-    match value.map(Rc::as_ref) {
+fn backing<'a, 'src>(value: Option<&'a ValueRef<'src>>) -> Option<&'a [ValueRef<'src>]> {
+    match value.map(ValueRef::as_ref) {
         Some(Value::Native(NativeValue::Tuple(elements))) => Some(elements),
         _ => None,
     }
 }
 
 fn require_backing<'a, 'src>(
-    value: Option<&'a Rc<Value<'src>>>,
+    value: Option<&'a ValueRef<'src>>,
     span: Span,
-) -> Result<&'a [Rc<Value<'src>>], Diagnostic> {
+) -> Result<&'a [ValueRef<'src>], Diagnostic> {
     backing(value).ok_or_else(|| Diagnostic::new(span, "Expected native Tuple backing"))
 }
 
-pub fn contents<'a, 'src>(applied: &'a Struct<'src>) -> Option<&'a [Rc<Value<'src>>]> {
+pub fn contents<'a, 'src>(applied: &'a Struct<'src>) -> Option<&'a [ValueRef<'src>]> {
     let elements = backing(applied.applied_env.get(DATA))?;
-    let Some(Value::Closure(ctor)) = applied.applied_env.get("Tuple").map(Rc::as_ref) else {
+    let Some(Value::Closure(ctor)) = applied.applied_env.get("Tuple").map(ValueRef::as_ref) else {
         return None;
     };
     (applied.ctor == ctor.definition().id).then_some(elements)
 }
 
-fn native<'src>(elements: Rc<[Rc<Value<'src>>]>) -> Rc<Value<'src>> {
-    Rc::new(Value::Native(NativeValue::Tuple(elements)))
+fn native<'src>(elements: Rc<[ValueRef<'src>]>) -> ValueRef<'src> {
+    ValueRef::new(Value::Native(NativeValue::Tuple(elements)))
 }
 
-fn set_backing<'src>(applied: &mut Struct<'src>, elements: Rc<[Rc<Value<'src>>]>) {
+fn set_backing<'src>(applied: &mut Struct<'src>, elements: Rc<[ValueRef<'src>]>) {
     applied.applied_env.insert_mut(DATA, native(elements));
 }
 

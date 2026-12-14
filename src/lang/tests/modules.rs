@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn module_identity_is_per_evaluation_and_companions_are_shared() {
+    assert_returned(
+        "let make = fn() mod { let answer = 42; };
+         let A = fn(x) A.shared;
+         let A = mod { let shared = make().; };
+         let first = A(1).;
+         let other = make().;
+         case A(2). { mod other => 0, mod first => first.answer }",
+        42,
+    );
+}
+
+#[test]
+fn member_patterns_distinguish_modules_structs_and_functions() {
+    assert_returned(
+        "let M = mod { let x = 40; };
+         let A = fn(x) { let y = x; };
+         let A = mod { let x = 0; };
+         case (M, A, A(2)) {
+            (_(..) { .. }, _, _) | (fn(..), _, _) => 0,
+            (_, mod { .. }, _) | (_, _ { .. }, _) | (_, _, mod { .. }) => 0,
+            (mod { x }, fn A, _(2) { y, .. }) => x + y
+         }",
+        42,
+    );
+    assert_returned("let M = mod { let x = 42; }; case M { _ { x } => x }", 42);
+}
+
+#[test]
 fn adjacent_and_recursive_companions_share_the_constructor() {
     for bindings in [
         "let A = fn(x) x; let A = mod { let new = fn() A(42); };",

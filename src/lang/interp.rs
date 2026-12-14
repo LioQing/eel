@@ -344,6 +344,13 @@ fn resolve_path<'src>(
     Ok(Some(value))
 }
 
+fn same_module<'src>(left: &Value<'src>, right: &Value<'src>) -> bool {
+    matches!((left, right), (
+        Value::Definition(Definition::Module(a)),
+        Value::Definition(Definition::Module(b))
+    ) if a == b)
+}
+
 fn same_constructor<'src>(left: &Value<'src>, right: &Value<'src>) -> bool {
     match (left, right) {
         (Value::Template(l), Value::Template(r)) => l.same_definition(r),

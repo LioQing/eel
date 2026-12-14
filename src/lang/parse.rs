@@ -386,6 +386,8 @@ fn template_constructible(patt: &Patt<'_>) -> bool {
         // The argument supplies the whole value. Its constraint only has to match.
         Patt::Alias(a) => !patt.is_rest() && sorted_binders(&a.patt.value).is_empty(),
         Patt::Wildcard
+        | Patt::ModName(_)
+        | Patt::Members(..)
         | Patt::Rest
         | Patt::TemplateTag(_)
         | Patt::FnSignature(_)
@@ -591,6 +593,15 @@ pub fn expr_and_item_parsers<
                 Ok(MemberPatts { fields, rest })
             })
             .boxed();
+        let member_pattern = just(Token::Ident("mod"))
+            .ignore_then(
+                path.clone().map(Patt::ModName).or(members
+                    .clone()
+                    .map(|m| Patt::Members(MemberTarget::Module, m))),
+            )
+            .or(just(Token::Wildcard)
+                .ignore_then(members.clone())
+                .map(|m| Patt::Members(MemberTarget::Any, m)));
         let r#struct = path
             .clone()
             .map(Some)
@@ -660,10 +671,18 @@ pub fn expr_and_item_parsers<
             })
             .labelled("array pattern");
 
-        let atom = choice((template_tag, fn_pattern, r#struct, var, wildcard, lit))
-            .map_with(|patt, e| Spanned::new(patt, e.span()))
-            .or(paren)
-            .or(array);
+        let atom = choice((
+            template_tag,
+            fn_pattern,
+            member_pattern,
+            r#struct,
+            var,
+            wildcard,
+            lit,
+        ))
+        .map_with(|patt, e| Spanned::new(patt, e.span()))
+        .or(paren)
+        .or(array);
 
         let union = atom
             .separated_by(just(Token::Ident("+")))
@@ -743,7 +762,7 @@ pub fn expr_and_item_parsers<
     let module = just(Token::Ident("mod"))
         .ignore_then(
             expr.clone()
-                .or(unit.clone())
+                .or(unit)
                 .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace)),
         )
         .validate(|body, e, emitter| {

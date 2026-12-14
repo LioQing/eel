@@ -196,8 +196,16 @@ mod patt {
         }
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum MemberTarget {
+        Module,
+        Any,
+    }
+
     #[derive(Debug, Clone, PartialEq)]
     pub enum Patt<'src> {
+        ModName(PattPath<'src>),
+        Members(MemberTarget, MemberPatts<'src>),
         Var(Binder<'src>),
         Wildcard,
         Rest,
@@ -262,6 +270,12 @@ mod patt {
                     return;
                 }
                 Self::Tuple(elements) | Self::Array(elements) => elements.as_slice(),
+                Self::Members(_, members) => {
+                    for (_, patt) in &members.fields {
+                        patt.value.visit_binders(visit);
+                    }
+                    return;
+                }
                 Self::Struct(StructPatt { args, members, .. }) => {
                     for arg in &args.value {
                         arg.value.visit_binders(visit);
@@ -279,6 +293,7 @@ mod patt {
                 | Self::Rest
                 | Self::TemplateTag(_)
                 | Self::FnName(_)
+                | Self::ModName(_)
                 | Self::FnSignature(_) => return,
             };
             for child in children {
@@ -301,6 +316,9 @@ mod patt {
                 Patt::Rest => write!(f, ".."),
                 Patt::TemplateTag(tag) => write!(f, "{tag}"),
                 Patt::FnName(name) => write!(f, "fn {name}"),
+                Patt::ModName(name) => write!(f, "mod {name}"),
+                Patt::Members(MemberTarget::Module, members) => write!(f, "mod{members}"),
+                Patt::Members(MemberTarget::Any, members) => write!(f, "_{members}"),
                 Patt::FnSignature(params) => {
                     write!(
                         f,
@@ -387,6 +405,8 @@ mod patt {
                 (Patt::Rest, Patt::Rest) => true,
                 (Patt::TemplateTag(l), Patt::TemplateTag(r)) => l.spanless_eq(r),
                 (Patt::FnName(l), Patt::FnName(r)) => l == r,
+                (Patt::ModName(l), Patt::ModName(r)) => l == r,
+                (Patt::Members(a, l), Patt::Members(b, r)) => a == b && l.spanless_eq(r),
                 (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
                 (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                 (Patt::Str(l), Patt::Str(r)) => l == r,

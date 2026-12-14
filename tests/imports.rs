@@ -167,6 +167,17 @@ impl Drop for Project {
 }
 
 #[test]
+fn module_patterns_use_import_identity() {
+    let project = Project::new();
+    project.write("m.eel", "let x = 42;");
+    project.write(
+        "main.eel",
+        "import m.{ ., . as alias }\ncase (alias, m) { (mod m, mod { x }) => x }",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
 fn imported_modules_require_unit_tails_and_cannot_be_called_or_forced() {
     let project = Project::new();
     project.write("m.eel", "let value = 42;");

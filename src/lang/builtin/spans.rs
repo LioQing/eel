@@ -123,6 +123,11 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_patt_span(element, span);
                 }
             }
+            Patt::Members(_, members) => {
+                for (_, patt) in &mut members.fields {
+                    set_patt_span(patt, span);
+                }
+            }
             Patt::Struct(StructPatt { args, members, .. }) => {
                 set_param_spans(args, span);
                 if let Some(members) = members {
@@ -141,6 +146,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             Patt::Var(_)
             | Patt::TemplateTag(TemplateTag::Named(_))
             | Patt::FnName(_)
+            | Patt::ModName(_)
             | Patt::Wildcard
             | Patt::Lit(_)
             | Patt::Str(_)

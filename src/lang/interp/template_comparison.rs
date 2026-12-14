@@ -4,7 +4,7 @@ use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
 use super::{
     pattern_matching::{compare_unions, require_union_constructor},
-    resolve_path, same_constructor,
+    resolve_path, same_constructor, same_module,
 };
 
 pub(super) fn resolve_tag<'src>(
@@ -386,6 +386,16 @@ impl<'src> TemplateComparison<'_, 'src> {
             (Patt::FnName(a), Patt::FnName(b)) => {
                 self.paths(a, b, spans, |a, b| Ok(same_constructor(a, b)))?
             }
+            (Patt::ModName(a), Patt::ModName(b)) => {
+                self.paths(a, b, spans, |a, b| Ok(same_module(a, b)))?
+            }
+            (Patt::Members(x, a), Patt::Members(y, b)) => {
+                x == y
+                    && a.rest == b.rest
+                    && compare_pairs(&a.fields, &b.fields, |(n, a), (m, b)| {
+                        Ok(n == m && child(a, b)?)
+                    })?
+            }
             (Patt::TemplateTag(a), Patt::TemplateTag(b)) => self.tags(a, b, spans)?,
             (Patt::Struct(a), Patt::Struct(b)) => {
                 (constructor_checked
@@ -456,6 +466,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                 a.field.spanless_eq(&b.field) && self.expr(&a.operand, &b.operand)?
             }
             (Expr::Scope(a), Expr::Scope(b)) => self.expr(a, b)?,
+            (Expr::Mod(a), Expr::Mod(b)) => self.expr(a, b)?,
             (Expr::Fn(a), Expr::Fn(b)) => self.function(a, b)?,
             (Expr::If(a), Expr::If(b)) => {
                 self.expr(&a.condition, &b.condition)?

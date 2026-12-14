@@ -4,7 +4,7 @@ use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
 use super::{
     constructor_id, definition_id, eval_guard, field_scope, insert_bindings,
-    insert_recursive_bindings, module_bindings, resolve_path, same_constructor,
+    insert_recursive_bindings, module_bindings, resolve_path, same_constructor, same_module,
     template_comparison::{resolve_tag, same_template_tag},
     validated_binding,
 };
@@ -160,7 +160,7 @@ fn match_fields<'a, 'src: 'a, T>(
 }
 
 fn match_members<'src>(
-    members: &Option<MemberPatts<'src>>,
+    members: Option<&MemberPatts<'src>>,
     value: &Value<'src>,
     env: &Env<'src>,
     span: Span,
@@ -294,8 +294,8 @@ fn match_signature_branch<'src>(
         compare(&q, &d)
     };
     let constructor_matches = |q: &Value<'src>, d: &Value<'src>| Ok(same_constructor(q, d));
-    let members_match = |q: &Option<MemberPatts<'src>>,
-                         d: &Option<MemberPatts<'src>>|
+    let members_match = |q: Option<&MemberPatts<'src>>,
+                         d: Option<&MemberPatts<'src>>|
      -> Result<bool, Diagnostic> {
         let Some(q) = q else { return Ok(true) };
 
@@ -353,6 +353,13 @@ fn match_signature_branch<'src>(
             same_template_tag(&q, &d)?
         }
         (Patt::FnName(q), Patt::FnName(d)) => paths_match(q, d, constructor_matches)?,
+        (Patt::ModName(q), Patt::ModName(d)) => paths_match(q, d, |q, d| Ok(same_module(q, d)))?,
+        (Patt::Members(a, q), Patt::Members(b, d)) => {
+            (a == b || *a == MemberTarget::Any) && members_match(Some(q), Some(d))?
+        }
+        (Patt::Members(MemberTarget::Any, q), Patt::Struct(d)) => {
+            members_match(Some(q), d.members.as_ref())?
+        }
         (Patt::FnSignature(q), Patt::FnSignature(d))
         | (Patt::Tuple(q), Patt::Tuple(d))
         | (Patt::Array(q), Patt::Array(d)) => match_signature_fields(q, d, env, scope)?,
@@ -365,7 +372,7 @@ fn match_signature_branch<'src>(
                 };
             same_ctor
                 && match_signature_fields(&q.args.value, &d.args.value, env, scope)?
-                && members_match(&q.members, &d.members)?
+                && members_match(q.members.as_ref(), d.members.as_ref())?
         }
         _ => false,
     })
@@ -400,6 +407,20 @@ fn match_patt_branch<'src>(
             match matched {
                 Ok(true) => Some(Ok(vec![])),
                 Ok(false) => None,
+                Err(err) => Some(Err(err)),
+            }
+        }
+        (Patt::Members(target, members), v) => {
+            match (target, v) {
+                (_, Value::Definition(Definition::Module(_))) => {}
+                (MemberTarget::Any, Value::Struct(s)) if builtin::tuple::contents(s).is_none() => {}
+                _ => return None,
+            }
+            match_members(Some(members), v, env, patt.span)
+        }
+        (Patt::ModName(path), v @ Value::Definition(Definition::Module(_))) => {
+            match resolve_path(path, env, patt.span).transpose()? {
+                Ok(expected) => same_module(&expected, v).then(|| Ok(vec![])),
                 Err(err) => Some(Err(err)),
             }
         }
@@ -542,10 +563,9 @@ fn match_patt_branch<'src>(
                     {
                         (s.ctor, s.args.as_ref())
                     }
-                    Value::Definition(Definition::Module(module)) => {
-                        (module.definition().structure().ctor, &[][..])
+                    Value::Prim(prim) if patt.path.is_some() || patt.members.is_none() => {
+                        (DefinitionId::Primitive(prim.prim_type()), &[][..])
                     }
-                    Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..]),
                     _ => return None,
                 };
 
@@ -558,7 +578,7 @@ fn match_patt_branch<'src>(
                 match_fields(&patt.args.value, args, |arg| &arg.value, env)?
             };
 
-            let members = match_members(&patt.members, value, env, patt.args.span)?;
+            let members = match_members(patt.members.as_ref(), value, env, patt.args.span)?;
 
             Some(args.and_then(|mut args| {
                 args.extend(members?);

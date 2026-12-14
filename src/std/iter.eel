@@ -215,8 +215,8 @@ let Iter = fn(fn() as step) {
     let sum = fn() reduce(fn(a, b) { a + b })..unwrap_or(0).;
     let product = fn() reduce(fn(a, b) { a * b })..unwrap_or(1).;
 
-    let collect = fn(_(..) as target) target.from_iter(Iter(step)).;
-    let try_collect = fn(_(..) as target) target.try_from_iter(Iter(step)).;
+    let collect = fn(_ { .. } as target) target.from_iter(Iter(step)).;
+    let try_collect = fn(_ { .. } as target) target.try_from_iter(Iter(step)).;
 
     let sequence = fn(fn(_) as pure) {
         let gather = fn(fn() as pull, acc) case pull(). {

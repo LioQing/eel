@@ -167,25 +167,19 @@ impl Drop for Project {
 }
 
 #[test]
-fn namespaces_keep_fields_and_a_result_while_symbol_imports_skip_the_result() {
+fn imported_modules_require_unit_tails_and_cannot_be_called_or_forced() {
     let project = Project::new();
-    project.write(
-        "list_🦀.eel",
-        "import std.ops.+\n\
-          let nil = fn() unit;\n\
-         let length = fn(xs) case xs { nil() => 0 };\n\
-         length(nil()). + 42",
-    );
-    project.write(
-        "main.eel",
-        "import list_🦀\n\
-         list_🦀.length(list_🦀.nil()). + list_🦀.",
-    );
+    project.write("m.eel", "let value = 42;");
+    project.write("main.eel", "import m.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
-
-    project.write("list_🦀.eel", "let value = 42;\n1.div(0).");
-    project.write("main.eel", "import list_🦀.value\nvalue");
-    assert_exit(&project.run("main.eel"), 42, "", "");
+    for tail in ["42", "1.div(0).", "(fn() unit)()."] {
+        project.write("m.eel", &format!("let value = 42; {tail}"));
+        assert_failure(&project.run("main.eel"), "Module must end");
+    }
+    for expr in ["io()", "io."] {
+        project.write("main.eel", expr);
+        assert_failure(&project.run("main.eel"), "Expected");
+    }
 }
 
 #[test]
@@ -342,7 +336,7 @@ fn grouped_namespace_aliases_are_exposed_and_follow_import_order() {
 #[test]
 fn qualified_template_tags_use_ordinary_namespace_lookup() {
     let project = Project::new();
-    project.write("tags.eel", "let Tag = #(x) Int() as x; missing");
+    project.write("tags.eel", "let Tag = #(x) Int() as x;");
     project.write(
         "main.eel",
         "import tags\nlet T = #(y) Int() as y; case T { #tags.Tag => 42 }",
@@ -386,11 +380,11 @@ fn modules_do_not_capture_callers_or_run_io_on_import() {
 
     project.write(
         "action.eel",
-        "import std.io.print\nlet value = 42;\nprint(value).",
+        "import std.io.print\nlet value = 42;\nlet run = print(value).;",
     );
     project.write("main.eel", "import action.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
-    project.write("main.eel", "import action\naction.");
+    project.write("main.eel", "import action\naction.run");
     assert_success(&project.run("main.eel"), "42\n", "");
 }
 
@@ -429,7 +423,7 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
         "m.eel",
         "import std.io.{ print, return }\n\
          let io_print = print(1).;\n\
-         { let hidden = 42; hidden }",
+         let visible = { let hidden = 42; hidden };",
     );
     project.write(
         "main.eel",
@@ -500,12 +494,7 @@ fn imported_modules_require_an_expression_body() {
     project.write("main.eel", "import m\nunit");
     project.write("child.eel", "unit");
 
-    for body in [
-        "",
-        "import child",
-        "let value = 42",
-        "let { f = fn() unit }",
-    ] {
+    for body in ["", "import child", "let value = 42"] {
         project.write("m.eel", body);
         let output = project.run("main.eel");
         assert_failure(&output, "found end of input");

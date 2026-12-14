@@ -6,7 +6,7 @@ use std::{
 use chumsky::prelude::*;
 
 use crate::lang::{
-    declare::{Env, Prim, Spanned, Value},
+    declare::{Prim, Spanned, Value},
     diagnostic::Diagnostic,
     parse,
 };
@@ -96,7 +96,7 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
     let mut diagnostics = io::stderr().lock();
 
     let mut imports = Imports::new();
-    let expr = match imports.entry(&mut sources, origin, name, unit) {
+    let (expr, env) = match imports.entry(&mut sources, origin, name, unit) {
         Ok(expr) => expr,
         Err(error) => {
             sources
@@ -108,7 +108,7 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
 
     let result = io_action::eval_and_run(
         &expr,
-        Env::new(),
+        env,
         imports.io_constructors(),
         &mut output,
         &mut diagnostics,

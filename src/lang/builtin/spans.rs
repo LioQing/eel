@@ -194,7 +194,7 @@ mod tests {
     ) -> (&'src str, Value<'src>) {
         (
             name,
-            Value::Closure(Closure {
+            Value::Definition(Definition::Function(Closure {
                 name: Some(name),
                 group: Rc::new(RecursionGroup {
                     outer_env: Default::default(),
@@ -208,7 +208,7 @@ mod tests {
                     }]),
                 }),
                 closure_index: 0,
-            }),
+            })),
         )
     }
 

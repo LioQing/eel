@@ -10,11 +10,11 @@ use self::pattern_matching::{match_patt, require_match};
 fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<RecursionGroup<'src>>) {
     for (closure_index, closure_def) in group.closures.iter().enumerate() {
         if let Some(name) = closure_def.rec_name {
-            let closure = Value::Closure(Closure {
+            let closure = Value::Definition(Definition::Function(Closure {
                 name: Some(name),
                 group: Rc::clone(group),
                 closure_index,
-            });
+            }));
             env.insert_mut(name, ValueRef::new(closure));
         }
     }
@@ -287,7 +287,7 @@ fn definition_id<'src>(
 
 fn closure_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
     match value {
-        Value::Closure(closure) => Some(closure.definition().id),
+        Value::Definition(Definition::Function(closure)) => Some(closure.definition().id),
         _ => None,
     }
 }
@@ -311,7 +311,7 @@ fn resolve_path<'src>(
     for field in &path.fields {
         let member = match value.as_ref() {
             Value::Struct(applied) => lookup_field(applied, field, span)?,
-            Value::Module(module) => EvalStack::new()
+            Value::Definition(Definition::Module(module)) => EvalStack::new()
                 .enter(|_| module_field(module, field, span))
                 .finish()?,
             _ => return Ok(None),
@@ -494,7 +494,7 @@ where
         })?;
 
         let name = match callee {
-            Value::Closure(c) => c.name,
+            Value::Definition(Definition::Function(c)) => c.name,
             _ => None,
         };
 
@@ -502,7 +502,7 @@ where
     }
 
     match callee {
-        Value::Closure(closure) => Ok(Value::Struct(
+        Value::Definition(Definition::Function(closure)) => Ok(Value::Struct(
             prepare_closure_call(closure, args, evaluate, call_span, callee_span).await?,
         )),
         Value::Template(value_def) => {
@@ -540,10 +540,6 @@ where
             }
             Ok(value)
         }
-        Value::Module(_) => Err(Diagnostic::new(
-            call_span,
-            format!("Expected a function, but got {callee}. Use `.` to evaluate it"),
-        )),
         Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
             Err(Diagnostic::new(
                 call_span,
@@ -588,7 +584,7 @@ async fn bind_frame<'src>(
             params,
             body,
             self_name,
-        }) => Value::Closure(Closure {
+        }) => Value::Definition(Definition::Function(Closure {
             name: Some(binder.name),
             group: Rc::new(RecursionGroup {
                 outer_env: env.clone(),
@@ -602,11 +598,11 @@ async fn bind_frame<'src>(
                 }]),
             }),
             closure_index: 0,
-        }),
+        })),
         _ => {
             let mut v = eval_child(expr, env.clone()).await?;
             // An alias changes the display and struct name, not the scope.
-            if let Value::Closure(closure) = &mut v {
+            if let Value::Definition(Definition::Function(closure)) = &mut v {
                 closure.name = Some(binder.name);
             }
             v
@@ -771,7 +767,7 @@ async fn primitive_field<'src>(
         Value::Import(import) => import_frame(import, field.span).await?,
         _ => factory.clone(),
     };
-    let Value::Closure(factory) = factory.as_ref() else {
+    let Value::Definition(Definition::Function(factory)) = factory.as_ref() else {
         unreachable!("primitive method factory must be a closure");
     };
     let wrapped = prepare_closure_call(
@@ -785,7 +781,7 @@ async fn primitive_field<'src>(
     lookup_field_frame(&wrapped, field.value, field.span)
         .await?
         // The receiver is a field of the private wrapper, not of the primitive.
-        .filter(|value| matches!(value.as_ref(), Value::Closure(_)))
+        .filter(|value| matches!(value.as_ref(), Value::Definition(Definition::Function(_))))
         .ok_or_else(missing)
 }
 
@@ -883,33 +879,17 @@ async fn eval_frame<'src>(
                         .as_ref()
                         .clone()
                 }
-                Value::Module(module) => {
-                    if let Some(field) = field {
-                        module_field(&module, field.value, field.span)
-                            .await?
-                            .ok_or_else(|| {
-                                Diagnostic::new(
-                                    field.span,
-                                    format!("Struct has no field `{}`", field.value),
-                                )
-                            })?
-                            .as_ref()
-                            .clone()
-                    } else {
-                        let module = module.definition();
-                        env = module_bindings_frame(&module, expr.span).await?.clone();
-                        forced_body = Rc::clone(&module.structure().body);
-                        expr = &forced_body;
-                        // The declarations are already in the initialized environment.
-                        loop {
-                            expr = match &expr.value {
-                                Expr::Let(binding) => &binding.body,
-                                Expr::LetRec(group) => &group.body,
-                                _ => break,
-                            };
-                        }
-                        continue;
-                    }
+                Value::Definition(Definition::Module(module)) if let Some(field) = field => {
+                    module_field(&module, field.value, field.span)
+                        .await?
+                        .ok_or_else(|| {
+                            Diagnostic::new(
+                                field.span,
+                                format!("Struct has no field `{}`", field.value),
+                            )
+                        })?
+                        .as_ref()
+                        .clone()
                 }
                 v => {
                     let span = expr.span;
@@ -923,7 +903,7 @@ async fn eval_frame<'src>(
                 params,
                 body,
                 self_name,
-            }) => Value::Closure(Closure {
+            }) => Value::Definition(Definition::Function(Closure {
                 name: None,
                 group: Rc::new(RecursionGroup {
                     outer_env: env,
@@ -937,7 +917,7 @@ async fn eval_frame<'src>(
                     }]),
                 }),
                 closure_index: 0,
-            }),
+            })),
             Expr::If(If {
                 condition,
                 then_branch,
@@ -1189,7 +1169,7 @@ mod tests {
             ("y", Value::Prim(Prim::Float(3.14))),
             (
                 "id",
-                Value::Closure(Closure {
+                Value::Definition(Definition::Function(Closure {
                     name: Some("id"),
                     group: Rc::new(RecursionGroup {
                         outer_env: Default::default(),
@@ -1203,7 +1183,7 @@ mod tests {
                         }]),
                     }),
                     closure_index: 0,
-                }),
+                })),
             ),
         ]);
 
@@ -1216,7 +1196,7 @@ mod tests {
     #[test]
     fn test_call_closure() {
         let body = Rc::new(Spanned::new(Expr::Var("y"), 8..9));
-        let id = Value::Closure(Closure {
+        let id = Value::Definition(Definition::Function(Closure {
             name: Some("id"),
             group: Rc::new(RecursionGroup {
                 outer_env: Default::default(),
@@ -1230,7 +1210,7 @@ mod tests {
                 }]),
             }),
             closure_index: 0,
-        });
+        }));
         let env = env_from([
             ("x", Value::Prim(Prim::Int(42))),
             ("y", Value::Prim(Prim::Float(3.14))),
@@ -1316,7 +1296,7 @@ mod tests {
         assert_eval(
             expr,
             env.clone(),
-            Value::Closure(Closure {
+            Value::Definition(Definition::Function(Closure {
                 name: None,
                 group: Rc::new(RecursionGroup {
                     outer_env: env,
@@ -1330,7 +1310,7 @@ mod tests {
                     }]),
                 }),
                 closure_index: 0,
-            }),
+            })),
         );
     }
 
@@ -1341,10 +1321,12 @@ mod tests {
             ("y", Value::Prim(Prim::Int(2))),
         ]);
         let function = function(vec![], var("x"));
-        let Value::Closure(first) = eval(&function, env.clone()).unwrap() else {
+        let Value::Definition(Definition::Function(first)) = eval(&function, env.clone()).unwrap()
+        else {
             panic!("expected a closure");
         };
-        let Value::Closure(second) = eval(&function, env.clone()).unwrap() else {
+        let Value::Definition(Definition::Function(second)) = eval(&function, env.clone()).unwrap()
+        else {
             panic!("expected a closure");
         };
         assert!(Rc::ptr_eq(
@@ -1356,7 +1338,8 @@ mod tests {
         assert!(second.group.outer_env.ptr_eq(first));
 
         let shadow = binding("x", int(42), function);
-        let Value::Closure(shadowed) = eval(&shadow, env.clone()).unwrap() else {
+        let Value::Definition(Definition::Function(shadowed)) = eval(&shadow, env.clone()).unwrap()
+        else {
             panic!("expected a closure");
         };
         let shadowed = &shadowed.group.outer_env;
@@ -1391,7 +1374,9 @@ mod tests {
         let env = env_from([("value", value.clone())]);
         let force = evaluate(var("value"));
         for _ in 0..2 {
-            let Value::Closure(closure) = eval(&force, env.clone()).unwrap() else {
+            let Value::Definition(Definition::Function(closure)) =
+                eval(&force, env.clone()).unwrap()
+            else {
                 panic!("expected a closure");
             };
             assert!(closure.group.outer_env.ptr_eq(applied_env));
@@ -1470,7 +1455,7 @@ mod tests {
         assert_eval(
             expr,
             env.clone(),
-            Value::Closure(Closure {
+            Value::Definition(Definition::Function(Closure {
                 name: Some("id"),
                 group: Rc::new(RecursionGroup {
                     outer_env: env,
@@ -1484,7 +1469,7 @@ mod tests {
                     }]),
                 }),
                 closure_index: 0,
-            }),
+            })),
         );
     }
 
@@ -1615,7 +1600,7 @@ mod tests {
 
     #[test]
     fn test_caller_bindings_do_not_replace_lexical_bindings() {
-        let closure = Value::Closure(Closure {
+        let closure = Value::Definition(Definition::Function(Closure {
             name: Some("f"),
             group: Rc::new(RecursionGroup {
                 outer_env: env_from([("x", Value::Prim(Prim::Int(42)))]),
@@ -1629,7 +1614,7 @@ mod tests {
                 }]),
             }),
             closure_index: 0,
-        });
+        }));
         let expr = evaluate(call(var("f"), vec![]));
         assert_eval(
             expr,
@@ -1640,7 +1625,7 @@ mod tests {
 
     #[test]
     fn test_parameters_shadow_captured_bindings() {
-        let closure = Value::Closure(Closure {
+        let closure = Value::Definition(Definition::Function(Closure {
             name: Some("make"),
             group: Rc::new(RecursionGroup {
                 outer_env: env_from([("x", Value::Prim(Prim::Int(99)))]),
@@ -1654,7 +1639,7 @@ mod tests {
                 }]),
             }),
             closure_index: 0,
-        });
+        }));
         let expr = binding(
             "f",
             evaluate(call(var("make"), vec![int(42)])),
@@ -1805,7 +1790,8 @@ mod tests {
         ];
         let mut env = env_from([("base", Value::Prim(Prim::Bool(true)))]);
         bind_rec_group(&bindings, &mut env).unwrap();
-        let Value::Closure(first) = env.get("first").unwrap().as_ref() else {
+        let Value::Definition(Definition::Function(first)) = env.get("first").unwrap().as_ref()
+        else {
             panic!("expected a recursive closure");
         };
         let Value::Template(TemplateValue {
@@ -1857,7 +1843,7 @@ mod tests {
 
     #[test]
     fn test_caller_cannot_supply_missing_lexical_binding() {
-        let closure = Value::Closure(Closure {
+        let closure = Value::Definition(Definition::Function(Closure {
             name: Some("f"),
             group: Rc::new(RecursionGroup {
                 outer_env: Default::default(),
@@ -1871,7 +1857,7 @@ mod tests {
                 }]),
             }),
             closure_index: 0,
-        });
+        }));
         let expr = evaluate(call(var("f"), vec![]));
         assert_eq!(
             eval(

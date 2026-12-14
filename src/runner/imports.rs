@@ -38,7 +38,7 @@ impl<'src> Module<'src> {
     }
 
     fn value(&self) -> ValueRef<'src> {
-        ValueRef::new(Value::Module(self.reference()))
+        ValueRef::new(Value::Definition(Definition::Module(self.reference())))
     }
 
     fn symbol(&self, name: Spanned<&'src str>) -> ValueRef<'src> {
@@ -153,7 +153,7 @@ impl<'src> Imports<'src> {
         origin: SourceOrigin,
         name: String,
         unit: WithImports<'src, Spanned<SyntaxExpr<'src>>>,
-    ) -> Result<Spanned<Expr<'src>>, Diagnostic> {
+    ) -> Result<(Spanned<Expr<'src>>, Env<'src>), Diagnostic> {
         // The entry file can itself be imported. Register its parsed body
         // before resolving any paths so it shares the same constructor IDs.
         let module = self.register_module(origin, name, unit, None);
@@ -165,9 +165,18 @@ impl<'src> Imports<'src> {
                 imported_value(&module, name)?;
             }
         }
-        let span = module.definition.structure().body.span;
-        let namespace = Spanned::new(Expr::Lit(Value::Module(module.reference())), span);
-        Ok(Spanned::new(Expr::Eval(Eval::new(namespace, None)), span))
+        // Entry scripts share initialized declarations with any cyclic imports,
+        // but only the runner evaluates the script's result.
+        let definition = &module.definition;
+        let mut tail = definition.structure().body.as_ref();
+        let env = interp::module_bindings(definition, tail.span)?;
+        loop {
+            tail = match &tail.value {
+                Expr::Let(binding) => &binding.body,
+                Expr::LetRec(group) => &group.body,
+                _ => return Ok((tail.clone(), env.clone())),
+            };
+        }
     }
 
     fn scope_with_prelude(
@@ -557,6 +566,18 @@ impl<'src> Imports<'src> {
             .borrow_mut()
             .take()
             .expect("each module is linked once");
+        let tail = SyntaxExpr::module_tail(&syntax);
+        if module.imported_at.is_some()
+            && !matches!(
+                tail.value,
+                SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit)))
+            )
+        {
+            return Err(Diagnostic::new(
+                tail.span,
+                "Module must end with `unit` or an omitted tail",
+            ));
+        }
         let mut body = fixity::resolve(syntax, &scope.specs);
         if let Some(prepare) = bundled.and_then(|module| module.prepare_body) {
             prepare(&mut body.value);

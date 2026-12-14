@@ -19,7 +19,7 @@ pub mod literal {
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
         let ctor = interp::lookup_binding(env, CTOR, span)?;
-        let Some(Value::Closure(ctor)) = ctor.as_deref() else {
+        let Some(Value::Definition(Definition::Function(ctor))) = ctor.as_deref() else {
             return Err(Diagnostic::new(span, "Array constructor unavailable"));
         };
 
@@ -45,7 +45,9 @@ fn require_backing<'a, 'src>(
 
 pub fn contents<'a, 'src>(applied: &'a Struct<'src>) -> Option<&'a Vector<ValueRef<'src>>> {
     let elements = backing(applied.applied_env.get(DATA))?;
-    let Some(Value::Closure(ctor)) = applied.applied_env.get("Array").map(ValueRef::as_ref) else {
+    let Some(Value::Definition(Definition::Function(ctor))) =
+        applied.applied_env.get("Array").map(ValueRef::as_ref)
+    else {
         return None;
     };
     (applied.ctor == ctor.definition().id).then_some(elements)

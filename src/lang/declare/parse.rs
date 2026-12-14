@@ -781,6 +781,18 @@ mod main {
         LetRec(LetRec<'src, Self>),
     }
 
+    impl<'src> SyntaxExpr<'src> {
+        pub fn module_tail(mut expr: &Spanned<Self>) -> &Spanned<Self> {
+            loop {
+                expr = match &expr.value {
+                    Self::Let(binding) => &binding.body,
+                    Self::LetRec(group) => &group.body,
+                    _ => return expr,
+                };
+            }
+        }
+    }
+
     impl<'src> fmt::Display for SyntaxExpr<'src> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {

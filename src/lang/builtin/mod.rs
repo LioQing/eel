@@ -81,7 +81,7 @@ fn wrap_option<'src>(
         interp::eval_unary_function(&some, value, span)
     } else {
         let none = interp::lookup_binding(env, "none", span)?;
-        let Some(Value::Closure(none)) = none.as_deref() else {
+        let Some(Value::Definition(Definition::Function(none))) = none.as_deref() else {
             return Err(Diagnostic::new(span, "Expected an Option wrapper"));
         };
         let applied = interp::apply_nullary_closure(none, span)?;
@@ -95,7 +95,7 @@ fn closure<'src>(
     params: Vec<Spanned<Patt<'src>>>,
     body: Expr<'src>,
 ) -> Value<'src> {
-    Value::Closure(Closure {
+    Value::Definition(Definition::Function(Closure {
         name: Some(name),
         group: Rc::new(RecursionGroup {
             outer_env: env,
@@ -109,7 +109,7 @@ fn closure<'src>(
             }]),
         }),
         closure_index: 0,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -191,7 +191,7 @@ mod tests {
         let expected = spanned(op(var("a", 0..1), var("+", 2..3), var("b", 4..5)));
         assert_eq!(
             value,
-            Value::Closure(Closure {
+            Value::Definition(Definition::Function(Closure {
                 name: Some("b"),
                 group: Rc::new(RecursionGroup {
                     outer_env: Default::default(),
@@ -205,7 +205,7 @@ mod tests {
                     }]),
                 }),
                 closure_index: 0,
-            })
+            }))
         );
     }
 

@@ -677,7 +677,8 @@ case 1 { Text(..) => false, _ => true }
         let mut session = new_session(&arena);
         assert_result(&mut session, "let { local = fn() 42 } local().", 42);
         expect_diagnostics(&mut session, "local");
-        expect_diagnostics(&mut session, "let x = let { f = fn() 42 }");
+        submit(&mut session, "let x = let { f = fn() 42 }").unwrap();
+        assert_result(&mut session, "case x { unit => 42 }", 42);
     }
 
     #[test]

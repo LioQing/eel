@@ -171,13 +171,18 @@ pub enum NativeValue<'src> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum Definition<'src> {
+    Function(Closure<'src>),
+    Module(ModuleRef<'src>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Value<'src> {
     Prim(Prim),
     PrimCtor(PrimType),
-    Closure(Closure<'src>),
+    Definition(Definition<'src>),
     Template(TemplateValue<'src>),
     Struct(Struct<'src>),
-    Module(ModuleRef<'src>),
     // Only stored in captured environments, never returned to Eel code.
     Import(ImportedSymbol<'src>),
     Native(NativeValue<'src>),
@@ -244,7 +249,9 @@ impl fmt::Display for ValueRef<'_> {
 impl Value<'_> {
     pub fn arity(&self) -> Option<usize> {
         match self {
-            Self::Closure(closure) => Some(closure.definition().params.len()),
+            Self::Definition(Definition::Function(closure)) => {
+                Some(closure.definition().params.len())
+            }
             Self::Template(value) => Some(value.template.params.len()),
             _ => None,
         }
@@ -258,7 +265,7 @@ impl<'src> fmt::Display for Value<'src> {
             Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
             Value::Native(_) => f.write_str("<native value>"),
             Value::Import(import) => write!(f, "<import {}>", import.name.value),
-            Value::Module(module) => {
+            Value::Definition(Definition::Module(module)) => {
                 let definition = module.definition();
                 let body = &definition.structure().body.value;
                 f.write_str("()")?;
@@ -268,7 +275,7 @@ impl<'src> fmt::Display for Value<'src> {
                 Ok(())
             }
             Value::Template(value) => write!(f, "{}", value.template),
-            Value::Closure(closure) => {
+            Value::Definition(Definition::Function(closure)) => {
                 let ClosureDef {
                     rec_name,
                     params,

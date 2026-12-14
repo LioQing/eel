@@ -18,7 +18,7 @@ pub mod literal {
         span: Span,
     ) -> Result<Value<'src>, Diagnostic> {
         let ctor = interp::lookup_binding(env, CTOR, span)?;
-        let Some(Value::Closure(ctor)) = ctor.as_deref() else {
+        let Some(Value::Definition(Definition::Function(ctor))) = ctor.as_deref() else {
             // Core bundled scopes (such as std.opt) load before std.str.
             // Preserve literal text there for diagnostics without importing Str.
             return Ok(Value::Native(NativeValue::Str(text)));
@@ -43,7 +43,9 @@ fn require_backing<'a>(value: Option<&'a ValueRef<'_>>, span: Span) -> Result<&'
 
 pub fn contents<'a>(applied: &'a Struct<'_>) -> Option<&'a str> {
     let text = backing(applied.applied_env.get(DATA))?;
-    let Some(Value::Closure(ctor)) = applied.applied_env.get("Str").map(ValueRef::as_ref) else {
+    let Some(Value::Definition(Definition::Function(ctor))) =
+        applied.applied_env.get("Str").map(ValueRef::as_ref)
+    else {
         return None;
     };
     (applied.ctor == ctor.definition().id).then_some(text)

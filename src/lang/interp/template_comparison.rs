@@ -131,9 +131,10 @@ fn compare_captured_values<'src>(
 ) -> Result<bool, Diagnostic> {
     Ok(match (left, right) {
         (Value::Template(a), Value::Template(b)) => compare_templates(a, b, active)?,
-        (Value::Closure(a), Value::Closure(b)) => {
-            Rc::ptr_eq(&a.group, &b.group) && a.closure_index == b.closure_index
-        }
+        (
+            Value::Definition(Definition::Function(a)),
+            Value::Definition(Definition::Function(b)),
+        ) => Rc::ptr_eq(&a.group, &b.group) && a.closure_index == b.closure_index,
         (Value::Struct(a), Value::Struct(b))
             if a.ctor == b.ctor
                 && let (Some(a), Some(b)) =
@@ -157,7 +158,9 @@ fn compare_captured_values<'src>(
                 (a, b) => a == b,
             }
         }
-        (Value::Module(a), Value::Module(b)) => a == b,
+        (Value::Definition(Definition::Module(a)), Value::Definition(Definition::Module(b))) => {
+            a == b
+        }
         (Value::Prim(a), Value::Prim(b)) => a == b,
         (Value::PrimCtor(a), Value::PrimCtor(b)) => a == b,
         (Value::Native(NativeValue::Array(a)), Value::Native(NativeValue::Array(b))) => {

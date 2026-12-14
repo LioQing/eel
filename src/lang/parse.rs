@@ -970,11 +970,17 @@ pub fn expr_and_item_parsers<
         r#if,
     )));
 
+    let let_body = expr.clone().or(empty().map_with(|_, e| {
+        Spanned::new(
+            SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
+            e.span(),
+        )
+    }));
     let r#let = let_head
         .clone()
         .then(expr.clone())
         .then_ignore(semi.clone())
-        .then(expr.clone())
+        .then(let_body.clone())
         .map(|((patt, init), body)| {
             SyntaxExpr::Let(Let {
                 patt: Box::new(patt),
@@ -1039,7 +1045,7 @@ pub fn expr_and_item_parsers<
 
     let let_rec = let_rec_head
         .clone()
-        .then(expr.clone())
+        .then(let_body)
         .map_with(|(bindings, body), e| {
             Spanned::new(
                 SyntaxExpr::LetRec(LetRec {
@@ -1826,7 +1832,6 @@ mod tests {
             "let { T = #(x) (x, 0)(42) } unit",
             "let { f = fn() { unit } g = fn() unit } unit",
             "let { f = fn() unit, g = fn() unit } unit",
-            "let { f = fn() unit }",
         ] {
             let toks = lex::lexer().parse(src).unwrap();
             let (expr, _) = expr_and_item_parsers();

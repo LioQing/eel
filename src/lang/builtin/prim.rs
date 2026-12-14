@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn test_inequality_rejects_unsupported_values() {
-        let closure = Value::Closure(Closure {
+        let closure = Value::Definition(Definition::Function(Closure {
             name: None,
             group: Rc::new(RecursionGroup {
                 outer_env: Default::default(),
@@ -752,7 +752,7 @@ mod tests {
                 }]),
             }),
             closure_index: 0,
-        });
+        }));
         let args: StructArgs<'_> = Rc::from([
             StructArg {
                 name: Some("a"),

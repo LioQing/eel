@@ -175,7 +175,7 @@ fn match_members<'src>(
 
     let fields = match value {
         Value::Struct(applied) => field_scope(applied),
-        Value::Module(module) => {
+        Value::Definition(Definition::Module(module)) => {
             let module = module.definition();
             module_bindings(&module, span).map(|env| {
                 let names = module
@@ -426,7 +426,7 @@ fn match_patt_branch<'src>(
             }
             Some(Ok(vec![]))
         }
-        (Patt::FnSignature(query), Value::Closure(closure)) => {
+        (Patt::FnSignature(query), Value::Definition(Definition::Function(closure))) => {
             match match_closure_signature(query, closure, env) {
                 Ok(true) => Some(Ok(vec![])),
                 Ok(false) => None,
@@ -542,7 +542,9 @@ fn match_patt_branch<'src>(
                     {
                         (s.ctor, s.args.as_ref())
                     }
-                    Value::Module(module) => (module.definition().structure().ctor, &[][..]),
+                    Value::Definition(Definition::Module(module)) => {
+                        (module.definition().structure().ctor, &[][..])
+                    }
                     Value::Prim(prim) => (DefinitionId::Primitive(prim.prim_type()), &[][..]),
                     _ => return None,
                 };

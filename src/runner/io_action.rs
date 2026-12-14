@@ -21,7 +21,7 @@ impl<'src> IoConstructors<'src> {
     pub fn from_bindings(env: &Env<'src>, span: Span) -> Result<Self, Diagnostic> {
         // Read the actual exported closures from the trusted bundled module.
         let constructor = |name| match env.get(name).map(ValueRef::as_ref) {
-            Some(Value::Closure(closure)) => Ok(closure.definition().id),
+            Some(Value::Definition(Definition::Function(closure))) => Ok(closure.definition().id),
             _ => Err(Diagnostic::new(
                 span,
                 format!("Expected a constructor for `std.io.{name}`"),

@@ -242,6 +242,104 @@ fn dotted_imports_traverse_only_exposed_submodules() {
 }
 
 #[test]
+fn grouped_imports_bind_the_namespace_and_symbols() {
+    let project = Project::new();
+    project.write("library/mod.eel", "import child\nunit");
+    project.write("library/child.eel", "let self = 20;\nlet two = 2;\nunit");
+    project.write(
+        "main.eel",
+        "import library.child.{ ., self, }\nchild.self + self + child.two",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+
+    let imports = "import library.child.{ . as submod, self as submod_self }";
+    let body = "submod.self + submod_self + submod.two";
+    project.write("main.eel", &format!("{imports}\n{body}"));
+    assert_exit(&project.run("main.eel"), 42, "", "");
+    assert_success(&project.repl(&format!("{imports}\n{body}\n")), "42\n", "");
+    for name in ["child", "self"] {
+        project.write("main.eel", &format!("{imports}\n{name}"));
+        assert_failure(
+            &project.run("main.eel"),
+            &format!("Variable `{name}` not found"),
+        );
+    }
+}
+
+#[test]
+fn nested_import_groups_bind_members_relative_to_their_group() {
+    let project = Project::new();
+    project.write("library/mod.eel", "import child\nlet g = 2;\nunit");
+    project.write("library/child/mod.eel", "import inner\nlet f = 20;\nunit");
+    project.write(
+        "library/child/inner.eel",
+        "let value = 18;\nlet two = 2;\nunit",
+    );
+    project.write(
+        "main.eel",
+        "import library.{ child.{ ., f }, g }\nchild.f + f + g",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+
+    assert_success(
+        &project.repl(
+            "import library.{ child.{ f as child_f, inner.{ . as nested } }, \
+             child.inner.{ value as v }, g, }\n\
+             child_f + v + nested.two + g\n",
+        ),
+        "42\n",
+        "",
+    );
+}
+
+#[test]
+fn nested_import_groups_only_follow_exposed_submodules() {
+    let project = Project::new();
+    project.write("library/mod.eel", "let child = 42;\nunit");
+    project.write("library/child.eel", "let f = 42;\nunit");
+    project.write("main.eel", "import library.{ child.{ f } }\nf");
+    assert_failure(&project.run("main.eel"), "Module has no submodule `child`");
+}
+
+#[test]
+fn grouped_namespace_aliases_are_exposed_and_follow_import_order() {
+    let project = Project::new();
+    project.write("public/library/mod.eel", "import child\nunit");
+    project.write("public/library/child.eel", "let f = 42;\nunit");
+    project.write(
+        "public/mod.eel",
+        "import library.{ child.{ . as submod, f as value } }\nunit",
+    );
+    project.write("main.eel", "import public.submod.f\nf");
+    assert_exit(&project.run("main.eel"), 42, "", "");
+    assert_success(
+        &project.repl("import public\npublic.submod.f\nimport public.submod.f\nf\n"),
+        "42\n42\n",
+        "",
+    );
+
+    for (path, message) in [
+        ("public.child.f", "Module has no submodule `child`"),
+        ("public.value", "Module does not export `value`"),
+    ] {
+        project.write("main.eel", &format!("import {path}\nunit"));
+        assert_failure(&project.run("main.eel"), message);
+    }
+
+    project.write("main.eel", "import public.submod.f\nf");
+    project.write(
+        "public/mod.eel",
+        "import library.{ child.{ . as submod }, child.{ f as submod } }\nunit",
+    );
+    assert_failure(&project.run("main.eel"), "Module has no submodule `submod`");
+    project.write(
+        "public/mod.eel",
+        "import library.{ child.{ f as submod }, child.{ . as submod } }\nunit",
+    );
+    assert_exit(&project.run("main.eel"), 42, "", "");
+}
+
+#[test]
 fn qualified_template_tags_use_ordinary_namespace_lookup() {
     let project = Project::new();
     project.write("tags.eel", "let Tag = #(x) Int() as x; missing");
@@ -305,7 +403,7 @@ fn imports_inherit_fixity_in_files_modules_and_the_repl() {
     );
     project.write(
         "library.eel",
-        "import std.ops.+\nimport ops.{ sub, two, div }\nlet result = (40 + 10 sub 3 sub two div 2);\nunit",
+        "import std.ops.+\nimport ops.{ sub as minus, two, div }\nlet result = (40 + 10 minus 3 minus two div 2);\nunit",
     );
     project.write(
         "main.eel",
@@ -316,8 +414,8 @@ fn imports_inherit_fixity_in_files_modules_and_the_repl() {
 
     assert_success(
         &project.repl(
-            "import ops.{ sub, two, div }\n40 + 10 sub 3 sub two div 2\n\
-             let sub = -\n10 sub 3 sub two\n",
+            "import ops.{ sub as minus, two, div }\n40 + 10 minus 3 minus two div 2\n\
+             let minus = -\n10 minus 3 minus two\n",
         ),
         "24\n5\n",
         "",
@@ -377,6 +475,9 @@ fn imports_are_checked_statically_and_only_allowed_before_the_body() {
         "let never_called = fn() { import m.value }\nunit",
         "import m.{}\nunit",
         "import m.{ value,, }\nunit",
+        "import m.{ child.{} }\nunit",
+        "import m.{ . as }\nunit",
+        "import m.{ value as }\nunit",
         "import m.value.",
         "import m.value(42).",
         "import m;; unit",
@@ -386,7 +487,10 @@ fn imports_are_checked_statically_and_only_allowed_before_the_body() {
     }
     project.write("main.eel", "import missing\nio.print(42).");
     assert_failure(&project.run("main.eel"), "Module `missing` not found");
-    project.write("main.eel", "import m.{ value, missing }\nio.print(value).");
+    project.write(
+        "main.eel",
+        "import m.{ value, missing as alias }\nio.print(value).",
+    );
     assert_failure(&project.run("main.eel"), "Module does not export `missing`");
 }
 

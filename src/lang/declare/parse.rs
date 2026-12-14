@@ -12,7 +12,32 @@ pub use patt::*;
 pub struct Import<'src> {
     pub root: Spanned<&'src str>,
     pub tail: Vec<Spanned<&'src str>>,
-    pub symbols: Option<Vec<Spanned<&'src str>>>,
+    pub member: Option<ImportMember<'src>>,
+}
+
+impl<'src> Import<'src> {
+    pub fn binding(&self) -> Spanned<&'src str> {
+        let leaf = self.tail.last().copied().unwrap_or(self.root);
+        match &self.member {
+            Some(member) => member.alias.unwrap_or(match member.target {
+                ImportTarget::Namespace => leaf,
+                ImportTarget::Symbol(name) => name,
+            }),
+            None => leaf,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportMember<'src> {
+    pub target: ImportTarget<'src>,
+    pub alias: Option<Spanned<&'src str>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ImportTarget<'src> {
+    Namespace,
+    Symbol(Spanned<&'src str>),
 }
 
 pub struct WithImports<'src, T> {

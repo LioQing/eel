@@ -489,8 +489,28 @@ use `import m.io_print` and then call `io_print.bind(...)` in your code.
 `import m.io_print.bind` is not an import path.
 
 You can also import a module namespace: `import std.io` binds `io` so you can
-write `io.print(42).`. A module can expose a submodule by importing its
-namespace. For example, `collections/mod.eel` can expose `collections/list.eel`:
+write `io.print(42).`. Inside an import group, `.` imports the namespace under
+the last name in the path. For example, `import std.io.{ ., print }` binds both
+`io` and `print`. Use `as` to rename either kind of group member:
+
+```eel
+import std.io.{ . as console, print as show }
+```
+
+An aliased symbol keeps its original fixity under the new name. Groups can
+nest to import from multiple modules in one declaration:
+
+```eel
+import std.{ io.{ ., print }, opt.{ some, none } }
+```
+
+This binds `io`, `print`, `some`, and `none`. A nested group follows an exposed
+submodule path relative to its enclosing group. It only binds the namespace
+if you include `.` in that group.
+
+A module can expose a submodule by importing its namespace, using the alias
+if given.
+For example, `collections/mod.eel` can expose `collections/list.eel`:
 
 ```eel
 import list

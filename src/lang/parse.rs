@@ -141,6 +141,49 @@ pub fn with_imports<'toks, 'src: 'toks, I, T>(
 where
     I: ValueInput<'toks, Token = Token<'src>, Span = Span>,
 {
+    enum GroupMember<'src> {
+        Binding(ImportMember<'src>),
+        Group {
+            head: Spanned<&'src str>,
+            tail: Vec<Spanned<&'src str>>,
+            members: Vec<GroupMember<'src>>,
+        },
+    }
+
+    // Keep one import per binding so resolving a submodule does not have to
+    // follow paths from unrelated members of the same group.
+    fn expand_group<'src>(
+        root: Spanned<&'src str>,
+        path: &mut Vec<Spanned<&'src str>>,
+        members: Vec<GroupMember<'src>>,
+        span: Span,
+        imports: &mut Vec<Spanned<Import<'src>>>,
+    ) {
+        for member in members {
+            match member {
+                GroupMember::Binding(member) => imports.push(Spanned::new(
+                    Import {
+                        root,
+                        tail: path.clone(),
+                        member: Some(member),
+                    },
+                    span,
+                )),
+                GroupMember::Group {
+                    head,
+                    tail,
+                    members,
+                } => {
+                    let len = path.len();
+                    path.push(head);
+                    path.extend(tail);
+                    expand_group(root, path, members, span, imports);
+                    path.truncate(len);
+                }
+            }
+        }
+    }
+
     let name =
         select! { Token::Ident(name) => name }.map_with(|name, e| Spanned::new(name, e.span()));
 
@@ -167,36 +210,43 @@ where
         .filter(|(dot, name): &(Span, Spanned<_>)| dot.end == name.span.start)
         .map(|(_, name)| name);
 
-    let symbols = name
-        .separated_by(just(Token::Comma))
-        .at_least(1)
-        .allow_trailing()
-        .collect::<Vec<_>>()
-        .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
-        .map_with(|symbols, e| Spanned::new(symbols, e.span()));
+    let binding = just(Token::Dot)
+        .to(ImportTarget::Namespace)
+        .or(name.map(ImportTarget::Symbol))
+        .then(just(Token::As).ignore_then(name).or_not())
+        .map(|(target, alias)| GroupMember::Binding(ImportMember { target, alias }));
 
-    let group = dot
-        .then(symbols)
-        .filter(|(dot, symbols): &(Span, Spanned<_>)| dot.end == symbols.span.start)
-        .map(|(_, symbols)| symbols.value);
+    let tail = component.repeated().collect::<Vec<_>>();
+    let group = recursive(|group| {
+        let nested = name
+            .then(tail.clone())
+            .then(group)
+            .map(|((head, tail), members)| GroupMember::Group {
+                head,
+                tail,
+                members,
+            });
+        let members = nested
+            .or(binding)
+            .separated_by(just(Token::Comma))
+            .at_least(1)
+            .allow_trailing()
+            .collect::<Vec<_>>()
+            .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
+            .map_with(|members, e| Spanned::new(members, e.span()));
+
+        dot.then(members)
+            .filter(|(dot, members): &(Span, Spanned<_>)| dot.end == members.span.start)
+            .map(|(_, members)| members.value)
+    });
 
     let import = just(Token::Import)
         .ignore_then(module)
-        .then(component.repeated().collect::<Vec<_>>())
+        .then(tail)
         .then(group.or_not())
         .then(just(Token::Semicolon).or_not())
-        .map_with(|(((root, tail), symbols), semi), e| {
-            (
-                Spanned::new(
-                    Import {
-                        root,
-                        tail,
-                        symbols,
-                    },
-                    e.span(),
-                ),
-                semi.is_some(),
-            )
+        .map_with(|(path_and_group, semi), e| {
+            (Spanned::new(path_and_group, e.span()), semi.is_some())
         })
         .then(
             any()
@@ -220,9 +270,27 @@ where
 
     import
         .repeated()
-        .collect()
+        .collect::<Vec<_>>()
         .then(body)
-        .map(|(imports, body)| WithImports { imports, body })
+        .map(|(declarations, body)| {
+            let mut imports = Vec::new();
+            for declaration in declarations {
+                let ((root, mut tail), group) = declaration.value;
+                if let Some(members) = group {
+                    expand_group(root, &mut tail, members, declaration.span, &mut imports);
+                } else {
+                    imports.push(Spanned::new(
+                        Import {
+                            root,
+                            tail,
+                            member: None,
+                        },
+                        declaration.span,
+                    ));
+                }
+            }
+            WithImports { imports, body }
+        })
 }
 
 fn template_pattern<'toks, 'src: 'toks, I>(

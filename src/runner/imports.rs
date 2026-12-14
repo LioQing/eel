@@ -51,7 +51,12 @@ impl<'src> Module<'src> {
 
 enum ResolvedImport<'src> {
     Namespace(Spanned<&'src str>, Rc<Module<'src>>),
-    Symbol(Spanned<&'src str>, Rc<Module<'src>>, Option<Fixity>),
+    Symbol {
+        name: Spanned<&'src str>,
+        binding: &'src str,
+        module: Rc<Module<'src>>,
+        fixity: Option<Fixity>,
+    },
 }
 
 fn imported_value<'src>(
@@ -94,13 +99,18 @@ impl<'src> ImportScope<'src> {
                 self.bind(name.value, None, module.value());
                 self.namespaces.insert(name.value, Rc::downgrade(&module));
             }
-            ResolvedImport::Symbol(name, module, fixity) => {
+            ResolvedImport::Symbol {
+                name,
+                binding,
+                module,
+                fixity,
+            } => {
                 let value = if eager {
                     imported_value(&module, name)?
                 } else {
                     module.symbol(name)
                 };
-                self.bind(name.value, fixity, value);
+                self.bind(binding, fixity, value);
             }
         }
         Ok(())
@@ -151,7 +161,7 @@ impl<'src> Imports<'src> {
         let resolved = self.finish_link(sources, resolved)?;
         self.setup_io()?;
         for import in resolved {
-            if let ResolvedImport::Symbol(name, module, _) = import {
+            if let ResolvedImport::Symbol { name, module, .. } = import {
                 imported_value(&module, name)?;
             }
         }
@@ -227,7 +237,7 @@ impl<'src> Imports<'src> {
         let mut resolved = Vec::new();
         let mut active = ActivePaths::new();
         for import in imports {
-            self.resolve_import(sources, import, &mut active, &mut resolved)?;
+            resolved.push(self.resolve_import(sources, import, &mut active)?);
         }
         Ok(resolved)
     }
@@ -237,15 +247,10 @@ impl<'src> Imports<'src> {
         sources: &mut SourceMap<'src>,
         import: &Spanned<Import<'src>>,
         active: &mut ActivePaths<'src>,
-        resolved: &mut Vec<ResolvedImport<'src>>,
-    ) -> Result<(), Diagnostic> {
-        let Import {
-            root,
-            tail,
-            symbols,
-        } = &import.value;
+    ) -> Result<ResolvedImport<'src>, Diagnostic> {
+        let Import { root, tail, member } = &import.value;
         let mut module = self.load(sources, root.value, import.span)?;
-        let (parents, last) = if symbols.is_none() {
+        let (parents, last) = if member.is_none() {
             tail.split_last()
                 .map_or((tail.as_slice(), None), |(last, parents)| {
                     (parents, Some(last))
@@ -263,30 +268,38 @@ impl<'src> Imports<'src> {
             })?;
         }
 
-        let mut symbol = |name: Spanned<&'src str>| -> Result<(), Diagnostic> {
-            let fixity = module.definition.exports.get(name.value).ok_or_else(|| {
+        let binding = import.value.binding();
+        let name = if let Some(member) = member {
+            match member.target {
+                ImportTarget::Namespace => return Ok(ResolvedImport::Namespace(binding, module)),
+                ImportTarget::Symbol(name) => name,
+            }
+        } else if let Some(&last) = last {
+            if let Some(child) = self.child(sources, &module, last, active)? {
+                return Ok(ResolvedImport::Namespace(binding, child));
+            }
+            last
+        } else {
+            return Ok(ResolvedImport::Namespace(binding, module));
+        };
+
+        let fixity = module
+            .definition
+            .exports
+            .get(name.value)
+            .copied()
+            .ok_or_else(|| {
                 Diagnostic::new(
                     name.span,
                     format!("Module does not export `{}`", name.value),
                 )
             })?;
-            resolved.push(ResolvedImport::Symbol(name, Rc::clone(&module), *fixity));
-            Ok(())
-        };
-        if let Some(symbols) = symbols {
-            for &name in symbols {
-                symbol(name)?;
-            }
-        } else if let Some(&last) = last {
-            if let Some(child) = self.child(sources, &module, last, active)? {
-                resolved.push(ResolvedImport::Namespace(last, child));
-            } else {
-                symbol(last)?;
-            }
-        } else {
-            resolved.push(ResolvedImport::Namespace(*root, module));
-        }
-        Ok(())
+        Ok(ResolvedImport::Symbol {
+            name,
+            binding: binding.value,
+            module,
+            fixity,
+        })
     }
 
     fn child(
@@ -305,20 +318,19 @@ impl<'src> Imports<'src> {
 
         // The last explicit import of this name wins, even if it is a symbol.
         // Prelude names never contribute children.
-        let Some(import) = module.imports.iter().rev().find(|import| {
-            let Import {
-                root,
-                tail,
-                symbols,
-            } = &import.value;
-            match symbols {
-                Some(symbols) => symbols.iter().any(|s| s.value == name.value),
-                None => tail.last().unwrap_or(root).value == name.value,
-            }
-        }) else {
+        let Some(import) = module
+            .imports
+            .iter()
+            .rev()
+            .find(|import| import.value.binding().value == name.value)
+        else {
             return Ok(None);
         };
-        if import.value.symbols.is_some() {
+        if let Some(ImportMember {
+            target: ImportTarget::Symbol(_),
+            ..
+        }) = import.value.member
+        {
             return Ok(None);
         }
         let key = (module.body_span.start, name.value);
@@ -328,13 +340,11 @@ impl<'src> Imports<'src> {
                 format!("Circular submodule path for `{}`", name.value),
             ));
         }
-        let mut resolved = Vec::new();
-        let result = self.resolve_import(sources, import, active, &mut resolved);
+        let result = self.resolve_import(sources, import, active);
         active.remove(&key);
-        result?;
-        Ok(match resolved.pop() {
-            Some(ResolvedImport::Namespace(_, child)) => Some(child),
-            _ => None,
+        Ok(match result? {
+            ResolvedImport::Namespace(_, child) => Some(child),
+            ResolvedImport::Symbol { .. } => None,
         })
     }
 

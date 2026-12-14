@@ -1,50 +1,54 @@
-import iter.{ Iter, unfold }
-import opt.{ none, some }
-import res.{ ok, err }
+import iter.Iter
+import opt.Option
+import res.Result
 import templates.{ Integral, Text }
 
-let Str = fn() {
-    let len = fn() __str_len(__str_data).;
-    let is_empty = fn() __str_is_empty(__str_data).;
+let {
+    Str = fn() {
+        let len = fn() __str_len(__str_data).;
+        let is_empty = fn() __str_is_empty(__str_data).;
 
-    let eq = fn(Str() as other) __str_eq(__str_data, other).;
-    let ne = fn(Str() as other) eq(other)..not().;
-    let lt = fn(Str() as other) __str_lt(__str_data, other).;
-    let le = fn(Str() as other) __str_le(__str_data, other).;
-    let gt = fn(Str() as other) __str_gt(__str_data, other).;
-    let ge = fn(Str() as other) __str_ge(__str_data, other).;
+        let eq = fn(Str() as other) __str_eq(__str_data, other).;
+        let ne = fn(Str() as other) eq(other)..not().;
+        let lt = fn(Str() as other) __str_lt(__str_data, other).;
+        let le = fn(Str() as other) __str_le(__str_data, other).;
+        let gt = fn(Str() as other) __str_gt(__str_data, other).;
+        let ge = fn(Str() as other) __str_ge(__str_data, other).;
 
-    let contains = fn(Text(..) as needle) __str_contains(__str_data, needle).;
-    let starts_with = fn(Text(..) as prefix) __str_starts_with(__str_data, prefix).;
-    let ends_with = fn(Text(..) as suffix) __str_ends_with(__str_data, suffix).;
-    let concat = fn(Str() as other) __str_concat(__str_data, other, Str()).;
-    let repeat = fn(Integral(..) as n) __str_repeat(__str_data, n, Str()).;
-    let add = concat;
-    let mul = repeat;
+        let contains = fn(Text(..) as needle) __str_contains(__str_data, needle).;
+        let starts_with = fn(Text(..) as prefix) __str_starts_with(__str_data, prefix).;
+        let ends_with = fn(Text(..) as suffix) __str_ends_with(__str_data, suffix).;
+        let concat = fn(Str() as other) __str_concat(__str_data, other, Str()).;
+        let repeat = fn(Integral(..) as n) __str_repeat(__str_data, n, Str()).;
+        let add = concat;
+        let mul = repeat;
 
-    let push_back = fn(Char() as c) __str_push(__str_data, c, false, Str()).;
-    let push_front = fn(Char() as c) __str_push(__str_data, c, true, Str()).;
+        let push_back = fn(Char() as c) __str_push(__str_data, c, false, Str()).;
+        let push_front = fn(Char() as c) __str_push(__str_data, c, true, Str()).;
 
-    let split_last = fn() __str_split(__str_data, false, Str(), some, none).;
-    let split_first = fn() __str_split(__str_data, true, Str(), some, none).;
+        let split_last = fn() __str_split(__str_data, false, Str(), Option.some, Option.none).;
+        let split_first = fn() __str_split(__str_data, true, Str(), Option.some, Option.none).;
 
-    let get = fn(Integral(..) as n) __str_get(__str_data, n, some, none).;
-    let first = fn() get(0).;
-    let last = fn() __str_last(__str_data, some, none).;
+        let get = fn(Integral(..) as n) __str_get(__str_data, n, Option.some, Option.none).;
+        let first = fn() get(0).;
+        let last = fn() __str_last(__str_data, Option.some, Option.none).;
 
-    let take = fn(Integral(..) as n) __str_slice(__str_data, n, true, Str()).;
-    let drop = fn(Integral(..) as n) __str_slice(__str_data, n, false, Str()).;
+        let take = fn(Integral(..) as n) __str_slice(__str_data, n, true, Str()).;
+        let drop = fn(Integral(..) as n) __str_slice(__str_data, n, false, Str()).;
 
-    let iter = fn() unfold(0u, fn(offset) {
-        __str_iter_next(__str_data, offset, some, none).
-    }).;
-};
+        let iter = fn() Iter.unfold(0u, fn(offset) {
+            __str_iter_next(__str_data, offset, Option.some, Option.none).
+        }).;
+    };
 
-let new = fn() Str();
-let (from_iter, try_from_iter) = {
-    let advance = fn(xs) xs.next()..unwrap_or(unit).;
-    (
-        fn(Iter(_) as cursor) __str_from_iter(cursor, advance, Str()).,
-        fn(Iter(_) as cursor) __str_try_from_iter(cursor, advance, Str(), ok, err).
-    )
-};
+    Str = mod {
+        let new = fn() Str();
+        let (from_iter, try_from_iter) = {
+            let advance = fn(xs) xs.next()..unwrap_or(unit).;
+            (
+                fn(Iter(_) as cursor) __str_from_iter(cursor, advance, Str()).,
+                fn(Iter(_) as cursor) __str_try_from_iter(cursor, advance, Str(), Result.ok, Result.err).
+            )
+        };
+    }
+}

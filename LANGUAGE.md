@@ -14,8 +14,8 @@ after `--`, as in `cargo run -- examples/cons.eel`.
 
 The file runner uses the final value as the exit code. It accepts signed and
 unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
-value, it reports an error and exits with code `1`. Use `io.print(value).`
-to print a value and exit with code `0`.
+value, it reports an error and exits with code `1`. Import `std.io.Io` and use
+`Io.print(value).` to print a value and exit with code `0`.
 
 Call `error("message").` to stop evaluation with a runtime error. When running
 a file, this reports the message and where the error occurred, then exits with
@@ -471,8 +471,13 @@ calls can be chained. The field name must immediately follow the dot, so
 
 ## Modules and imports
 
-The bundled standard library is available through `import std`. Files, user
-modules, and the REPL start with `array`, `io`, `str`, and `tuple` bound to their
+Prefer importing standard-library constructors directly. For example,
+`import std.io.Io` lets you write `Io.print(42).` without naming the module
+at each call. Import any variant constructors you need for patterns separately
+or in the same group.
+
+The library is also available through `import std`. Files, user modules,
+and the REPL start with `array`, `io`, `str`, and `tuple` bound to their
 respective `std` namespaces. The prelude also binds the operators from
 `std.ops` by name. To use the `ops` namespace itself, import it.
 
@@ -482,41 +487,42 @@ The modules `std.io` and `std.ops` do not load the prelude themselves.
 
 Put `import` declarations at the top of the file, before any bindings or
 expressions. Each import may end with a semicolon. Import one symbol with
-`import std.io.print`, or several with
-`import std.io.{ print, return }`. These bind the selected names directly and
+`import std.io.Io`, or several with
+`import std.io.{ Io, Print }`. These bind the selected names directly and
 preserve any `opl` or `opr` declarations. In the REPL, put imports at the
 start of a submission or enter them on their own.
 
 ```eel
-import std.io.{ print, return };
+import std.io.Io;
 
-let x <- return(42).;
-print(x).
+let x <- Io.return(42).;
+Io.print(x).
 ```
 
 Only top-level `let` bindings are exported as symbols, including names
 bound by patterns and recursive `let` groups. Imported symbols aren't
-automatically re-exported. If `m` defines `let io_print = print(1).`,
+automatically re-exported. If `m` defines `let io_print = Io.print(1).`,
 use `import m.io_print` and then call `io_print.bind(...)` in your code.
 `import m.io_print.bind` is not an import path.
 
-You can also import a module namespace: `import std.io` binds `io` so you can
-write `io.print(42).`. Inside an import group, `.` imports the namespace under
-the last name in the path. For example, `import std.io.{ ., print }` binds both
-`io` and `print`. Use `as` to rename either kind of group member:
+Import the module namespace when you want to qualify names. For example,
+`import std.io as console` lets you write `console.Io.print(42).`. Inside an
+import group, `.` imports the namespace under the last name in the path.
+For example, `import std.io.{ ., Io }` binds both `io` and `Io`. Use `as` to
+rename either kind of group member:
 
 ```eel
-import std.io.{ . as console, print as show }
+import std.io.{ . as console, Io as Action }
 ```
 
 An aliased symbol keeps its original fixity under the new name. Groups can
 nest to import from multiple modules in one declaration:
 
 ```eel
-import std.{ io.{ ., print }, opt.{ some, none } }
+import std.{ io.{ ., Io }, opt.{ Option, Some } }
 ```
 
-This binds `io`, `print`, `some`, and `none`. A nested group follows an exposed
+This binds `io`, `Io`, `Option`, and `Some`. A nested group follows an exposed
 submodule path relative to its enclosing group. It only binds the namespace
 if you include `.` in that group.
 
@@ -563,6 +569,22 @@ initialized, evaluation reports a circular initialization error.
 
 Try `cargo run -- examples/imports/main.eel` for a runnable example.
 
+An inline `mod` with the same name as a constructor in a recursive `let`
+group provides associated fields. Access those fields on the constructor,
+not on an instance. For example:
+
+```eel
+let {
+    Counter = fn(n) { let value = n; };
+    Counter = mod { let new = fn() Counter(0); }
+}
+Counter.new()..value
+// 0
+```
+
+Standard-library factories use associated fields. Import the constructor
+and use `Io.print`, for example, rather than importing the field directly.
+
 ## Tuples
 
 Tuples are positional values. `(x, y)` is a pair, `(x,)` is a one-element
@@ -571,9 +593,9 @@ trailing comma is allowed. `f(x, y)` passes two arguments, while `f((x, y))`
 passes one tuple. Tuple elements are evaluated left to right, but a struct
 stored in a tuple is not forced.
 
-Tuple literals construct `std.tuple.Tuple` values. Use `tuple.Tuple() as t`
-to match the constructor, or import `std.tuple.Tuple` and use `Tuple() as t`.
-Calling `tuple.Tuple()` directly constructs an empty tuple, distinct from `unit`.
+Tuple literals construct `std.tuple.Tuple` values. Import `std.tuple.Tuple`
+to match the constructor with `Tuple() as t`. Calling `Tuple()` directly
+constructs an empty tuple, distinct from `unit`.
 
 `t.get(n).` takes a zero-based `int` or `uint` index and returns
 `Option(Some(item))` if present, or `Option(None())` if out of bounds.
@@ -654,22 +676,22 @@ doesn't call the continuation, the pattern is not matched.
 ## Optional values and results
 
 Import `std.opt.{ Option, Some, None }` for values that may be absent.
-Construct them with `Option(Some(value))` or `Option(None())`, or import
-`std.opt.{ some, none }` and use `some(value).` or `none().`.
+Construct them with `Option(Some(value))` or `Option(None())`, or use
+`Option.some(value).` or `Option.none().`.
 
 Import `std.res.{ Result, Ok, Err }` for computations that can fail with a reason.
-Construct them with `Result(Ok(value))` or `Result(Err(reason))`, or import
-`std.res.{ ok, err }` and use `ok(value).` or `err(reason).`.
-Both modules require an explicit import.
+Construct them with `Result(Ok(value))` or `Result(Err(reason))`, or use
+`Result.ok(value).` or `Result.err(reason).`. Both modules require an explicit
+import. Import just `Option` or `Result` if you don't need the variant names.
 
 The wrappers check the variant when constructed, but `Some`, `Ok`, and `Err`
 can hold any value. To check a payload when you use it, match it with a pattern
 such as `Option(Some(Int() as n))`.
 
 ```eel
-import std.opt.{ Option, Some, None, some }
+import std.opt.{ Option, Some, None }
 
-let number = some(21).;
+let number = Option.some(21).;
 let doubled = number.map(fn(n) { n * 2 }).;
 case doubled {
     Option(Some(n)) => n,
@@ -701,19 +723,20 @@ with `cargo run -- examples/result.eel`.
 
 ## Strings
 
-Use `str.Str()` or `str.new().` to construct an empty string. The trailing dot
-evaluates `new` and returns `str.Str()`. The prelude provides the `str`
-namespace; import `std.str.{ Str, new }` to use the names directly. A `Str` is
-an ordinary Eel struct backed by a Rust `String`, not a primitive.
+Import `std.str.Str` to use the constructor directly. `Str()` and
+`Str.new().` both construct an empty string. A `Str` is an ordinary Eel
+struct backed by a Rust `String`, not a primitive.
 
 Double-quoted literals construct a `Str` directly, without an import.
 They accept Unicode text and the escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t`,
 and `\0`.
 
-You can match the constructor through the prelude namespace:
+You can match the imported constructor:
 
 ```eel
-case "Alice" { str.Str() as a => a.len()., x => x }
+import std.str.Str
+
+case "Alice" { Str() as a => a.len()., x => x }
 // 5u
 ```
 
@@ -752,18 +775,20 @@ everything after them. Both accept `int` or `uint` counts and clamp them to
 the range from zero to the string length. None of these methods changes `text`.
 
 `text.iter().` returns a lazy iterator over the string's characters in order,
-equivalent to `std.iter.from(text).`. No import is needed to call the method.
-`str.from_iter(cursor).` and `cursor.collect(str).` build a string from the
+equivalent to `Iter.from(text).`. No import is needed to call `text.iter().`.
+`Str.from_iter(cursor).` and `cursor.collect(Str).` build a string from the
 cursor's `char` values in order. An empty cursor produces `""`; a non-`char`
 item raises an error.
 
-Use `str.try_from_iter(cursor).` or `cursor.try_collect(str).` for input that
-may contain other values. They return `ok(text).` on success, or
-`err("Expected a char from the iterator").` at the first non-`char` item,
+Use `Str.try_from_iter(cursor).` or `cursor.try_collect(Str).` for input that
+may contain other values. They return `Result.ok(text).` on success, or
+`Result.err("Expected a char from the iterator").` at the first non-`char` item,
 without pulling the rest. Runtime errors from the cursor still propagate.
 
 ```eel
-let text = str.Str().push_back('🦀').;
+import std.str.Str
+
+let text = Str().push_back('🦀').;
 let (rest, last) = text.split_last()..unwrap().;
 { (last, text.len()., rest.len().) }
 // ('🦀', 1u, 0u)
@@ -785,10 +810,10 @@ elements and binds `middle` to a new array containing the skipped elements.
 The original array is unchanged. Neither `[]` nor `[..]` matches `unit` or
 a tuple.
 
-Use `array.Array()` or `array.new().` to construct an empty array. The prelude
-provides the `array` namespace; import `std.array.{ Array, new }` to use the
-names directly. As a pattern, `Array()` matches any array, not just an empty
-one. Use `[]` or `items.is_empty().` to test for emptiness.
+Import `std.array.Array` to use the constructor directly. Both `Array()` and
+`Array.new().` construct an empty array. As a pattern, `Array()` matches any
+array, not just an empty one. Use `[]` or `items.is_empty().` to test for
+emptiness.
 
 `items.len().` returns the element count as a `uint`. `items.push_front(value).`
 and `items.push_back(value).` return new arrays with `value` added at the
@@ -818,8 +843,8 @@ everything after them. Both accept `int` or `uint` counts and clamp them to
 the range from zero to the array length. None of these methods changes `items`.
 
 `items.iter().` returns a lazy iterator over the array in order, equivalent to
-`std.iter.from(items).`. No import is needed to call the method.
-`array.from_iter(cursor).` builds an array from the cursor's items in order.
+`Iter.from(items).`. No import is needed to call `items.iter().`.
+`Array.from_iter(cursor).` builds an array from the cursor's items in order.
 
 ```eel
 import std.array.Array
@@ -836,29 +861,29 @@ logarithmic number of nodes rather than copying all elements.
 
 ## Lazy iterators
 
-`import std.iter` gives you immutable iterators. A call to `xs.next().`
-returns `Option(Some((item, rest)))` or `Option(None())`. Continue from `rest`;
-pulling `xs` again repeats the step. Results are not cached.
+`import std.iter.Iter` gives you the immutable iterator constructor. A call to
+`xs.next().` returns `Option(Some((item, rest)))` or `Option(None())`. Continue
+from `rest`; pulling `xs` again repeats the step. Results are not cached.
 
 ```eel
-import std
-import std.iter
-import std.opt.some
+import std.array.Array
+import std.iter.Iter
+import std.opt.Option
 
-let naturals = iter.unfold(0, fn(n) { some((n, n + 1)). }).;
-naturals.map(fn(n) { n * n })..take(5)..collect(std.array).
+let naturals = Iter.unfold(0, fn(n) { Option.some((n, n + 1)). }).;
+naturals.map(fn(n) { n * n })..take(5)..collect(Array).
 // [0, 1, 4, 9, 16]
 ```
 
-Use `empty().`, `once(x).`, `repeat(x).`, `from(xs).`, or `range(start, end).`
-from `std.iter` for common sources. `repeat(x).` yields `x` forever. Use
-`iter.repeat(x)..take(n).` when you need a finite prefix. `from(xs).` calls
+Use `Iter.empty().`, `Iter.once(x).`, `Iter.repeat(x).`, `Iter.from(xs).`, or
+`Iter.range(start, end).` for common sources. `Iter.repeat(x).` yields `x` forever.
+Use `Iter.repeat(x)..take(n).` when you need a finite prefix. `Iter.from(xs).` calls
 `xs.iter().`, so custom structs can provide a zero-argument `iter` function.
 `range` takes signed integers, counts up, and excludes `end`.
 
-For a custom source, `unfold(state, advance).` calls
-`advance(state).` on demand: return `some((item, next_state)).` to yield, or
-`none().` to finish. Use `Iter(step)` directly if the step already returns an
+For a custom source, `Iter.unfold(state, advance).` calls
+`advance(state).` on demand: return `Option.some((item, next_state)).` to yield, or
+`Option.none().` to finish. Use `Iter(step)` directly if the step already returns an
 item paired with an iterator rather than a state value.
 
 `map(f).`, `filter(predicate).`, `flatten().`, `take(n).`, and `drop(n).` wrap a
@@ -886,7 +911,7 @@ Other adapters are lazy too:
   `size` consecutive items, advancing one item per window. `size` must be a
   positive signed or unsigned integer. The full window is buffered before
   `f` runs, so partial windows are never passed to `f` and replaying a window
-  does not pull the source again. Use `window.collect(array).` if you need
+  does not pull the source again. Use `window.collect(Array).` if you need
   an array.
 - `cycle().` restarts the original cursor at exhaustion. An empty cursor
   stays empty.
@@ -907,9 +932,9 @@ respectively.
 with the first item instead of an initial value and returns an option.
 `try_fold(initial, f, pure).` uses each result of `f` through its `bind` and
 calls `pure(acc).` on success. `try_reduce(f, pure).` starts with the first
-item and calls `pure(some(value).).` on success or `pure(none().).` if empty.
-Use the same wrapper for `f` and `pure`, such as `some` for `Option` or `ok`
-for `Result`. Both methods stop at `None` or `Err` without pulling the rest.
+item and calls `pure(Option.some(value).).` on success or `pure(Option.none().).`
+if empty. Use the same wrapper for `f` and `pure`, such as `Option.some` or
+`Result.ok`. Both methods stop at `None` or `Err` without pulling the rest.
 
 `max().`, `min().`, `max_by_key(f).`, and `min_by_key(f).` return the
 selected item as an option. On a tie, max methods choose the last tied item
@@ -919,10 +944,11 @@ and `*` starting with the first item, without coercing numeric types. On
 empty input they return signed integer `0` and `1`, respectively.
 
 `cursor.collect(target).` calls `target.from_iter(cursor).` and returns its
-result. Use `cursor.collect(std.array).` (or `cursor.collect(array).` with the
-prelude) to collect into an array, or `cursor.collect(str).` to collect
-characters into a string. Custom structs can provide their own `from_iter`
-function. Bound infinite sources with `take` before collecting.
+result. Import `std.array.Array` to collect into an array with
+`cursor.collect(Array).`, or `std.str.Str` to collect characters into a
+string with `cursor.collect(Str).`. Custom types can provide a `from_iter`
+function on the constructor or on an instance. Bound infinite sources with
+`take` before collecting.
 
 `cursor.try_collect(target).` calls `target.try_from_iter(cursor).` and returns
 its result. Targets can use this method to report recoverable conversion
@@ -931,8 +957,8 @@ failures. There is no fallback to `from_iter`, and runtime errors aren't caught.
 `cursor.sequence(pure).` runs the `bind` of each item in order, collects the
 values passed to its continuation into an array, and calls `pure(array).`
 when the cursor ends. On an empty cursor it returns `pure([]).`. All items
-must use the same kind of wrapper as `pure`: use `ok` for `Result`, `some`
-for `Option`, or `io.return` for `Io`.
+must use the same kind of wrapper as `pure`: use `Result.ok`, `Option.some`,
+or `Io.return`.
 
 The first pull happens when `sequence` is called. Further pulls happen only
 when the preceding item's `bind` calls its continuation. This stops at the
@@ -941,30 +967,35 @@ pulls until the action runs.
 
 ## I/O actions
 
-`io.print(x).` builds an `Io` action to print `x`. Return the action as the
-result of a file or REPL expression to run it. No extra wrapper is needed:
+Import `std.io.Io` to build I/O actions. `Io.print(x).` builds an action to
+print `x`. Return the action as the result of a file or REPL expression to
+run it. No extra wrapper is needed:
 
-```text
-io.print(6).
+```eel
+import std.io.Io
+
+Io.print(6).
 // Prints 6 and returns unit.
 ```
 
-`io.return(x).` builds an action that yields `x` without doing I/O.
-`io.print(x).` and `io.eprint(x).` write to standard output and standard
+`Io.return(x).` builds an action that yields `x` without doing I/O.
+`Io.print(x).` and `Io.eprint(x).` write to standard output and standard
 error, respectively, and yield `unit`.
 
 `first.bind(next).` builds an action that runs `first`, passes its result to
 the unary function `next`, then runs the `Io` action that `next` returns.
-For example, `io.return(6)..bind(io.print).` prints `6`. The first dot
+For example, `Io.return(6)..bind(Io.print).` prints `6`. The first dot
 after `return(6)` evaluates that call, and the second accesses `bind`.
 
 Use `let x <- action;` to name the result for the rest of the expression:
 
-```text
-let x <- io.return(20).;
-let y <- io.return(x + 2).;
-let _ <- io.print(y).;
-io.return(x + y).
+```eel
+import std.io.Io
+
+let x <- Io.return(20).;
+let y <- Io.return(x + 2).;
+let _ <- Io.print(y).;
+Io.return(x + y).
 // Prints 22 and returns 42.
 ```
 

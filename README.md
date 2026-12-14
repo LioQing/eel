@@ -75,8 +75,13 @@ cargo run -- examples/cons.eel
 ```
 
 In a file, the final integer sets the exit code (`0` to `255`); `unit`
-means success. To print a result, end the file with an action such as
-`io.print(42).`.
+means success. To print a result, import `Io` directly and return a print action:
+
+```eel
+import std.io.Io
+
+Io.print(42).
+```
 
 ## Where the idea came from
 

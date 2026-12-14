@@ -1,4 +1,4 @@
-import opt.{ none, some }
+import opt.Option
 import str.{ Str }
 import templates.Integral
 
@@ -32,7 +32,7 @@ let {
         let is_whitespace = fn() __prim_is_whitespace(value).;
         let is_alphabetic = fn() __prim_is_alphabetic(value).;
         let is_ascii_digit = fn() __prim_is_ascii_digit(value).;
-        let to_digit = fn(Integral(..) as radix) __prim_to_digit(value, radix, some, none).;
+        let to_digit = fn(Integral(..) as radix) __prim_to_digit(value, radix, Option.some, Option.none).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
@@ -91,10 +91,10 @@ let {
         let abs = fn() __prim_abs(value).;
         let signum = fn() __prim_signum(value).;
         let rem_euclid = fn(Int() as divisor) __prim_rem_euclid(value, divisor).;
-        let checked_add = fn(Int() as b) __prim_checked_add(value, b, some, none).;
-        let checked_sub = fn(Int() as b) __prim_checked_sub(value, b, some, none).;
-        let checked_mul = fn(Int() as b) __prim_checked_mul(value, b, some, none).;
-        let checked_div = fn(Int() as b) __prim_checked_div(value, b, some, none).;
+        let checked_add = fn(Int() as b) __prim_checked_add(value, b, Option.some, Option.none).;
+        let checked_sub = fn(Int() as b) __prim_checked_sub(value, b, Option.some, Option.none).;
+        let checked_mul = fn(Int() as b) __prim_checked_mul(value, b, Option.some, Option.none).;
+        let checked_div = fn(Int() as b) __prim_checked_div(value, b, Option.some, Option.none).;
         let min = fn(Int() as b) __prim_min(value, b).;
         let max = fn(Int() as b) __prim_max(value, b).;
         let clamp = fn(Int() as min, Int() as max) __prim_clamp(value, min, max).;
@@ -123,10 +123,10 @@ let {
         let shl = fn(Integral(..) as b) __prim_shl(value, b).;
         let shr = fn(Integral(..) as b) __prim_shr(value, b).;
         let complement = fn() __prim_complement(value).;
-        let checked_add = fn(Uint() as b) __prim_checked_add(value, b, some, none).;
-        let checked_sub = fn(Uint() as b) __prim_checked_sub(value, b, some, none).;
-        let checked_mul = fn(Uint() as b) __prim_checked_mul(value, b, some, none).;
-        let checked_div = fn(Uint() as b) __prim_checked_div(value, b, some, none).;
+        let checked_add = fn(Uint() as b) __prim_checked_add(value, b, Option.some, Option.none).;
+        let checked_sub = fn(Uint() as b) __prim_checked_sub(value, b, Option.some, Option.none).;
+        let checked_mul = fn(Uint() as b) __prim_checked_mul(value, b, Option.some, Option.none).;
+        let checked_div = fn(Uint() as b) __prim_checked_div(value, b, Option.some, Option.none).;
         let min = fn(Uint() as b) __prim_min(value, b).;
         let max = fn(Uint() as b) __prim_max(value, b).;
         let clamp = fn(Uint() as min, Uint() as max) __prim_clamp(value, min, max).;

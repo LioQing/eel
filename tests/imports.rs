@@ -44,9 +44,9 @@ impl Project {
 #[test]
 fn bundled_io_is_available_by_default_without_global_exports() {
     let project = Project::new();
-    project.write("main.eel", "io.print(42).");
+    project.write("main.eel", "io.Io.print(42).");
     assert_success(&project.run("main.eel"), "42\n", "");
-    assert_success(&project.repl("io.print(42).\n"), "42\nunit\n", "");
+    assert_success(&project.repl("io.Io.print(42).\n"), "42\nunit\n", "");
 
     for name in ["print", "Io", "bind", "Print"] {
         project.write("main.eel", name);
@@ -78,7 +78,10 @@ fn prelude_imports_operators_but_not_the_ops_namespace() {
 fn imported_modules_have_their_own_private_prelude() {
     let project = Project::new();
     project.write("library/mod.eel", "import producer\nunit");
-    project.write("library/producer.eel", "let plan = io.print(2 + 4 * 10).;");
+    project.write(
+        "library/producer.eel",
+        "let plan = io.Io.print(2 + 4 * 10).;",
+    );
     project.write("main.eel", "import library.producer.plan\nplan");
     assert_success(&project.run("main.eel"), "42\n", "");
     assert_success(
@@ -126,16 +129,26 @@ fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
     let project = Project::new();
     project.write(
         "producer.eel",
-        "import std.io.print\nlet plan = print(42).;",
+        "import std.io.Io\nlet plan = Io.print(42).;",
     );
     let source = "import producer.plan\nlet (Io, Print) = (io.Io, io.Print);\ncase plan { Io(Print(x)) => x }";
     project.write("main.eel", source);
     assert_exit(&project.run("main.eel"), 42, "", "");
 
     assert_success(
-        &project.repl("import std.io.{Io, Print, print}\ncase print(42). { Io(Print(x)) => x }\n"),
+        &project.repl("import std.io.{ Io, Print }\ncase Io.print(42). { Io(Print(x)) => x }\n"),
         "42\n",
         "",
+    );
+}
+
+#[test]
+fn a_factory_must_be_accessed_through_its_constructor() {
+    let project = Project::new();
+    project.write("main.eel", "import std.str.from_iter\nunit");
+    assert_failure(
+        &project.run("main.eel"),
+        "Module does not export `from_iter`",
     );
 }
 
@@ -388,7 +401,7 @@ fn modules_do_not_capture_callers_or_run_io_on_import() {
 
     project.write(
         "action.eel",
-        "import std.io.print\nlet value = 42;\nlet run = print(value).;",
+        "import std.io.Io\nlet value = 42;\nlet run = Io.print(value).;",
     );
     project.write("main.eel", "import action.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -429,14 +442,14 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
     let project = Project::new();
     project.write(
         "m.eel",
-        "import std.io.{ print, return }\n\
-         let io_print = print(1).;\n\
+        "import std.io.Io\n\
+         let io_print = Io.print(1).;\n\
          let visible = { let hidden = 42; hidden };",
     );
     project.write(
         "main.eel",
-        "import std.io.return\n\
-         import m.io_print let io_next = io_print.bind(fn(_) { return(42). }).;\nio_next",
+        "import std.io.Io\n\
+         import m.io_print let io_next = io_print.bind(fn(_) { Io.return(42). }).;\nio_next",
     );
     assert_exit(&project.run("main.eel"), 42, "1\n", "");
 
@@ -444,7 +457,7 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
         ("m.io_print.bind", "Module has no submodule `io_print`"),
         ("m.io_print.{ bind }", "Module has no submodule `io_print`"),
         ("m.hidden", "Module does not export `hidden`"),
-        ("m.print", "Module does not export `print`"),
+        ("m.Io", "Module does not export `Io`"),
     ] {
         project.write("main.eel", &format!("import {path}\nunit"));
         assert_failure(&project.run("main.eel"), message);
@@ -487,11 +500,11 @@ fn imports_are_checked_statically_and_only_allowed_before_the_body() {
         project.write("main.eel", source);
         assert_failure(&project.run("main.eel"), "Parsing failed");
     }
-    project.write("main.eel", "import missing\nio.print(42).");
+    project.write("main.eel", "import missing\nio.Io.print(42).");
     assert_failure(&project.run("main.eel"), "Module `missing` not found");
     project.write(
         "main.eel",
-        "import m.{ value, missing as alias }\nio.print(value).",
+        "import m.{ value, missing as alias }\nio.Io.print(value).",
     );
     assert_failure(&project.run("main.eel"), "Module does not export `missing`");
 }
@@ -613,7 +626,7 @@ fn circular_initializers_fail_when_their_values_are_requested() {
     project.write("main.eel", "import a\n42");
     assert_exit(&project.run("main.eel"), 42, "", "");
 
-    project.write("main.eel", "import a.value\nio.print(value).");
+    project.write("main.eel", "import a.value\nio.Io.print(value).");
     let output = project.run("main.eel");
     assert_failure(&output, "Circular module initialization");
     assert!(output.stdout.is_empty());
@@ -627,7 +640,7 @@ fn imports_in_a_cycle_are_still_checked_before_evaluation() {
     let project = Project::new();
     project.write("a.eel", "import b\nunit");
     project.write("b.eel", "import a.missing\nunit");
-    project.write("main.eel", "import a\nio.print(42).");
+    project.write("main.eel", "import a\nio.Io.print(42).");
     let output = project.run("main.eel");
     assert_failure(&output, "Module does not export `missing`");
     assert!(output.stdout.is_empty());
@@ -665,7 +678,7 @@ fn repl_keeps_imports_for_later_submissions_and_io_actions() {
         "import first\n\
          let xs = first.nil()\n\
          import second.value;\n\
-         let x <- io.return(first.value(xs).).; io.return(x + value).\n\
+         let x <- io.Io.return(first.value(xs).).; io.Io.return(x + value).\n\
          first.value(xs). + it\n",
     );
     assert_success(&output, "42\n62\n", "");

@@ -66,8 +66,10 @@ let {
         };
 
         variant
+    };
+
+    Result = mod {
+        let ok = fn(value) Result(Ok(value));
+        let err = fn(reason) Result(Err(reason));
     }
 }
-
-let ok = fn(value) Result(Ok(value));
-let err = fn(reason) Result(Err(reason));

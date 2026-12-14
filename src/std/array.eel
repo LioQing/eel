@@ -1,51 +1,55 @@
-import iter.{ Iter, unfold }
-import opt.{ none, some }
+import iter.Iter
+import opt.Option
 import templates.Integral
 
-let Array = fn() {
-    let len = fn() __array_len(__array_data).;
-    let is_empty = fn() __array_is_empty(__array_data).;
+let {
+    Array = fn() {
+        let len = fn() __array_len(__array_data).;
+        let is_empty = fn() __array_is_empty(__array_data).;
 
-    let concat = fn(Array() as other) __array_concat(__array_data, other, Array()).;
-    let repeat = fn(Integral(..) as n) __array_repeat(__array_data, n, Array()).;
-    let add = concat;
-    let mul = repeat;
+        let concat = fn(Array() as other) __array_concat(__array_data, other, Array()).;
+        let repeat = fn(Integral(..) as n) __array_repeat(__array_data, n, Array()).;
+        let add = concat;
+        let mul = repeat;
 
-    let push_back = fn(value) __array_push(__array_data, value, false, Array()).;
-    let push_front = fn(value) __array_push(__array_data, value, true, Array()).;
+        let push_back = fn(value) __array_push(__array_data, value, false, Array()).;
+        let push_front = fn(value) __array_push(__array_data, value, true, Array()).;
 
-    let split_last = fn() __array_split(__array_data, false, Array(), some, none).;
-    let split_first = fn() __array_split(__array_data, true, Array(), some, none).;
+        let split_last = fn() __array_split(__array_data, false, Array(), Option.some, Option.none).;
+        let split_first = fn() __array_split(__array_data, true, Array(), Option.some, Option.none).;
 
-    let get = fn(Integral(..) as n) __array_get(__array_data, n, some, none).;
-    let first = fn() get(0).;
-    let last = fn() __array_last(__array_data, some, none).;
+        let get = fn(Integral(..) as n) __array_get(__array_data, n, Option.some, Option.none).;
+        let first = fn() get(0).;
+        let last = fn() __array_last(__array_data, Option.some, Option.none).;
 
-    let eq = fn(Array() as other) {
-        let length = len().;
-        if length != other.len(). { false } else {
-            let other_get = other.get;
-            let compare_at = fn(i) {
-                if i == length { true } else {
-                    if get(i)..unwrap(). == other_get(i)..unwrap(). {
-                        compare_at(i + 1u).
-                    } else { false }
-                }
-            };
-            compare_at(0u).
-        }
+        let eq = fn(Array() as other) {
+            let length = len().;
+            if length != other.len(). { false } else {
+                let other_get = other.get;
+                let compare_at = fn(i) {
+                    if i == length { true } else {
+                        if get(i)..unwrap(). == other_get(i)..unwrap(). {
+                            compare_at(i + 1u).
+                        } else { false }
+                    }
+                };
+                compare_at(0u).
+            }
+        };
+        let ne = fn(Array() as other) eq(other)..not().;
+
+        let take = fn(Integral(..) as n) __array_slice(__array_data, n, true, Array()).;
+        let drop = fn(Integral(..) as n) __array_slice(__array_data, n, false, Array()).;
+
+        let iter = fn() Iter.unfold(0u, fn(i) {
+            get(i)..map(fn(x) { (x, i + 1u) }).
+        }).;
+
+        let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
     };
-    let ne = fn(Array() as other) eq(other)..not().;
 
-    let take = fn(Integral(..) as n) __array_slice(__array_data, n, true, Array()).;
-    let drop = fn(Integral(..) as n) __array_slice(__array_data, n, false, Array()).;
-
-    let iter = fn() unfold(0u, fn(i) {
-        get(i)..map(fn(x) { (x, i + 1u) }).
-    }).;
-
-    let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
-};
-
-let new = fn() Array();
-let from_iter = fn(Iter(_) as cursor) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
+    Array = mod {
+        let new = fn() Array();
+        let from_iter = fn(Iter(_) as cursor) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
+    }
+}

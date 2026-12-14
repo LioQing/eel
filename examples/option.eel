@@ -1,8 +1,9 @@
-import std.opt.{ some, none }
+import std.io.Io
+import std.opt.Option
 
 let find_score = fn(player) case player {
-    "Alice" => some(21).,
-    _ => none().
+    "Alice" => Option.some(21).,
+    _ => Option.none().
 };
 
 let double_score = fn(player) {
@@ -13,8 +14,8 @@ let double_score = fn(player) {
 let found = double_score("Alice").;
 let missing = double_score("Bob").;
 
-let _ <- io.print(found.unwrap_or(0).).;
+let _ <- Io.print(found.unwrap_or(0).).;
 // 42
 
-io.print(missing.unwrap_or(0).).
+Io.print(missing.unwrap_or(0).).
 // 0

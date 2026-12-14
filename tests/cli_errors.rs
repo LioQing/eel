@@ -22,7 +22,7 @@ fn test_removed_standard_library_flags_are_rejected() {
 
 #[test]
 fn test_extra_file_argument_fails_before_evaluation() {
-    let file = SourceFile::new("io.print(99).");
+    let file = SourceFile::new("io.Io.print(99).");
     let output = cli().arg(&file.0).arg("unexpected").output().unwrap();
     assert_failure(&output, "Expected exactly one file argument");
 }
@@ -53,9 +53,9 @@ fn test_non_utf8_source_fails_without_panicking() {
 #[test]
 fn test_lex_error_prevents_all_program_execution() {
     for source in [
-        "io.print(123456789)..bind(fn(_) { io.return(9223372036854775808). }).",
-        "let x = 9223372036854775808 io.print(123456789).",
-        "io.eprint(123456789)..bind(fn(_) { io.return(-9223372036854775809). }).",
+        "io.Io.print(123456789)..bind(fn(_) { io.Io.return(9223372036854775808). }).",
+        "let x = 9223372036854775808 io.Io.print(123456789).",
+        "io.Io.eprint(123456789)..bind(fn(_) { io.Io.return(-9223372036854775809). }).",
     ] {
         let file = SourceFile::new(source);
         let output = file.run();
@@ -87,7 +87,7 @@ fn test_empty_source_fails() {
 
 #[test]
 fn test_recovered_ast_is_not_evaluated() {
-    let file = SourceFile::new("io.print(99)..bind(fn(_) { let x = }).");
+    let file = SourceFile::new("io.Io.print(99)..bind(fn(_) { let x = }).");
     let output = file.run();
     assert_failure(&output, "Parsing failed");
     assert_source_diagnostic(&output, &file.0);
@@ -104,7 +104,7 @@ fn test_runtime_error_fails_with_source_diagnostic() {
 #[test]
 fn test_explicit_error_aborts_the_rest_of_the_program() {
     let file =
-        SourceFile::new("let message = \"stop here\";\nlet _ = error(message).;\nio.print(42).");
+        SourceFile::new("let message = \"stop here\";\nlet _ = error(message).;\nio.Io.print(42).");
     let output = file.run();
     assert_failure(&output, "stop here");
     assert_source_diagnostic(&output, &file.0);
@@ -116,7 +116,7 @@ fn test_file_result_sets_exit_code_without_printing() {
         ("0", 0),
         ("255", 255),
         ("255u", 255),
-        ("io.return(42u).", 42),
+        ("io.Io.return(42u).", 42),
         ("unit", 0),
         ("let value = 42;", 0),
         ("let { value = fn() 42 }", 0),
@@ -142,12 +142,12 @@ fn test_invalid_exit_codes_have_source_diagnostics() {
 
 #[test]
 fn test_success_preserves_program_output() {
-    let output = SourceFile::new("io.print(99)..bind(fn(_) { io.return(42). }).").run();
+    let output = SourceFile::new("io.Io.print(99)..bind(fn(_) { io.Io.return(42). }).").run();
     assert_exit(&output, 42, "99\n", "");
 }
 
 #[test]
 fn test_stderr_program_output_does_not_count_as_failure() {
-    let output = SourceFile::new("io.eprint(99)..bind(fn(_) { io.return(0). }).").run();
+    let output = SourceFile::new("io.Io.eprint(99)..bind(fn(_) { io.Io.return(0). }).").run();
     assert_success(&output, "", "99\n");
 }

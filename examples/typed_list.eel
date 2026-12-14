@@ -1,4 +1,7 @@
 // A list that carries and enforces its element template at runtime.
+
+import std.io.Io
+
 let {
     // T(..) checks the head; #T checks the tail's element template.
     List = fn(T, Nil() + Cons(T(..), List(#T, ..))) unit;
@@ -28,13 +31,13 @@ let scalars = List(Scalar, Cons(1, List(AlsoScalar, Cons(true, List(Scalar, Nil(
 // List(Integer, Cons(true, List(Integer, Nil()))) // Rejected: the head is not an Int.
 // List(Integer, Cons(1, List(Boolean, Nil())))    // Rejected: the tail has a different tag.
 
-let _ <- io.print(length(integers).).;
+let _ <- Io.print(length(integers).).;
 // 3
 
-let _ <- io.print(length(booleans).).;
+let _ <- Io.print(length(booleans).).;
 // 1
 
-let _ <- io.print(length(scalars).).;
+let _ <- Io.print(length(scalars).).;
 // 2
 
-io.return(0).
+Io.return(0).

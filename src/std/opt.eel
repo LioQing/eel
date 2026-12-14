@@ -62,8 +62,10 @@ let {
         };
 
         variant
+    };
+
+    Option = mod {
+        let some = fn(value) Option(Some(value));
+        let none = fn() Option(None());
     }
 }
-
-let some = fn(value) Option(Some(value));
-let none = fn() Option(None());

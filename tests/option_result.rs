@@ -6,14 +6,14 @@ use common::{SourceFile, assert_exit, assert_failure};
 fn option_preserves_absence_and_recovers_lazily() {
     let source = SourceFile::new(
         "
-        import std.opt.{ some, none }
+        import std.opt.Option
 
-        let missing = none().;
+        let missing = Option.none().;
         let skipped = {
             let (x, y) <- missing;
             error(\"absent binding ran its continuation\").
         };
-        let recovered = skipped.or_else(fn() some(42).).;
+        let recovered = skipped.or_else(fn() Option.some(42).).;
         let filtered = recovered.filter(fn(n) n.eq(42).).;
         let discarded = filtered.filter(fn(_) false).;
 
@@ -31,12 +31,12 @@ fn option_preserves_absence_and_recovers_lazily() {
 fn result_preserves_and_transforms_errors() {
     let source = SourceFile::new(
         "
-        import std.res.{ ok, err }
+        import std.res.Result
 
-        let failed = err(40).;
+        let failed = Result.err(40).;
         let skipped = failed.map(fn(_) error(\"map ran on Err\").).;
         let mapped = skipped.map_err(fn(n) n.add(2).).;
-        let recovered = mapped.or_else(fn(n) ok(n).).;
+        let recovered = mapped.or_else(fn(n) Result.ok(n).).;
         let preserved = recovered.map_err(fn(_) error(\"map_err ran on Ok\").).;
 
         if mapped.is_err(). {
@@ -83,13 +83,13 @@ fn map_rejects_wrong_callback_arity_at_application() {
 fn map_can_change_payload_types_and_skips_absence_and_errors() {
     let source = SourceFile::new(
         "
-        import std.opt.{ Option, Some, None, some, none }
-        import std.res.{ Result, Ok, Err, ok, err }
+        import std.opt.{ Option, Some, None }
+        import std.res.{ Result, Ok, Err }
 
-        let present = some(20)..map(fn(n) (n, true)).;
-        let missing = none()..map(fn(_) error(\"map ran on None\").).;
-        let success = ok('x')..map(fn(_) 22).;
-        let failure = err(true)..map(fn(_) error(\"map ran on Err\").).;
+        let present = Option.some(20)..map(fn(n) (n, true)).;
+        let missing = Option.none()..map(fn(_) error(\"map ran on None\").).;
+        let success = Result.ok('x')..map(fn(_) 22).;
+        let failure = Result.err(true)..map(fn(_) error(\"map ran on Err\").).;
         case (present, missing, success, failure) {
             (Option(Some((Int() as a, true))), Option(None()),
              Result(Ok(Int() as b)), Result(Err(true))) => a + b

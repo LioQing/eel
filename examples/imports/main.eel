@@ -1,5 +1,6 @@
 import collections.cons.{ cons, nil, length }
+import std.io.Io
 
 let xs = cons(1, cons(2, nil()));
 
-io.print(length(xs).).
+Io.print(length(xs).).

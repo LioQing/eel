@@ -25,7 +25,7 @@ fn prints_string_contents_with_quotes_and_escapes() {
     let source = SourceFile::new(
         r#"
         let Str = fn() unit;
-        io.print(("🦀\"".push_back('\n')., str.new()., Str())).
+        io.Io.print(("🦀\"".push_back('\n')., str.Str.new()., Str())).
         "#,
     );
     assert_exit(&source.run(), 0, "(\"🦀\\\"\\n\", \"\", Str())\n", "");
@@ -35,10 +35,10 @@ fn prints_string_contents_with_quotes_and_escapes() {
 fn str_splits_unicode_scalars_without_mutating() {
     let source = SourceFile::new(
         r#"
-        import std.str.{ Str, new }
+        import std.str.Str
         import std.opt.{ Option, Some, None }
 
-        let empty = new().;
+        let empty = Str.new().;
         let single = empty.push_back('🦀').;
         let text = single.push_front('é').;
         let Option(Some(tuple.Tuple() as pair)) = text.split_last().;
@@ -79,7 +79,7 @@ fn str_checks_emptiness_and_searches_for_chars_and_substrings() {
     let source = SourceFile::new(
         r#"
         let text = "é🦀z";
-        let (true, false) = (str.new()..is_empty()., text.is_empty().);
+        let (true, false) = (str.Str.new()..is_empty()., text.is_empty().);
         let (true, true, false, false) =
             (text.contains('🦀')., text.contains("🦀z")., text.contains('a')., text.contains("éz").);
         let (true, true, false) =
@@ -99,7 +99,7 @@ fn str_concat_returns_a_new_string() {
     let source = SourceFile::new(
         r#"
         let left = "é";
-        let right = str.new()..push_back('🦀').;
+        let right = str.Str.new()..push_back('🦀').;
         let joined = left.concat(right).;
         let ("é🦀", "é", "🦀", "é🦀", "é🦀") =
             (joined, left, right, "".concat(joined)., joined.concat("").);
@@ -154,15 +154,15 @@ fn str_repeat_rejects_non_integer_counts_and_oversized_results() {
 fn str_iter_yields_unicode_scalars_in_order_and_replays() {
     let source = SourceFile::new(
         r#"
-        import std.iter.from
+        import std.iter.Iter
         import std.opt.{ Option, Some, None }
 
         let cursor = "é🦀a\r\n".iter().;
         let Option(Some(('é', tail))) = cursor.next().;
-        let ['🦀', 'a', '\r', '\n'] = tail.collect(array).;
-        let ['é', '🦀', 'a', '\r', '\n'] = cursor.collect(array).;
-        let Option(None()) = str.new()..iter()..next().;
-        let ['z'] = from("z")..collect(array).;
+        let ['🦀', 'a', '\r', '\n'] = tail.collect(array.Array).;
+        let ['é', '🦀', 'a', '\r', '\n'] = cursor.collect(array.Array).;
+        let Option(None()) = str.Str.new()..iter()..next().;
+        let ['z'] = Iter.from("z")..collect(array.Array).;
         42
         "#,
     );
@@ -173,11 +173,13 @@ fn str_iter_yields_unicode_scalars_in_order_and_replays() {
 fn str_from_iter_collects_characters_in_order() {
     let source = SourceFile::new(
         r#"
-        import std.str.from_iter
+        import std
+        import std.str.Str
 
-        let "é🦀a\n" = "é🦀a\n".iter()..collect(str).;
-        let "🦀é" = from_iter(['🦀', 'é'].iter().).;
-        let "" = [].iter()..collect(str).;
+        let "" = std.str.Str.new().;
+        let "é🦀a\n" = "é🦀a\n".iter()..collect(str.Str).;
+        let "🦀é" = Str.from_iter(['🦀', 'é'].iter().).;
+        let "" = [].iter()..collect(str.Str).;
         42
         "#,
     );
@@ -189,11 +191,11 @@ fn str_from_iter_stops_at_a_non_char() {
     let source = SourceFile::new(
         r#"
         import std.iter.Iter
-        import std.opt.some
+        import std.opt.Option
 
         let tail = Iter(fn() { error("pulled past the invalid item"). });
-        let cursor = Iter(fn() some((unit, tail)).);
-        cursor.collect(str).
+        let cursor = Iter(fn() Option.some((unit, tail)).);
+        cursor.collect(str.Str).
         "#,
     );
     assert_failure(&source.run(), "Expected a char from the iterator");
@@ -204,17 +206,17 @@ fn str_try_from_iter_returns_results_without_pulling_past_invalid_input() {
     let source = SourceFile::new(
         r#"
         import std.iter.Iter
-        import std.opt.some
+        import std.opt.Option
         import std.res.{ Result, Ok, Err }
-        import std.str.try_from_iter
+        import std.str.Str
 
-        let Result(Ok("🦀é")) = try_from_iter(['🦀', 'é'].iter().).;
-        let Result(Ok("")) = [].iter()..try_collect(str).;
+        let Result(Ok("🦀é")) = Str.try_from_iter(['🦀', 'é'].iter().).;
+        let Result(Ok("")) = [].iter()..try_collect(str.Str).;
 
         let poison = Iter(fn() { error("pulled past the invalid item"). });
-        let bad = Iter(fn() some((unit, poison)).);
-        let cursor = Iter(fn() some(('a', bad)).);
-        let Result(Err("Expected a char from the iterator")) = cursor.try_collect(str).;
+        let bad = Iter(fn() Option.some((unit, poison)).);
+        let cursor = Iter(fn() Option.some(('a', bad)).);
+        let Result(Err("Expected a char from the iterator")) = cursor.try_collect(str.Str).;
         42
         "#,
     );
@@ -228,7 +230,7 @@ fn str_try_from_iter_does_not_catch_runtime_errors() {
         import std.iter.Iter
 
         let poison = Iter(fn() { error("iterator step failed"). });
-        str.try_from_iter(poison).
+        str.Str.try_from_iter(poison).
         "#,
     );
     assert_failure(&source.run(), "iterator step failed");
@@ -240,7 +242,7 @@ fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
         "
         import std.str.Str
 
-        let text = str.new()..push_back('a').;
+        let text = str.Str.new()..push_back('a').;
         case (text, text, text.len().) { (Str(), _(..), 1u) => 42 }
         ",
     );

@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn test_io_actions_write_to_the_repl_writers() {
         let (output, diagnostics) =
-            run_with_input("io.print(1)..bind(fn(_) { io.eprint(2). }).\n", false);
+            run_with_input("io.Io.print(1)..bind(fn(_) { io.Io.eprint(2). }).\n", false);
         assert_eq!(output, "1\nunit\n");
         assert_eq!(diagnostics, "2\n");
     }
@@ -336,19 +336,19 @@ case 1 { Text(..) => false, _ => true }
     fn standard_struct_equality() {
         let arena = Arena::new();
         let mut session = new_session(&arena);
-        submit(&mut session, "import std.opt.{ some, none }").unwrap();
-        submit(&mut session, "import std.res.{ ok, err }").unwrap();
+        submit(&mut session, "import std.opt.Option").unwrap();
+        submit(&mut session, "import std.res.Result").unwrap();
         submit(
             &mut session,
             "let Tag = fn(value) { let eq = fn(Tag(other)) { value == other }; };",
         )
         .unwrap();
         for (input, expected) in [
-            (r#"str.new(). == """#, true),
+            (r#"str.Str.new(). == """#, true),
             (r#""🦀a".eq("🦀".concat("a").)."#, true),
             ("\"é\".ne(\"e\u{301}\").", true),
             (r#"["x"].contains("x")."#, true),
-            ("[] == array.new().", true),
+            ("[] == array.Array.new().", true),
             ("[1, 2] != [2, 1]", true),
             ("[1, 2] == [1, 3]", false),
             ("[Tag(1)] != [Tag(1)]", false),
@@ -360,17 +360,17 @@ case 1 { Text(..) => false, _ => true }
             ("(Tag(1), unit).ne((Tag(1), unit)).", false),
             ("(0, fn() unit) != (1, fn() unit)", true),
             ("(fn() unit,) != tuple.Tuple()", true),
-            ("none(). == none().", true),
-            ("some(fn() unit). != none().", true),
-            ("none(). == some(fn() unit).", false),
-            ("some(Tag(1))..ne(some(Tag(2)).).", true),
-            ("ok([0]). == ok([1]).", false),
-            (r#"err("x"). == err("x")."#, true),
-            ("err(Tag(1)). != err(Tag(2)).", true),
-            ("ok(fn() unit). != err(fn() unit).", true),
-            ("err(fn() unit). == ok(fn() unit).", false),
+            ("Option.none(). == Option.none().", true),
+            ("Option.some(fn() unit). != Option.none().", true),
+            ("Option.none(). == Option.some(fn() unit).", false),
+            ("Option.some(Tag(1))..ne(Option.some(Tag(2)).).", true),
+            ("Result.ok([0]). == Result.ok([1]).", false),
+            (r#"Result.err("x"). == Result.err("x")."#, true),
+            ("Result.err(Tag(1)). != Result.err(Tag(2)).", true),
+            ("Result.ok(fn() unit). != Result.err(fn() unit).", true),
+            ("Result.err(fn() unit). == Result.ok(fn() unit).", false),
             (
-                r#"some([("🦀", ok(none().).)]). == some([("🦀", ok(none().).)])."#,
+                r#"Option.some([("🦀", Result.ok(Option.none().).)]). == Option.some([("🦀", Result.ok(Option.none().).)])."#,
                 true,
             ),
             ("let xs = [(-1.0).sqrt().]; xs != xs", true),
@@ -389,18 +389,18 @@ case 1 { Text(..) => false, _ => true }
     fn standard_struct_equality_reports_comparison_errors() {
         let arena = Arena::new();
         let mut session = new_session(&arena);
-        submit(&mut session, "import std.opt.some").unwrap();
-        submit(&mut session, "import std.res.err").unwrap();
+        submit(&mut session, "import std.opt.Option").unwrap();
+        submit(&mut session, "import std.res.Result").unwrap();
         for input in [
             r#""x" != 'x'"#,
             "[] == unit",
             "(unit,) != [unit]",
-            "some(unit). == err(unit).",
-            "err(unit). != some(unit).",
+            "Option.some(unit). == Result.err(unit).",
+            "Result.err(unit). != Option.some(unit).",
             "[1] == [1u]",
             "(1,) != (1u,)",
-            "some(1). == some(1u).",
-            "err(1). != err(1u).",
+            "Option.some(1). == Option.some(1u).",
+            "Result.err(1). != Result.err(1u).",
         ] {
             let errors = expect_diagnostics(&mut session, input);
             assert!(
@@ -611,8 +611,8 @@ case 1 { Text(..) => false, _ => true }
         let arena = Arena::new();
         let mut session = new_session(&arena);
         assert_result(&mut session, "42", 42);
-        expect_diagnostics(&mut session, "import std.io.{ print, missing }");
-        expect_diagnostics(&mut session, "print");
+        expect_diagnostics(&mut session, "import std.io.{ Io, missing }");
+        expect_diagnostics(&mut session, "Io");
         assert_result(&mut session, "it", 42);
     }
 

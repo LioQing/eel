@@ -1,8 +1,8 @@
-import opt.{ Option, Some, None, none, some }
+import opt.{ Option, Some, None }
 import templates.Integral
 
 let Tuple = fn() {
-    let get = fn(Integral(..) as n) __tuple_get(__tuple_data, n, some, none).;
+    let get = fn(Integral(..) as n) __tuple_get(__tuple_data, n, Option.some, Option.none).;
 
     let eq = fn(Tuple() as other) {
         if __tuple_same_len(__tuple_data, other). {

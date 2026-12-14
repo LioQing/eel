@@ -6,10 +6,10 @@ use common::{SourceFile, assert_exit, assert_failure};
 fn arrays_share_constructor_identity_and_preserve_old_versions() {
     let source = SourceFile::new(
         "
-        import std.array.{ Array, new }
+        import std.array.Array
         import std.opt.{ Option, Some, None }
 
-        let empty = new().;
+        let empty = Array.new().;
         let first = empty.push_back(1).;
         let two = first.push_back(2).;
         let branch = first.push_front(42).;
@@ -17,7 +17,7 @@ fn arrays_share_constructor_identity_and_preserve_old_versions() {
         let Option(Some((exhausted, 1))) = rest.split_last().;
         let Option(Some((42, [1]))) = branch.split_first().;
 
-        case (array.new()., empty, rest, exhausted, exhausted.split_last()., exhausted.split_first().) {
+        case (array.Array.new()., empty, rest, exhausted, exhausted.split_last()., exhausted.split_first().) {
             (Array(), Array(), Array(), Array(), Option(None()), Option(None())) =>
                 case (empty.len()., first, two, branch, rest.len()., exhausted.len().) {
                     (0u, [1], [1, 2], [42, 1], 1u, 0u) => 42
@@ -72,7 +72,7 @@ fn array_checks_emptiness_and_contains_uses_element_eq() {
             let eq = fn(other) { value == other };
         };
         let items = [1, 42];
-        let (true, false, false) = (array.new()..is_empty()., items.is_empty()., [].contains("x").);
+        let (true, false, false) = (array.Array.new()..is_empty()., items.is_empty()., [].contains("x").);
         let (true, false) = (items.contains(42)., items.contains(7).);
         let NoEq = fn() unit;
         let true = [Tag(1), Tag(42), NoEq()].contains(42).;
@@ -107,7 +107,7 @@ fn array_concat_preserves_order_and_the_original_arrays() {
     let source = SourceFile::new(
         r#"
         let left = [unit, 42];
-        let right = array.new()..push_back(true).;
+        let right = array.Array.new()..push_back(true).;
         let joined = left.concat(right).;
         let ([unit, 42, true], [unit, 42], [true], [unit, 42, true], [unit, 42, true]) =
             (joined, left, right, [].concat(joined)., joined.concat([]).);
@@ -162,7 +162,7 @@ fn array_constructors_reject_the_old_tag_argument() {
             "Expected 0 arguments for function `Array`, but got 1",
         ),
         (
-            "array.new(#{Int()})",
+            "array.Array.new(#{Int()})",
             "Expected 0 arguments for function `new`, but got 1",
         ),
     ] {
@@ -215,7 +215,7 @@ fn prints_elements_in_brackets() {
     let source = SourceFile::new(
         "
         let items = array.Array().push_back(42)..push_back(unit).;
-        io.print(items).
+        io.Io.print(items).
         ",
     );
     assert_exit(&source.run(), 0, "[42, unit]\n", "");

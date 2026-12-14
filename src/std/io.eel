@@ -7,9 +7,11 @@ let {
     Io = fn(Return(..) + Print(..) + Eprint(..) + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
         plan
+    };
+
+    Io = mod {
+        let return = fn(value) Io(Return(value));
+        let print = fn(value) Io(Print(value));
+        let eprint = fn(value) Io(Eprint(value));
     }
 }
-
-let return = fn(value) Io(Return(value));
-let print = fn(value) Io(Print(value));
-let eprint = fn(value) Io(Eprint(value));

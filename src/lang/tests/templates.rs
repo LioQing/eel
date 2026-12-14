@@ -466,7 +466,7 @@ fn guard_comparison_respects_captures_and_shadowing_without_running_code() {
 
 #[test]
 fn tag_lookup_uses_the_same_fields_as_other_named_patterns() {
-    let defs = "let T = #(x) x; let Ns = fn(Tag) { let Alias = T; unit }; let ns = Ns(T);";
+    let defs = "let T = #(x) x; let Ns = fn(Tag) { let Alias = T; }; let ns = Ns(T);";
     assert_returned(&format!("{defs} case T {{ #ns.Tag => 42 }}"), 42);
     assert_returned(&format!("{defs} case T {{ #ns.Alias => 42 }}"), 42);
     assert_returned(
@@ -491,7 +491,7 @@ fn tag_comparison_uses_ordinary_field_lookup() {
     );
     assert_error(
         &format!(
-            "let T = #(x) x; let Ns = fn(Tag) {{ let Tag = missing; unit }};
+            "let T = #(x) x; let Ns = fn(Tag) {{ let Tag = missing; }};
                   let ns = Ns(T); let A = #() #ns.Tag; {check}"
         ),
         "Variable `missing` not found",
@@ -513,7 +513,7 @@ fn signatures_and_composed_tags_compare_templates_recursively() {
 
 #[test]
 fn guards_compare_stored_struct_arguments_without_forcing_the_body() {
-    let defs = "let Box = fn(x) { let field = 1 / 0; unit };
+    let defs = "let Box = fn(x) { let field = 1 / 0; };
                 let a = Box((1, 42)); let b = Box((1, 42)); let c = Box((2, 42));
                 let A = #() unit if { a. }; let B = #() unit if { b. }; let C = #() unit if { c. };";
     assert_returned(&format!("{defs} case A {{ #C => 0, #B => 42 }}"), 42);

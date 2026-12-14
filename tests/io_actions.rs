@@ -35,7 +35,7 @@ fn test_generic_chain_with_custom_and_io_monads() {
              let x <- action;
              pure(x + 1).
          };
-         let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+         let Identity = fn(value) { let bind = fn(next) next(value).; };
          let pure_identity = fn(x) Identity(x);
          let n = increment(Identity(40), pure_identity)..value;
          let plan = increment(io.return(n)., io.return).;
@@ -60,8 +60,8 @@ fn test_nested_let_bind_captures_results() {
 fn test_let_bind_uses_receiver_field_and_defers_body() {
     let file = SourceFile::new(
         "let bind = fn(_, _) missing_operator;
-         let Pass = fn(value) { let bind = fn(next) next(value).; unit };
-         let Skip = fn(value) { let bind = fn(_) value; unit };
+         let Pass = fn(value) { let bind = fn(next) next(value).; };
+         let Skip = fn(value) { let bind = fn(_) value; };
          let x <- Pass(40);
          let _ <- Skip(x + 2);
          missing_continuation",
@@ -82,11 +82,11 @@ fn test_bind_destructures_the_result_with_pattern_fixity() {
 fn test_bind_pattern_mismatch_only_errors_when_continuation_runs() {
     let source = "let (x,) <- Action(0); missing";
     let skip = SourceFile::new(format!(
-        "let Action = fn(value) {{ let bind = fn(_) 42; unit }}; {source}"
+        "let Action = fn(value) {{ let bind = fn(_) 42; }}; {source}"
     ));
     assert_exit(&skip.run(), 42, "", "");
     let run = SourceFile::new(format!(
-        "let Action = fn(value) {{ let bind = fn(next) next(value).; unit }}; {source}"
+        "let Action = fn(value) {{ let bind = fn(next) next(value).; }}; {source}"
     ));
     assert_failure(&run.run(), "did not match value 0");
 }

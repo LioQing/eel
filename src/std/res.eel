@@ -71,5 +71,3 @@ let {
 
 let ok = fn(value) Result(Ok(value));
 let err = fn(reason) Result(Err(reason));
-
-unit

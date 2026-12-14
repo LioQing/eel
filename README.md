@@ -38,7 +38,6 @@ it. It does not add an argument or a field.
 ```eel
 let Box = fn(value) as box {
     let get = fn() box.value;
-    unit
 };
 Box(42).get().
 ```

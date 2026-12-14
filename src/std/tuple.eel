@@ -17,8 +17,4 @@ let Tuple = fn() {
         } else { false }
     };
     let ne = fn(Tuple() as other) eq(other)..not().;
-
-    unit
 };
-
-unit

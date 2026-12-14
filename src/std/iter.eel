@@ -230,7 +230,6 @@ let Iter = fn(fn() as step) {
     };
 
     let none = fn(fn(_) as predicate) any(predicate)..not().;
-    unit
 };
 
 let empty = fn() Iter(none);
@@ -250,5 +249,3 @@ let from = fn(_(..) as xs) xs.iter().;
 let range = fn(Int() as start, Int() as end) unfold(start, fn(i) {
     if i < end { some((i, i + 1)). } else { none(). }
 }).;
-
-unit

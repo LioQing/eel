@@ -73,7 +73,7 @@ fn test_repl_omits_literal_unit_bodies_when_printing() {
          let Box = fn(x) { x }
          Box
          Box(42)
-         fn() { let x = 42; unit }\n",
+         fn() { let x = 42; }\n",
     );
     assert_success(
         &output,
@@ -248,7 +248,7 @@ fn test_repl_reports_the_operand_that_failed_to_match() {
 }
 
 #[test]
-fn test_file_mode_still_requires_a_let_body() {
+fn test_file_mode_requires_a_semicolon_after_a_let_initializer() {
     let file = SourceFile::new("let x = 42");
     assert_failure(&file.run(), "Parsing failed");
 }

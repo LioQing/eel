@@ -118,6 +118,8 @@ fn test_file_result_sets_exit_code_without_printing() {
         ("255u", 255),
         ("io.return(42u).", 42),
         ("unit", 0),
+        ("let value = 42;", 0),
+        ("let { value = fn() 42 }", 0),
     ] {
         assert_exit(&SourceFile::new(source).run(), code, "", "");
     }

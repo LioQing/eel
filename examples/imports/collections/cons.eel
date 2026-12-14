@@ -5,5 +5,3 @@ let length = fn(xs) case xs {
     nil() => 0,
     cons(_, tail) => { 1 + length(tail). }
 };
-
-unit

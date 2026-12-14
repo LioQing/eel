@@ -93,7 +93,7 @@ fn qualified_constructor_patterns_use_visible_fields_and_definition_identity() {
 fn qualified_constructor_patterns_report_errors_from_field_initializers() {
     assert_error(
         "let Tag = fn() unit;
-         let Broken = fn() { let Tag = missing; unit };
+         let Broken = fn() { let Tag = missing; };
          let ns = Broken();
          case Tag() { ns.Tag() => 0, _ => 42 }",
         "Variable `missing` not found",
@@ -409,7 +409,7 @@ fn test_alternative_separator_is_contextual() {
 fn test_constructor_union_dispatches_in_patterns() {
     assert_returned(
         "let Left = fn(x) missing;
-         let Right = fn(x) { let probe = missing; unit };
+         let Right = fn(x) { let probe = missing; };
          let Left(x) + Right(x) { probe = 0, .. } = Left(42);
          case Left(x) {
              Left(0) | Right(_) + Bool() => 0,
@@ -652,7 +652,7 @@ fn test_alias_and_alternatives_work_in_parameters_let_and_fields() {
 #[test]
 fn test_alias_and_alternatives_work_in_let_bind() {
     assert_returned(
-        "let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+        "let Identity = fn(value) { let bind = fn(next) next(value).; };
          let ((0, x) | (1, x)) as whole <- Identity((1, 21));
          case whole { (_, y) => { x + y } }",
         42,

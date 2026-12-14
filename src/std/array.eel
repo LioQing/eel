@@ -45,11 +45,7 @@ let Array = fn() {
     }).;
 
     let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
-
-    unit
 };
 
 let new = fn() Array();
 let from_iter = fn(Iter(_) as cursor) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
-
-unit

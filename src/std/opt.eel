@@ -67,5 +67,3 @@ let {
 
 let some = fn(value) Option(Some(value));
 let none = fn() Option(None());
-
-unit

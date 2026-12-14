@@ -78,10 +78,7 @@ fn prelude_imports_operators_but_not_the_ops_namespace() {
 fn imported_modules_have_their_own_private_prelude() {
     let project = Project::new();
     project.write("library/mod.eel", "import producer\nunit");
-    project.write(
-        "library/producer.eel",
-        "let plan = io.print(2 + 4 * 10).;\nunit",
-    );
+    project.write("library/producer.eel", "let plan = io.print(2 + 4 * 10).;");
     project.write("main.eel", "import library.producer.plan\nplan");
     assert_success(&project.run("main.eel"), "42\n", "");
     assert_success(
@@ -99,11 +96,11 @@ fn imported_modules_have_their_own_private_prelude() {
 #[test]
 fn explicit_imports_shadow_prelude_bindings_and_fixity_in_modules() {
     let project = Project::new();
-    project.write("io.eel", "let two = 2;\nunit");
-    project.write("custom.eel", "let { opl 90 + = fn(a, b) a.add(b). }\nunit");
+    project.write("io.eel", "let two = 2;");
+    project.write("custom.eel", "let { opl 90 + = fn(a, b) a.add(b). }");
     project.write(
         "library.eel",
-        "import io\nimport custom.+\nlet result = (io.two + 4 * 7);\nunit",
+        "import io\nimport custom.+\nlet result = (io.two + 4 * 7);",
     );
     project.write("main.eel", "import library.result\nresult");
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -129,7 +126,7 @@ fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
     let project = Project::new();
     project.write(
         "producer.eel",
-        "import std.io.print\nlet plan = print(42).;\nunit",
+        "import std.io.print\nlet plan = print(42).;",
     );
     let source = "import producer.plan\nlet (Io, Print) = (io.Io, io.Print);\ncase plan { Io(Print(x)) => x }";
     project.write("main.eel", source);
@@ -199,11 +196,11 @@ fn directory_modules_share_constructors_across_field_and_dotted_access() {
     project.write("nested/mod.eel", "import list\nimport producer\nunit");
     project.write(
         "nested/list.eel",
-        "let nil = fn() unit;\nlet length = fn(xs) case xs { nil() => 42 };\nunit",
+        "let nil = fn() unit;\nlet length = fn(xs) case xs { nil() => 42 };",
     );
     project.write(
         "nested/producer.eel",
-        "import list.nil\nlet make = fn() nil();\nunit",
+        "import list.nil\nlet make = fn() nil();",
     );
     project.write(
         "main.eel",

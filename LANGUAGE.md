@@ -48,8 +48,9 @@ let double = fn(n) { n * 2 }
 
 In the REPL, submit that declaration on its own to save `double` without
 changing `it`. In a file, use `let double = fn(n) { n * 2 }; double(21).`.
-A `let` expression always needs a semicolon between its initializer and
-the expression that follows. The initializer can be an infix expression:
+A `let` expression needs a semicolon after its initializer, even when no
+expression follows. If you omit the following expression, the result is
+`unit`. The initializer can be an infix expression, as in
 `let answer = 20 + 22; (answer,)`.
 
 A braced function body ends at `}`, even if the next expression starts with
@@ -66,7 +67,6 @@ a parameter pattern, and it adds neither an argument nor a field.
 ```eel
 let Box = fn(value) as box {
     let get = fn() box.value;
-    unit
 };
 Box(42).get().
 // 42
@@ -458,7 +458,6 @@ do run are still reported.
 ```eel
 let make = fn(x) {
     let double = (x * 2);
-    unit
 };
 make(21).double
 // 42
@@ -549,11 +548,10 @@ namespaces. `std` is reserved for the bundled standard library.
 Imports are resolved before the importing file runs. A module sees its own
 imports, built-ins, and prelude, not the caller's bindings. Explicit imports
 and local bindings can shadow the prelude, and prelude bindings are not
-automatically re-exported. Importing or accessing a symbol does not run the
-module's final expression. After any imports, a module must have an expression
-as its body, just like a function.
-Write `unit` explicitly if the module only imports or defines bindings.
-Use `list.` to evaluate the body of an imported namespace explicitly.
+automatically re-exported. An imported file must end in `unit` or omit the
+final expression after a `let` binding or recursive `let` group. If the
+file contains only imports, write `unit` as its body. A module namespace
+cannot be called or forced with a trailing dot.
 
 Each file is loaded once per run or REPL session, so constructors match
 across imports. `import std.io` and the prelude use the same module. Namespace
@@ -640,7 +638,6 @@ call. `let x <- action; rest` is shorthand for `action.bind(fn(x) { rest }).`.
 ```text
 let Identity = fn(value) {
     let bind = fn(next) next(value).;
-    unit
 };
 
 let result = {
@@ -1008,7 +1005,6 @@ Define a member on a struct to use the corresponding operator:
 ```eel
 let Counter = fn(value) {
     let add = fn(amount) Counter(value.add(amount).);
-    unit
 };
 (Counter(40) + 2).value
 // 42
@@ -1135,8 +1131,9 @@ even(4).
 
 A group contains one or more named `fn` or template (`#(...)` or `#{...}`)
 literals separated by semicolons. The final semicolon inside the group is
-optional, as is a semicolon after the group's closing `}`. A template's
-pattern and guard can both refer to names in the group:
+optional, as is a semicolon after the group's closing `}`. If no expression
+follows the group, the result is `unit`. A template's pattern and guard can
+both refer to names in the group:
 
 ```eel
 let {

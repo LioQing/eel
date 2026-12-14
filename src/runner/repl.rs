@@ -340,7 +340,7 @@ case 1 { Text(..) => false, _ => true }
         submit(&mut session, "import std.res.{ ok, err }").unwrap();
         submit(
             &mut session,
-            "let Tag = fn(value) { let eq = fn(Tag(other)) { value == other }; unit };",
+            "let Tag = fn(value) { let eq = fn(Tag(other)) { value == other }; };",
         )
         .unwrap();
         for (input, expected) in [

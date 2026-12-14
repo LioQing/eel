@@ -36,7 +36,6 @@ fn test_standard_operators_dispatch_to_user_defined_fields() {
         let eq = fn(rhs) value.eq(rhs.value).;
         let not = fn() value.eq(0).;
         let complement = fn() value.complement().;
-        unit
     };";
     for (expr, expected) in [
         ("Number(40) + Number(2)", "42"),
@@ -318,7 +317,7 @@ fn test_fixity_on_local_binders() {
             5,
         ),
         (
-            "let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+            "let Identity = fn(value) { let bind = fn(next) next(value).; };
              let opr 1 sub <- Identity(-); 10 sub 3 sub 2",
             9,
         ),

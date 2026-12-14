@@ -70,7 +70,6 @@ fn array_checks_emptiness_and_contains_uses_element_eq() {
         r#"
         let Tag = fn(value) {
             let eq = fn(other) { value == other };
-            unit
         };
         let items = [1, 42];
         let (true, false, false) = (array.new()..is_empty()., items.is_empty()., [].contains("x").);

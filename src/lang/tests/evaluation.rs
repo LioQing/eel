@@ -32,7 +32,6 @@ fn test_instance_alias_reads_initialized_fields() {
     assert_returned(
         "let Box = fn(value) as this {
              let copy = case this { _ { value, .. } => value };
-             unit
          };
          Box(42).copy",
         42,
@@ -40,7 +39,6 @@ fn test_instance_alias_reads_initialized_fields() {
     assert_returned(
         "let Box = fn(n) as this {
              let value = if n == 0 { 41 } else { Box(n - 1).value + this.n };
-             unit
          };
          Box(1).value",
         42,
@@ -120,7 +118,7 @@ fn test_let_separator_allows_infix_initializer_and_parenthesized_continuation() 
 #[test]
 fn test_let_bind_separator_allows_infix_action() {
     assert_returned(
-        "let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+        "let Identity = fn(value) { let bind = fn(next) next(value).; };
          let combine = fn(a, b) Identity(a + b);
          let x <- 20 combine 22; (x)",
         42,
@@ -183,7 +181,6 @@ fn test_field_access_reads_parameters_and_body_bindings() {
     assert_returned(
         "let f = fn() {
               let (identity,) = (fn(x) x,);
-             unit
          };
           f().identity(42).",
         42,
@@ -202,7 +199,7 @@ fn test_field_access_can_return_recursive_closures_and_unforced_structs() {
     );
     assert_returned(
         "let Box = fn(value) missing_result;
-         let f = fn() { let box = Box(42); unit };
+         let f = fn() { let box = Box(42); };
          f().box.value",
         42,
     );
@@ -221,7 +218,7 @@ fn test_field_access_uses_the_latest_local_binding() {
          f(2).x",
         42,
     );
-    assert_returned("let f = fn(x) { let { x = fn() 42 } unit }; f(0).x().", 42);
+    assert_returned("let f = fn(x) { let { x = fn() 42 } }; f(0).x().", 42);
 }
 
 #[test]
@@ -264,7 +261,7 @@ fn test_field_access_stops_before_a_let_bind() {
          f(41).a",
         42,
     );
-    let source = "let Identity = fn(value) { let bind = fn(next) next(value).; unit };
+    let source = "let Identity = fn(value) { let bind = fn(next) next(value).; };
                   let f = fn() { let x <- Identity(42); let after = x; after };";
     for field in ["x", "after"] {
         assert_error(

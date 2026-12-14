@@ -38,8 +38,6 @@ let Str = fn() {
     let iter = fn() unfold(0u, fn(offset) {
         __str_iter_next(__str_data, offset, some, none).
     }).;
-
-    unit
 };
 
 let new = fn() Str();
@@ -50,5 +48,3 @@ let (from_iter, try_from_iter) = {
         fn(Iter(_) as cursor) __str_try_from_iter(cursor, advance, Str(), ok, err).
     )
 };
-
-unit

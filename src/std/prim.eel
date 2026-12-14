@@ -7,7 +7,6 @@ let {
         let eq = fn(Unit() as b) __prim_eq(value, b).;
         let ne = fn(Unit() as b) __prim_ne(value, b).;
         let to_str = fn() __prim_to_str(value, Str()).;
-        unit
     };
 
     bool_methods = fn(Bool() as value) {
@@ -21,7 +20,6 @@ let {
         let bit_xor = fn(Bool() as b) __prim_bit_xor(value, b).;
         let complement = fn() __prim_complement(value).;
         let to_str = fn() __prim_to_str(value, Str()).;
-        unit
     };
 
     char_methods = fn(Char() as value) {
@@ -40,7 +38,6 @@ let {
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
         let to_str = fn() __prim_to_str(value, Str()).;
-        unit
     };
 
     float_methods = fn(Float() as value) {
@@ -71,7 +68,6 @@ let {
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
         let to_str = fn() __prim_to_str(value, Str()).;
-        unit
     };
 
     int_methods = fn(Int() as value) {
@@ -107,7 +103,6 @@ let {
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
         let to_str = fn() __prim_to_str(value, Str()).;
-        unit
     };
 
     uint_methods = fn(Uint() as value) {
@@ -140,8 +135,5 @@ let {
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
         let to_str = fn() __prim_to_str(value, Str()).;
-        unit
     }
 }
-
-unit

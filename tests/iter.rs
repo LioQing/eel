@@ -86,7 +86,6 @@ fn from_calls_iter_on_custom_structs() {
 
         let Single = fn(value) {
             let iter = fn() once(value).;
-            unit
         };
         let [42] = iter.from(Single(42))..collect(array).;
         42
@@ -116,7 +115,6 @@ fn collect_calls_from_iter_on_custom_structs() {
 
         let Digits = fn(base) {
             let from_iter = fn(iter.Iter(_) as cursor) cursor.fold(0, fn(acc, x) { acc * base + x }).;
-            unit
         };
         iter.from([4, 2])..collect(Digits(10)).
         ",
@@ -147,7 +145,6 @@ fn try_collect_calls_try_from_iter_on_custom_targets() {
 
         let Digits = fn(base) {
             let try_from_iter = fn(Iter(_) as cursor) ok(cursor.fold(0, fn(acc, x) { acc * base + x }).).;
-            unit
         };
         let Result(Ok(n)) = [4, 2].iter()..try_collect(Digits(10)).;
         n
@@ -164,7 +161,6 @@ fn try_collect_reports_a_missing_try_from_iter_field_without_pulling() {
 
         let Target = fn() {
             let from_iter = fn(_) error("fell back to from_iter").;
-            unit
         };
         let poison = Iter(fn() { error("pulled before finding try_from_iter"). });
         poison.try_collect(Target()).
@@ -181,7 +177,6 @@ fn sequence_collects_payloads_using_only_bind_and_pure() {
 
         let Identity = fn(value) {
             let bind = fn(next) next(value).;
-            unit
         };
         let identity = fn(value) Identity(value);
         let Identity([4, 2]) = [Identity(4), Identity(2)].iter()..sequence(identity).;

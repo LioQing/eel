@@ -634,9 +634,23 @@ fn parse_module<'src>(
         .lex()
         .map_err(|errors| errors.into_iter().next().unwrap())?;
     let (expr, _) = parse::expr_and_item_parsers();
+    let eof = source.eof();
 
-    parse::with_imports(expr)
-        .parse(tokens.as_slice().map(source.eof(), Spanned::as_parts))
+    parse::with_imports(expr.map(Some).or(end().to(None)))
+        .try_map(|unit, _| {
+            let body = match unit.body {
+                Some(body) => body,
+                None if !unit.imports.is_empty() => {
+                    Spanned::new(SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))), eof)
+                }
+                None => return Err(Rich::custom(eof, "Expected a module body or import")),
+            };
+            Ok(WithImports {
+                imports: unit.imports,
+                body,
+            })
+        })
+        .parse(tokens.as_slice().map(eof, Spanned::as_parts))
         .into_result()
         .map_err(|errors| errors.into_iter().next().unwrap().into())
 }

@@ -526,7 +526,6 @@ For example, `collections/mod.eel` can expose `collections/list.eel`:
 
 ```eel
 import list
-unit
 ```
 
 A neighboring file can then write:
@@ -548,10 +547,10 @@ namespaces. `std` is reserved for the bundled standard library.
 Imports are resolved before the importing file runs. A module sees its own
 imports, built-ins, and prelude, not the caller's bindings. Explicit imports
 and local bindings can shadow the prelude, and prelude bindings are not
-automatically re-exported. An imported file must end in `unit` or omit the
-final expression after a `let` binding or recursive `let` group. If the
-file contains only imports, write `unit` as its body. A module namespace
-cannot be called or forced with a trailing dot.
+automatically re-exported. An imported file's final expression must be `unit`
+if present. It can be omitted after a `let` binding or recursive `let` group,
+or when the file contains only imports. A module namespace cannot be called
+or forced with a trailing dot.
 
 Each file is loaded once per run or REPL session, so constructors match
 across imports. `import std.io` and the prelude use the same module. Namespace

@@ -193,7 +193,7 @@ fn imported_modules_require_unit_tails_and_cannot_be_called_or_forced() {
 #[test]
 fn directory_modules_share_constructors_across_field_and_dotted_access() {
     let project = Project::new();
-    project.write("nested/mod.eel", "import list\nimport producer\nunit");
+    project.write("nested/mod.eel", "import list\nimport producer");
     project.write(
         "nested/list.eel",
         "let nil = fn() unit;\nlet length = fn(xs) case xs { nil() => 42 };",
@@ -497,15 +497,17 @@ fn imports_are_checked_statically_and_only_allowed_before_the_body() {
 }
 
 #[test]
-fn imported_modules_require_an_expression_body() {
+fn imported_modules_reject_empty_files_and_incomplete_bindings() {
     let project = Project::new();
     project.write("main.eel", "import m\nunit");
-    project.write("child.eel", "unit");
 
-    for body in ["", "import child", "let value = 42"] {
+    for (body, expected) in [
+        ("", "Expected a module body or import"),
+        ("let value = 42", "found end of input"),
+    ] {
         project.write("m.eel", body);
         let output = project.run("main.eel");
-        assert_failure(&output, "found end of input");
+        assert_failure(&output, expected);
         assert!(String::from_utf8_lossy(&output.stderr).contains("Imported here"));
     }
 }

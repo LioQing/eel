@@ -839,13 +839,61 @@ empty ones. `take(n).` yields the first `n` items, and `drop(n).` skips them.
 Both accept signed or unsigned counts. A nonpositive count makes `take` empty
 without pulling the source, and makes `drop` skip nothing.
 
-`find(predicate).` returns the first match as an option and stops there.
-`fold(initial, f).` calls `f(acc, item).` in order. `cursor.collect(target).`
-calls `target.from_iter(cursor).` and returns its result. Use
-`cursor.collect(std.array).` (or `cursor.collect(array).` with the prelude) to
-collect into an array, or `cursor.collect(str).` to collect characters into a
-string. Custom structs can provide their own `from_iter` function. Bound
-infinite sources with `take` before collecting.
+Other adapters are lazy too:
+
+- `step_by(n).` yields the first item and then every `n`th item. `n` must be
+  a positive signed or unsigned integer.
+- `chain(other).` yields this cursor's items, then `other`'s. `zip(other).`
+  yields pairs and stops when either cursor ends. Pass iterators to both.
+- `intersperse(separator).` yields the separator between items, never before
+  the first item or after the last. `enumerate().` yields `(index, item)`
+  pairs starting at `0u`.
+- `drop_while(predicate).` skips only the initial run of matching items.
+  `take_while(predicate).` yields that run and stops at the first nonmatch.
+- `filter_map(f).` yields the payloads of `Some` results and skips `None`.
+  `map_while(f).` instead stops at the first `None`.
+- `flat_map(f).` maps each item to an iterator, then flattens the result.
+- `map_windows(size, f).` calls `f` with a replayable iterator over exactly
+  `size` consecutive items, advancing one item per window. `size` must be a
+  positive signed or unsigned integer. The full window is buffered before
+  `f` runs, so partial windows are never passed to `f` and replaying a window
+  does not pull the source again. Use `window.collect(array).` if you need
+  an array.
+- `cycle().` restarts the original cursor at exhaustion. An empty cursor
+  stays empty.
+
+`count().` returns a `uint` count, and `last().` returns the last item as an
+option. `nth(n).` returns the item at a zero-based signed or unsigned index
+as an option, without pulling beyond it. A negative or out-of-range index
+returns `None`.
+
+`find(predicate).` returns the first matching item as an option.
+`find_map(f).` returns the first `Some` from `f`. `position(predicate).`
+returns the first matching item's zero-based `uint` index as an option.
+`all(predicate).`, `any(predicate).`, and `none(predicate).` stop once the
+answer is known. On an empty cursor they return `true`, `false`, and `true`,
+respectively.
+
+`fold(initial, f).` calls `f(acc, item).` in order. `reduce(f).` starts
+with the first item instead of an initial value and returns an option.
+`try_fold(initial, f, pure).` uses each result of `f` through its `bind` and
+calls `pure(acc).` on success. `try_reduce(f, pure).` starts with the first
+item and calls `pure(some(value).).` on success or `pure(none().).` if empty.
+Use the same wrapper for `f` and `pure`, such as `some` for `Option` or `ok`
+for `Result`. Both methods stop at `None` or `Err` without pulling the rest.
+
+`max().`, `min().`, `max_by_key(f).`, and `min_by_key(f).` return the
+selected item as an option. On a tie, max methods choose the last tied item
+and min methods choose the first. `unzip().` collects a cursor of pairs
+into a pair of arrays, preserving order. `sum().` and `product().` use `+`
+and `*` starting with the first item, without coercing numeric types. On
+empty input they return signed integer `0` and `1`, respectively.
+
+`cursor.collect(target).` calls `target.from_iter(cursor).` and returns its
+result. Use `cursor.collect(std.array).` (or `cursor.collect(array).` with the
+prelude) to collect into an array, or `cursor.collect(str).` to collect
+characters into a string. Custom structs can provide their own `from_iter`
+function. Bound infinite sources with `take` before collecting.
 
 `cursor.try_collect(target).` calls `target.try_from_iter(cursor).` and returns
 its result. Targets can use this method to report recoverable conversion

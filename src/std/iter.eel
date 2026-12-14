@@ -21,6 +21,17 @@ let Iter = fn(fn() as step) {
         }
     });
 
+    let filter_map = fn(fn(_) as f) {
+        let pull = fn(fn() as advance) case advance(). {
+            Option(Some((x, rest))) => case f(x). {
+                Option(Some(y)) => some((y, rest.filter_map(f).)).,
+                Option(None()) => pull(rest.next).
+            },
+            Option(None()) => none().
+        };
+        Iter(fn() pull(next).)
+    };
+
     let flatten = fn() {
         let pull = fn(fn() as outer, fn() as inner) case inner(). {
             Option(Some((x, rest))) => some((x, Iter(fn() { pull(outer, rest.next). }))).,
@@ -31,6 +42,8 @@ let Iter = fn(fn() as step) {
         };
         Iter(fn() { pull(next, none). })
     };
+
+    let flat_map = fn(fn(_) as f) map(f)..flatten().;
 
     let take = fn(Integral(..) as n) Iter(fn() {
         case n {
@@ -57,15 +70,150 @@ let Iter = fn(fn() as step) {
         })
     };
 
+    let step_by = fn(Integral(..) as n) {
+        let skip = case n {
+            Int() as k if k < 0 => error("step_by requires a positive step").,
+            0 | 0u => error("step_by requires a positive step").,
+            _ => n.to_uint(). - 1u
+        };
+        let pull = fn(fn() as advance) advance()..map(fn((x, rest)) {
+            (x, Iter(fn() pull(rest.drop(skip)..next).))
+        }).;
+        Iter(fn() pull(next).)
+    };
+
+    let chain = fn(Iter(_) as other) Iter(fn() case next(). {
+        Option(Some((x, rest))) => some((x, rest.chain(other).)).,
+        Option(None()) => other.next().
+    });
+
+    let zip = fn(Iter(_) as other) Iter(fn() next()..and_then(fn((x, left)) {
+        other.next()..map(fn((y, right)) { ((x, y), left.zip(right).) }).
+    }).);
+
+    let intersperse = fn(separator) {
+        let between = fn(Iter(_) as cursor) Iter(fn() cursor.next()..map(fn((x, rest)) {
+            (separator, Iter(fn() some((x, between(rest).)).))
+        }).);
+        Iter(fn() next()..map(fn((x, rest)) { (x, between(rest).) }).)
+    };
+
+    let enumerate = fn() {
+        let indexed = fn(index, fn() as pull) Iter(fn() pull()..map(fn((x, rest)) {
+            ((index, x), indexed(index + 1u, rest.next).)
+        }).);
+        indexed(0u, next).
+    };
+
+    let drop_while = fn(fn(_) as predicate) {
+        let pull = fn(fn() as advance) case advance(). {
+            Option(Some((x, rest))) as item => if predicate(x). { pull(rest.next). } else { item },
+            Option(None()) as end => end
+        };
+        Iter(fn() pull(next).)
+    };
+
+    let take_while = fn(fn(_) as predicate) Iter(fn() case next(). {
+        Option(Some((x, rest))) if predicate(x). => some((x, rest.take_while(predicate).)).,
+        _ => none().
+    });
+
+    let map_while = fn(fn(_) as f) Iter(fn() next()..and_then(fn((x, rest)) {
+        let Option(_) as mapped = f(x).;
+        mapped.map(fn(y) { (y, rest.map_while(f).) }).
+    }).);
+
+    let map_windows = fn(Integral(..) as size, fn(_) as f) {
+        let width = case size {
+            Int() as k if k < 0 => error("map_windows requires a positive size").,
+            0 | 0u => error("map_windows requires a positive size").,
+            _ => size.to_uint().
+        };
+        let slide = fn(fn() as pull, window) Iter(fn() pull()..map(fn((x, rest)) {
+            let shifted = window.drop(1)..push_back(x).;
+            (f(shifted.iter().)., slide(rest.next, shifted).)
+        }).);
+        let fill = fn(fn() as pull, remaining, window) {
+            if remaining == 0u {
+                some((f(window.iter().)., slide(pull, window).)).
+            } else {
+                case pull(). {
+                    Option(Some((x, rest))) => fill(rest.next, remaining - 1u, window.push_back(x).).,
+                    Option(None()) => none().
+                }
+            }
+        };
+        Iter(fn() fill(next, width, []).)
+    };
+
+    let cycle = fn() {
+        let wrap = fn(Option(_) as item) item.map(fn((x, rest)) {
+            (x, Iter(fn() wrap(rest.next()..or_else(next).).))
+        }).;
+        Iter(fn() wrap(next().).)
+    };
+
     let find = fn(fn(_) as predicate) case next(). {
         Option(Some((x, rest))) => if predicate(x). { some(x). } else { rest.find(predicate). },
         Option(None()) => none().
+    };
+
+    let find_map = fn(fn(_) as f) filter_map(f)..next()..map(fn((x, _)) x).;
+    let position = fn(fn(_) as predicate) {
+        enumerate()..find(fn((_, x)) predicate(x).)..map(fn((i, _)) i).
+    };
+    let any = fn(fn(_) as predicate) find(predicate)..is_some().;
+    let all = fn(fn(_) as predicate) {
+        find(fn(x) if predicate(x). { false } else { true })..is_none().
     };
 
     let fold = fn(acc, fn(_, _) as f) case next(). {
         Option(Some((x, rest))) => rest.fold(f(acc, x)., f).,
         Option(None()) => acc
     };
+
+    let count = fn() fold(0u, fn(n, _) { n + 1u }).;
+    let last = fn() fold(none()., fn(_, x) some(x).).;
+    let nth = fn(Integral(..) as n) case n {
+        Int() as k if k < 0 => none().,
+        _ => drop(n)..next()..map(fn((x, _)) x).
+    };
+
+    let try_fold = fn(initial, fn(_, _) as f, fn(_) as pure) {
+        let run = fn(fn() as pull, acc) case pull(). {
+            Option(Some((x, rest))) => {
+                let updated <- f(acc, x).;
+                run(rest.next, updated).
+            },
+            Option(None()) => pure(acc).
+        };
+        run(next, initial).
+    };
+
+    let reduce = fn(fn(_, _) as f) next()..map(fn((x, rest)) rest.fold(x, f).).;
+    let try_reduce = fn(fn(_, _) as f, fn(_) as pure) case next(). {
+        Option(Some((x, rest))) => rest.try_fold(x, f, fn(value) pure(some(value).).).,
+        Option(None()) => pure(none().).
+    };
+
+    let (max_by_key, min_by_key) = {
+        let extreme = fn(fn(_) as key, fn(_, _) as prefer) next()..map(fn((x, rest)) {
+            let (best, _) = rest.fold((x, key(x).), fn((best, best_key), item) {
+                let item_key = key(item).;
+                if prefer(item_key, best_key). { (item, item_key) } else { (best, best_key) }
+            }).;
+            best
+        }).;
+        (fn(f) extreme(f, fn(a, b) { a >= b })., fn(f) extreme(f, fn(a, b) { a < b }).)
+    };
+    let max = fn() max_by_key(fn(x) x).;
+    let min = fn() min_by_key(fn(x) x).;
+
+    let unzip = fn() fold(([], []), fn((left, right), (x, y)) {
+        (left.push_back(x)., right.push_back(y).)
+    }).;
+    let sum = fn() reduce(fn(a, b) { a + b })..unwrap_or(0).;
+    let product = fn() reduce(fn(a, b) { a * b })..unwrap_or(1).;
 
     let collect = fn(_(..) as target) target.from_iter(Iter(step)).;
     let try_collect = fn(_(..) as target) target.try_from_iter(Iter(step)).;
@@ -80,6 +228,8 @@ let Iter = fn(fn() as step) {
         };
         gather(next, []).
     };
+
+    let none = fn(fn(_) as predicate) any(predicate)..not().;
     unit
 };
 

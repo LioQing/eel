@@ -221,15 +221,13 @@ fn test_primitive_constructors_match_zero_parameter_signatures() {
 }
 
 #[test]
-fn test_primitive_constructors_are_not_callable() {
-    assert_error(
-        "Int()",
-        "Expected a function, but got <constructor for Int>",
+fn test_primitive_constructors_return_defaults_directly() {
+    assert_returned("let call = fn(fn() as f) f(); call(Int).", 0);
+    assert_returned(
+        "case (Uint(), Float(), Bool(), 42) { (0u, 0.0, false, Int() as x) => x }",
+        42,
     );
-    assert_error(
-        "let call = fn(fn() as f) f().; call(Int).",
-        "Expected a function, but got <constructor for Int>",
-    );
+    assert_error("Int(1)", "Expected 0 arguments");
 }
 
 #[test]

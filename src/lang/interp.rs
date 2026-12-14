@@ -521,6 +521,19 @@ where
     }
 
     match callee {
+        Value::PrimCtor(ty) => {
+            if args.len() != 0 {
+                return Err(Diagnostic::new(
+                    call_span,
+                    format!(
+                        "Expected 0 arguments for {}, but got {}",
+                        ty.constructor_name(),
+                        args.len()
+                    ),
+                ));
+            }
+            Ok(Value::Prim(ty.default_value()))
+        }
         Value::Definition(Definition::Function(closure)) => Ok(Value::Struct(
             prepare_closure_call(closure, args, evaluate, call_span, callee_span).await?,
         )),

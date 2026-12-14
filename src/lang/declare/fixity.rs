@@ -94,6 +94,17 @@ pub enum PrimType {
 }
 
 impl PrimType {
+    pub fn default_value(self) -> Prim {
+        match self {
+            Self::Unit => Prim::Unit,
+            Self::Float => Prim::Float(0.0),
+            Self::Int => Prim::Int(0),
+            Self::Uint => Prim::Uint(0),
+            Self::Char => Prim::Char('\0'),
+            Self::Bool => Prim::Bool(false),
+        }
+    }
+
     pub fn constructor_name(self) -> &'static str {
         match self {
             Self::Unit => "Unit",
@@ -259,6 +270,7 @@ impl fmt::Display for ValueRef<'_> {
 impl Value<'_> {
     pub fn arity(&self) -> Option<usize> {
         match self {
+            Self::PrimCtor(_) => Some(0),
             Self::Definition(Definition::Function(closure)) => {
                 Some(closure.definition().params.len())
             }

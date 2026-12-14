@@ -180,15 +180,29 @@ fn test_primitive_constructor_patterns_in_let_parameters_and_signatures() {
 }
 
 #[test]
-fn test_primitive_constructor_patterns_have_no_destructurable_fields() {
+fn test_primitive_patterns_expose_public_members_but_no_positional_fields() {
     assert_returned(
         "case 42 {
              Int(_) => 0,
-             _ { add, .. } => 0,
-             Int(..) {} => 42
+             Int() {} => 0,
+             Int() { value, .. } => 0,
+             Int() { add } => 0,
+             Int() { add, .. } => add(0).
          }",
         42,
     );
+    assert_returned(
+        "let _ { add, .. } = 40;
+         let _(..) { to_int, .. } = 2u;
+         add(to_int().).",
+        42,
+    );
+    assert_returned(
+        "let Unit() { eq, ne, to_str } = unit;
+         if eq(unit). { 42 } else { 0 }",
+        42,
+    );
+    assert_error("(42).value", "has no field `value`");
 }
 
 #[test]

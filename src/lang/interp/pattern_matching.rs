@@ -4,7 +4,8 @@ use crate::lang::{builtin, declare::*, diagnostic::Diagnostic};
 
 use super::{
     constructor_id, definition_id, eval_guard, field_scope, insert_bindings,
-    insert_recursive_bindings, module_bindings, resolve_path, same_constructor, same_module,
+    insert_recursive_bindings, instance_parts, module_bindings, primitive_fields, public_field,
+    resolve_path, same_constructor, same_module,
     template_comparison::{resolve_tag, same_template_tag},
     validated_binding,
 };
@@ -175,6 +176,7 @@ fn match_members<'src>(
 
     let fields = match value {
         Value::Struct(applied) => field_scope(applied),
+        Value::Prim(receiver) => primitive_fields(receiver, env, span),
         Value::Definition(Definition::Module(module)) => {
             let module = module.definition();
             module_bindings(&module, span).map(|env| {
@@ -189,21 +191,18 @@ fn match_members<'src>(
         }
         _ => return members.fields.is_empty().then(|| Ok(vec![])),
     };
-    let (scope, names) = match fields {
+    let scope = match fields {
         Ok(scope) => scope,
         Err(err) => return Some(Err(err)),
     };
 
-    if !members.rest && names.len() != members.fields.len() {
+    if !members.rest && scope.1.len() != members.fields.len() {
         return None;
     }
 
     let mut bindings = Ok(vec![]);
     for (name, patt) in &members.fields {
-        if !names.contains(name) {
-            return None;
-        }
-        let matched = match_patt(patt, scope.get(name)?, env)?;
+        let matched = match_patt(patt, public_field(&scope, name)?, env)?;
         bindings = bindings.and_then(|mut bindings| {
             bindings.extend(matched?);
             Ok(bindings)
@@ -414,6 +413,7 @@ fn match_patt_branch<'src>(
             match (target, v) {
                 (_, Value::Definition(Definition::Module(_))) => {}
                 (MemberTarget::Any, Value::Struct(s)) if builtin::tuple::contents(s).is_none() => {}
+                (MemberTarget::Any, Value::Prim(_)) => {}
                 _ => return None,
             }
             match_members(Some(members), v, env, patt.span)
@@ -431,9 +431,6 @@ fn match_patt_branch<'src>(
                 Ok(_) => return None,
                 Err(err) => Err(err),
             })
-        }
-        (Patt::FnSignature(query), Value::PrimCtor(_)) if align_fields(query, 0).is_some() => {
-            Some(Ok(vec![]))
         }
         (Patt::FnSignature(query), Value::Template(value)) => {
             let fields = align_fields(query, value.template.params.len())?;
@@ -476,11 +473,7 @@ fn match_patt_branch<'src>(
                 Ok(branches) => branches,
                 Err(err) => return Some(Err(err)),
             };
-            let ctor = match value.as_ref() {
-                Value::Struct(s) => s.ctor,
-                Value::Prim(p) => DefinitionId::Primitive(p.prim_type()),
-                _ => return None,
-            };
+            let (ctor, _) = instance_parts(value)?;
             let (_, branch) = branches.into_iter().find(|(id, _)| *id == ctor)?;
             match_patt_branch(branch, value, env, true)
         }
@@ -557,17 +550,13 @@ fn match_patt_branch<'src>(
                 let ordered: Vec<_> = template.params.iter().map(|name| &holes[name]).collect();
                 return match_fields(&patt.args.value, &ordered, |v| *v, env);
             } else {
-                let (ctor, args) = match value.as_ref() {
-                    Value::Struct(s)
-                        if patt.path.is_some() || builtin::tuple::contents(s).is_none() =>
-                    {
-                        (s.ctor, s.args.as_ref())
-                    }
-                    Value::Prim(prim) if patt.path.is_some() || patt.members.is_none() => {
-                        (DefinitionId::Primitive(prim.prim_type()), &[][..])
-                    }
-                    _ => return None,
-                };
+                if patt.path.is_none()
+                    && let Value::Struct(s) = value.as_ref()
+                    && builtin::tuple::contents(s).is_some()
+                {
+                    return None;
+                }
+                let (ctor, args) = instance_parts(value)?;
 
                 if let Some(callee) = callee
                     && constructor_id(&callee) != Some(ctor)

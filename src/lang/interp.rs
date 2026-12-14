@@ -53,13 +53,13 @@ fn insert_bindings<'src>(env: &mut Env<'src>, bindings: impl IntoIterator<Item =
     }
 }
 
-async fn prepare_closure_call<'src, T, F>(
+async fn apply_closure<'src, T, F>(
     closure: &Closure<'src>,
     args: impl ExactSizeIterator<Item = T>,
     mut evaluate: impl FnMut(T) -> F,
     call_span: Span,
     callee_span: Span,
-) -> Result<Struct<'src>, Diagnostic>
+) -> Result<Value<'src>, Diagnostic>
 where
     F: Future<Output = Result<(ValueRef<'src>, Option<Span>), Diagnostic>>,
 {
@@ -67,7 +67,7 @@ where
     let ClosureDef {
         id,
         params,
-        body,
+        code,
         self_name,
         ..
     } = closure.definition();
@@ -84,7 +84,13 @@ where
         ));
     }
 
-    let body = builtin::with_span(Rc::clone(body), callee_span);
+    let body = match code {
+        ClosureCode::Body(body) => builtin::with_span(Rc::clone(body), callee_span),
+        ClosureCode::Constant(value) => {
+            debug_assert!(params.is_empty());
+            return Ok(value.as_ref().clone());
+        }
+    };
     let mut applied_env = closure.group.outer_env.clone();
     insert_recursive_bindings(&mut applied_env, &closure.group);
 
@@ -109,7 +115,7 @@ where
         values.push(StructArg { name, value });
     }
 
-    Ok(Struct {
+    Ok(Value::Struct(Struct {
         self_alias: self_name.map(|name| Rc::new(SelfAlias::new(name))),
         ctor: *id,
         name,
@@ -117,7 +123,7 @@ where
         args: values.into(),
         applied_env,
         initial_fields: param_names.into(),
-    })
+    }))
 }
 
 impl<'src> Struct<'src> {
@@ -138,13 +144,14 @@ impl<'src> Struct<'src> {
     }
 }
 
-fn lookup_field<'src>(
-    applied: &Struct<'src>,
+fn lookup_member<'src>(
+    value: &Value<'src>,
     field: &str,
+    env: &Env<'src>,
     span: Span,
 ) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     EvalStack::new()
-        .enter(|_| lookup_field_frame(applied, field, span))
+        .enter(|_| lookup_member_frame(value, field, env, span))
         .finish()
 }
 
@@ -153,6 +160,13 @@ fn field_scope<'src>(applied: &Struct<'src>) -> Result<FieldScope<'src>, Diagnos
     EvalStack::new()
         .enter(|_| field_scope_frame(applied))
         .finish()
+}
+
+fn public_field<'a, 'src>(
+    (env, names): &'a FieldScope<'src>,
+    field: &str,
+) -> Option<&'a ValueRef<'src>> {
+    env.get(field).filter(|_| names.contains(field))
 }
 
 pub fn module_bindings<'a, 'src>(
@@ -301,20 +315,23 @@ fn definition_id<'src>(
 ) -> Result<Option<DefinitionId<'src>>, Diagnostic> {
     Ok(lookup_binding(env, name, span)?
         .as_deref()
-        .and_then(closure_id))
+        .and_then(constructor_id))
 }
 
-fn closure_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
+fn constructor_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
     match value {
         Value::Definition(Definition::Function(closure)) => Some(closure.definition().id),
         _ => None,
     }
 }
 
-fn constructor_id<'src>(value: &Value<'src>) -> Option<DefinitionId<'src>> {
+fn instance_parts<'a, 'src>(
+    value: &'a Value<'src>,
+) -> Option<(DefinitionId<'src>, &'a [StructArg<'src>])> {
     match value {
-        Value::PrimCtor(ty) => Some(DefinitionId::Primitive(*ty)),
-        _ => closure_id(value),
+        Value::Struct(s) => Some((s.ctor, &s.args)),
+        Value::Prim(p) => Some((p.prim_type().constructor_id(), &[])),
+        _ => None,
     }
 }
 
@@ -328,14 +345,7 @@ fn resolve_path<'src>(
     };
 
     for field in &path.fields {
-        let member = match value.as_ref() {
-            Value::Struct(applied) => lookup_field(applied, field, span)?,
-            Value::Definition(def) if let Some(module) = def.members() => EvalStack::new()
-                .enter(|_| module_field(module, field, span))
-                .finish()?,
-            _ => return Ok(None),
-        };
-        let Some(member) = member else {
+        let Some(member) = lookup_member(&value, field, env, span)? else {
             return Ok(None);
         };
         value = member;
@@ -414,13 +424,20 @@ fn validated_binding<'src>(
     })
 }
 
-fn forceable_struct<'src>(value: Value<'src>, span: Span) -> Result<Struct<'src>, Diagnostic> {
+enum ForceTarget<'src> {
+    Struct(Struct<'src>),
+    Unit,
+}
+
+fn expected_struct(value: &Value<'_>, span: Span) -> Diagnostic {
+    Diagnostic::new(span, format!("Expected a struct, but got {value}"))
+}
+
+fn force_target<'src>(value: Value<'src>, span: Span) -> Result<ForceTarget<'src>, Diagnostic> {
     match value {
-        Value::Struct(s) if builtin::tuple::contents(&s).is_none() => Ok(s),
-        v => Err(Diagnostic::new(
-            span,
-            format!("Expected a struct, but got {v}"),
-        )),
+        Value::Struct(s) if builtin::tuple::contents(&s).is_none() => Ok(ForceTarget::Struct(s)),
+        Value::Prim(_) => Ok(ForceTarget::Unit),
+        _ => Err(expected_struct(&value, span)),
     }
 }
 
@@ -528,22 +545,9 @@ where
     }
 
     match callee {
-        Value::PrimCtor(ty) => {
-            if args.len() != 0 {
-                return Err(Diagnostic::new(
-                    call_span,
-                    format!(
-                        "Expected 0 arguments for {}, but got {}",
-                        ty.constructor_name(),
-                        args.len()
-                    ),
-                ));
-            }
-            Ok(Value::Prim(ty.default_value()))
+        Value::Definition(Definition::Function(closure)) => {
+            apply_closure(closure, args, evaluate, call_span, callee_span).await
         }
-        Value::Definition(Definition::Function(closure)) => Ok(Value::Struct(
-            prepare_closure_call(closure, args, evaluate, call_span, callee_span).await?,
-        )),
         Value::Template(value_def) => {
             let template = &value_def.template;
             if !template.constructible {
@@ -634,7 +638,7 @@ async fn bind_frame<'src>(
                     rec_name: Some(binder.name),
                     id: DefinitionId::Source(params.span),
                     params: params.value.clone(),
-                    body: Rc::clone(body),
+                    code: ClosureCode::Body(Rc::clone(body)),
                 }]),
             }),
             closure_index: 0,
@@ -726,7 +730,7 @@ pub fn bind_rec_group<'src>(
                     rec_name: Some(name),
                     id: DefinitionId::Source(params.span),
                     params: params.value.clone(),
-                    body: Rc::clone(body),
+                    code: ClosureCode::Body(Rc::clone(body)),
                 });
             }
             Expr::Template(template) => {
@@ -760,11 +764,13 @@ pub fn apply_nullary_closure<'src>(
     closure: &Closure<'src>,
     span: Span,
 ) -> Result<Struct<'src>, Diagnostic> {
-    EvalStack::new()
-        .enter(|_| {
-            prepare_closure_call(closure, std::iter::empty(), std::future::ready, span, span)
-        })
-        .finish()
+    let applied = EvalStack::new()
+        .enter(|_| apply_closure(closure, std::iter::empty(), std::future::ready, span, span))
+        .finish()?;
+    let Value::Struct(applied) = applied else {
+        return Err(expected_struct(&applied, span));
+    };
+    Ok(applied)
 }
 
 /// The equivalent of `f(arg).` for a native caller with an evaluated argument.
@@ -786,8 +792,10 @@ pub fn eval_unary_function<'src>(
         })
         .finish()?;
 
-    let applied = forceable_struct(applied, span)?;
-    eval_struct(&applied, span)
+    match force_target(applied, span)? {
+        ForceTarget::Struct(applied) => eval_struct(&applied, span),
+        ForceTarget::Unit => Ok(Value::Prim(Prim::Unit)),
+    }
 }
 
 pub(super) fn eval_struct<'src>(
@@ -825,55 +833,93 @@ async fn lookup_field_frame<'src>(
     field: &str,
     span: Span,
 ) -> Result<Option<ValueRef<'src>>, Diagnostic> {
-    let get_field =
-        |(env, names): &FieldScope<'src>| env.get(field).filter(|_| names.contains(field)).cloned();
     if let Some(scope) = applied.active_fields() {
-        return get_field(&scope.borrow()).map(Some).ok_or_else(|| {
-            Diagnostic::new(
-                span,
-                format!("Field `{field}` is not available during struct initialization"),
-            )
-        });
+        return public_field(&scope.borrow(), field)
+            .cloned()
+            .map(Some)
+            .ok_or_else(|| {
+                Diagnostic::new(
+                    span,
+                    format!("Field `{field}` is not available during struct initialization"),
+                )
+            });
     }
     let (scope, _) = initialize_fields(applied, &applied.body).await?;
-    Ok(get_field(&scope))
+    Ok(public_field(&scope, field).cloned())
 }
 
-async fn primitive_field<'src>(
-    receiver: Prim,
-    field: Spanned<&str>,
+async fn lookup_member_frame<'src>(
+    value: &Value<'src>,
+    field: &str,
     env: &Env<'src>,
-) -> Result<ValueRef<'src>, Diagnostic> {
-    let ty = receiver.prim_type();
-    let missing = || {
-        Diagnostic::new(
-            field.span,
-            format!("Primitive type `{ty}` has no field `{}`", field.value),
-        )
+    span: Span,
+) -> Result<Option<ValueRef<'src>>, Diagnostic> {
+    match value {
+        Value::Struct(applied) => lookup_field_frame(applied, field, span).await,
+        Value::Prim(receiver) => {
+            let scope = primitive_fields_frame(receiver, env, span).await?;
+            Ok(public_field(&scope, field).cloned())
+        }
+        Value::Definition(def) if let Some(module) = def.members() => {
+            module_field(module, field, span).await
+        }
+        _ => Ok(None),
+    }
+}
+
+fn missing_member(value: &Value<'_>, field: Spanned<&str>, span: Span) -> Diagnostic {
+    let name = field.value;
+    let message = match value {
+        Value::Prim(p) => format!("Primitive type `{}` has no field `{name}`", p.prim_type()),
+        Value::Struct(_) => format!("Struct has no field `{name}`"),
+        Value::Definition(def) if def.members().is_some() => {
+            format!("Struct has no field `{name}`")
+        }
+        _ => return expected_struct(value, span),
     };
+    Diagnostic::new(field.span, message)
+}
+
+fn primitive_fields<'src>(
+    receiver: &Prim,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<FieldScope<'src>, Diagnostic> {
+    EvalStack::new()
+        .enter(|_| primitive_fields_frame(receiver, env, span))
+        .finish()
+}
+
+async fn primitive_fields_frame<'src>(
+    receiver: &Prim,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<FieldScope<'src>, Diagnostic> {
+    let ty = receiver.prim_type();
     let Some(factory) = env.get(builtin::prim::method_factory(ty)) else {
-        return Err(missing());
+        return Ok(FieldScope::default());
     };
     let factory = match factory.as_ref() {
-        Value::Import(import) => import_frame(import, field.span).await?,
+        Value::Import(import) => import_frame(import, span).await?,
         _ => factory.clone(),
     };
     let Value::Definition(Definition::Function(factory)) = factory.as_ref() else {
         unreachable!("primitive method factory must be a closure");
     };
-    let wrapped = prepare_closure_call(
+    let Value::Struct(mut wrapped) = apply_closure(
         factory,
-        std::iter::once(ValueRef::new(Value::Prim(receiver))),
+        std::iter::once(ValueRef::new(Value::Prim(receiver.clone()))),
         |value| std::future::ready(Ok((value, None))),
-        field.span,
-        field.span,
+        span,
+        span,
     )
-    .await?;
-    lookup_field_frame(&wrapped, field.value, field.span)
-        .await?
-        // The receiver is a field of the private wrapper, not of the primitive.
-        .filter(|value| matches!(value.as_ref(), Value::Definition(Definition::Function(_))))
-        .ok_or_else(missing)
+    .await?
+    else {
+        unreachable!("primitive method factory must produce a struct");
+    };
+    // The receiver is in scope for the methods, but is not a public field.
+    wrapped.initial_fields = Rc::default();
+    field_scope_frame(&wrapped).await
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
@@ -951,48 +997,26 @@ async fn eval_frame<'src>(
                 )
                 .await?
             }
-            Expr::Eval(Eval { operand, field }) => match eval_child(operand, env.clone()).await? {
-                Value::Prim(receiver) if let Some(field) = field => {
-                    primitive_field(receiver, *field, &env)
+            Expr::Eval(Eval { operand, field }) => {
+                let value = eval_child(operand, env.clone()).await?;
+                if let Some(field) = field {
+                    lookup_member_frame(&value, field.value, &env, field.span)
                         .await?
+                        .ok_or_else(|| missing_member(&value, *field, expr.span))?
                         .as_ref()
                         .clone()
-                }
-                Value::Struct(applied) if let Some(field) = field => {
-                    lookup_field_frame(&applied, field.value, field.span)
-                        .await?
-                        .ok_or_else(|| {
-                            Diagnostic::new(
-                                field.span,
-                                format!("Struct has no field `{}`", field.value),
-                            )
-                        })?
-                        .as_ref()
-                        .clone()
-                }
-                Value::Definition(ref def)
-                    if let Some(field) = field
-                        && let Some(module) = def.members() =>
-                {
-                    module_field(module, field.value, field.span)
-                        .await?
-                        .ok_or_else(|| {
-                            Diagnostic::new(
-                                field.span,
-                                format!("Struct has no field `{}`", field.value),
-                            )
-                        })?
-                        .as_ref()
-                        .clone()
-                }
-                v => {
+                } else {
                     let span = expr.span;
-                    let applied = forceable_struct(v, span)?;
-                    forced_body = Rc::clone(&applied.body);
-                    (env, expr) = struct_body_frame(&applied, &forced_body, span).await?;
-                    continue;
+                    match force_target(value, span)? {
+                        ForceTarget::Struct(applied) => {
+                            forced_body = Rc::clone(&applied.body);
+                            (env, expr) = struct_body_frame(&applied, &forced_body, span).await?;
+                            continue;
+                        }
+                        ForceTarget::Unit => Value::Prim(Prim::Unit),
+                    }
                 }
-            },
+            }
             Expr::Mod(body) => Value::Definition(Definition::Module(inline_module(
                 "mod",
                 body,
@@ -1014,7 +1038,7 @@ async fn eval_frame<'src>(
                         rec_name: None,
                         id: DefinitionId::Source(params.span),
                         params: params.value.clone(),
-                        body: Rc::clone(body),
+                        code: ClosureCode::Body(Rc::clone(body)),
                     }]),
                 }),
                 closure_index: 0,
@@ -1281,7 +1305,7 @@ mod tests {
                             id: DefinitionId::Source((0..0).into()),
                             rec_name: None,
                             params: vec!["y".into()],
-                            body: Rc::new(spanned(Expr::Var("y"))),
+                            code: ClosureCode::Body(Rc::new(spanned(Expr::Var("y")))),
                         }]),
                     }),
                     closure_index: 0,
@@ -1309,7 +1333,7 @@ mod tests {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: Some("id"),
                     params: vec!["y".into()],
-                    body: Rc::clone(&body),
+                    code: ClosureCode::Body(Rc::clone(&body)),
                 }]),
             }),
             closure_index: 0,
@@ -1410,7 +1434,7 @@ mod tests {
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: None,
                         params: vec!["y".into()],
-                        body: Rc::new(spanned(Expr::Var("y"))),
+                        code: ClosureCode::Body(Rc::new(spanned(Expr::Var("y")))),
                     }]),
                 }),
                 closure_index: 0,
@@ -1433,10 +1457,12 @@ mod tests {
         else {
             panic!("expected a closure");
         };
-        assert!(Rc::ptr_eq(
-            &first.definition().body,
-            &second.definition().body
-        ));
+        let (ClosureCode::Body(first_body), ClosureCode::Body(second_body)) =
+            (&first.definition().code, &second.definition().code)
+        else {
+            panic!("expected deferred bodies");
+        };
+        assert!(Rc::ptr_eq(first_body, second_body));
         let first = &first.group.outer_env;
         assert!(first.ptr_eq(&env));
         assert!(second.group.outer_env.ptr_eq(first));
@@ -1570,7 +1596,7 @@ mod tests {
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: Some("id"),
                         params: vec!["y".into()],
-                        body: Rc::new(spanned(Expr::Var("y"))),
+                        code: ClosureCode::Body(Rc::new(spanned(Expr::Var("y")))),
                     }]),
                 }),
                 closure_index: 0,
@@ -1716,7 +1742,7 @@ mod tests {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec![],
-                    body: Rc::new(var("x")),
+                    code: ClosureCode::Body(Rc::new(var("x"))),
                 }]),
             }),
             closure_index: 0,
@@ -1742,7 +1768,7 @@ mod tests {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec!["x".into()],
-                    body: Rc::new(function(vec![], var("x"))),
+                    code: ClosureCode::Body(Rc::new(function(vec![], var("x")))),
                 }]),
             }),
             closure_index: 0,
@@ -1909,7 +1935,10 @@ mod tests {
             panic!("expected a recursive template");
         };
         assert!(Rc::ptr_eq(&first.group, second_group));
-        assert!(Rc::ptr_eq(&first.definition().body, &body));
+        let ClosureCode::Body(first_body) = &first.definition().code else {
+            panic!("expected a deferred body");
+        };
+        assert!(Rc::ptr_eq(first_body, &body));
         assert!(first.group.outer_env.get("first").is_none());
         assert!(first.group.outer_env.get("second").is_none());
         let group = Rc::downgrade(&first.group);
@@ -1961,7 +1990,7 @@ mod tests {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec![],
-                    body: Rc::new(Spanned::new(Expr::Var("x"), 12..13)),
+                    code: ClosureCode::Body(Rc::new(Spanned::new(Expr::Var("x"), 12..13))),
                 }]),
             }),
             closure_index: 0,

@@ -134,7 +134,14 @@ fn compare_captured_values<'src>(
         (
             Value::Definition(Definition::Function(a)),
             Value::Definition(Definition::Function(b)),
-        ) => Rc::ptr_eq(&a.group, &b.group) && a.closure_index == b.closure_index,
+        ) => {
+            let a_def = a.definition();
+            let b_def = b.definition();
+            match (&a_def.code, &b_def.code) {
+                (ClosureCode::Constant(_), ClosureCode::Constant(_)) => a_def.id == b_def.id,
+                _ => Rc::ptr_eq(&a.group, &b.group) && a.closure_index == b.closure_index,
+            }
+        }
         (Value::Struct(a), Value::Struct(b))
             if a.ctor == b.ctor
                 && let (Some(a), Some(b)) =
@@ -162,7 +169,6 @@ fn compare_captured_values<'src>(
             a == b
         }
         (Value::Prim(a), Value::Prim(b)) => a == b,
-        (Value::PrimCtor(a), Value::PrimCtor(b)) => a == b,
         (Value::Native(NativeValue::Array(a)), Value::Native(NativeValue::Array(b))) => {
             compare_items(a.iter(), b.iter(), |a, b| {
                 compare_captured_values(a, b, active)

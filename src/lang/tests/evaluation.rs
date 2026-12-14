@@ -301,9 +301,25 @@ fn test_structs_cannot_be_called() {
 }
 
 #[test]
-fn test_dot_requires_a_struct() {
-    for source in ["let f = fn() { 42 }; f.", "(42).", "let f = fn() 42; f.x"] {
+fn test_dot_does_not_force_a_function_definition() {
+    for source in ["let f = fn() { 42 }; f.", "let f = fn() 42; f.x", "Int."] {
         assert_error(source, "Expected a struct");
+    }
+}
+
+#[test]
+fn test_forcing_primitive_instances_returns_unit() {
+    for source in [
+        "Int().",
+        "(42).",
+        "0u.",
+        "Float().",
+        "false.",
+        "'x'.",
+        "unit.",
+        "let Integer = Int; let x = Integer(); x.",
+    ] {
+        assert_eq!(eval(source).unwrap(), Value::Prim(Prim::Unit), "{source}");
     }
 }
 

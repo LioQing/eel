@@ -417,7 +417,15 @@ pub fn install(env: &mut Env<'_>) {
         PrimType::Char,
         PrimType::Bool,
     ] {
-        env.insert_mut(ty.constructor_name(), ValueRef::new(Value::PrimCtor(ty)));
+        let name = ty.constructor_name();
+        let ctor = super::closure(
+            name,
+            ty.constructor_id(),
+            Env::new(),
+            Vec::new(),
+            ClosureCode::Constant(ValueRef::new(Value::Prim(ty.default_value()))),
+        );
+        env.insert_mut(name, ValueRef::new(ctor));
     }
 }
 
@@ -749,7 +757,7 @@ mod tests {
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
                     params: vec!["x".into()],
-                    body: Rc::new(spanned(Expr::Var("x"))),
+                    code: ClosureCode::Body(Rc::new(spanned(Expr::Var("x")))),
                 }]),
             }),
             closure_index: 0,

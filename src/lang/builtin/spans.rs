@@ -212,7 +212,7 @@ mod tests {
                         id: DefinitionId::Builtin(name),
                         rec_name: None,
                         params: params.into_iter().map(Into::into).collect(),
-                        body: Rc::new(Spanned::new(body.value, 0..0)),
+                        code: ClosureCode::Body(Rc::new(Spanned::new(body.value, 0..0))),
                     }]),
                 }),
                 closure_index: 0,

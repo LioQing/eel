@@ -42,7 +42,13 @@ fn intrinsic<'src>(
         .iter()
         .map(|name| Spanned::new(Patt::Var(Binder { name, fixity: None }), 0..0))
         .collect();
-    ValueRef::new(closure(name, env, params, body))
+    ValueRef::new(closure(
+        name,
+        DefinitionId::Builtin(name),
+        env,
+        params,
+        ClosureCode::Body(Rc::new(Spanned::new(body, 0..0))),
+    ))
 }
 
 fn integer_arg(value: Option<&ValueRef<'_>>, span: Span) -> Result<i128, Diagnostic> {
@@ -91,9 +97,10 @@ fn wrap_option<'src>(
 
 fn closure<'src>(
     name: &'src str,
+    id: DefinitionId<'src>,
     env: Env<'src>,
     params: Vec<Spanned<Patt<'src>>>,
-    body: Expr<'src>,
+    code: ClosureCode<'src>,
 ) -> Value<'src> {
     Value::Definition(Definition::Function(Closure {
         name: Some(name),
@@ -103,10 +110,10 @@ fn closure<'src>(
             templates: Box::default(),
             closures: Box::new([ClosureDef {
                 self_name: None,
-                id: DefinitionId::Builtin(name),
+                id,
                 rec_name: None,
                 params,
-                body: Rc::new(Spanned::new(body, 0..0)),
+                code,
             }]),
         }),
         closure_index: 0,
@@ -188,7 +195,13 @@ mod tests {
     #[test]
     fn test_eel_builtin_marks_internal_body() {
         let ast = crate::lang::fixity::resolve(parse_expr("a + b").unwrap(), &[]);
-        let value = closure("b", Env::new(), vec!["a".into(), "b".into()], ast.value);
+        let value = closure(
+            "b",
+            DefinitionId::Builtin("b"),
+            Env::new(),
+            vec!["a".into(), "b".into()],
+            ClosureCode::Body(Rc::new(Spanned::new(ast.value, 0..0))),
+        );
         let expected = spanned(op(var("a", 0..1), var("+", 2..3), var("b", 4..5)));
         assert_eq!(
             value,
@@ -203,7 +216,7 @@ mod tests {
                         id: DefinitionId::Builtin("b"),
                         rec_name: None,
                         params: vec!["a".into(), "b".into()],
-                        body: Rc::new(expected),
+                        code: ClosureCode::Body(Rc::new(expected)),
                     }]),
                 }),
                 closure_index: 0,

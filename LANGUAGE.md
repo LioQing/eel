@@ -231,10 +231,14 @@ value, so `42u` does not match `42`.
 Use a constructor pattern such as `Int()` to match any value of that primitive
 type, or `Int() as x` to also bind the matched value to `x`. The built-in
 constructor names are `Unit`, `Float`, `Int`, `Uint`, `Char`, and `Bool`. They
-can be aliased or shadowed like other constructor names. Primitive constructors
-are for matching, not calling, and have no positional arguments or destructurable
-members. Types match exactly: `Int()` does not match `42u` or `42.0`. The
-`Unit()` pattern matches the same value as the `unit` and `()` literals.
+can be aliased or shadowed like other constructor names. Types match exactly:
+`Int()` does not match `42u` or `42.0`. The `Unit()` pattern matches the same
+value as the `unit` and `()` literals.
+
+In an expression, calling one of these constructors takes no arguments and
+returns its default value: `unit`, `0.0`, `0`, `0u`, `'\0'`, or `false`,
+respectively. A trailing dot evaluates the body and returns `unit`, whether
+the value came from a constructor call (`Int().`) or a literal (`(42).`).
 
 ```eel
 case 42u {
@@ -248,6 +252,15 @@ Primitive methods use the same application rules as other functions. Selecting
 a method the receiver type does not provide is a field error. An argument of
 the wrong type fails at application (`1.div(false)`), while a well-typed call
 with an invalid value fails only when forced (`1.div(0).`).
+
+Member patterns can bind the same methods as field selection. Primitives have
+no positional fields, and their backing values are not exposed as members.
+
+```eel
+let Int() { add, .. } = 42;
+add(1).
+// 43
+```
 
 ### Primitive conversions
 
@@ -369,8 +382,8 @@ as an argument and uses `f(x).` to compute each new element.
   declared as `fn(x) x` does not match it. Use `fn(_) as f` to bind the matched
   function to `f`. A named constructor in a signature pattern cannot match a
   constructor supplied by an earlier parameter, whose value is not yet known.
-  Primitive constructors such as `Int` have an empty signature, so `fn()` and
-  `fn(..)` match them, but they still cannot be called.
+   Primitive constructors such as `Int` have an empty signature, so `fn()` and
+   `fn(..)` match them.
 - `p | q` tries the alternatives from left to right. Every alternative must
   bind the same names the same number of times, with the same operator
   annotations. The names can appear in different positions.

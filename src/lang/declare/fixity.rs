@@ -29,7 +29,14 @@ pub enum DefinitionId<'src> {
     Source(Span),
     Module(Span),
     Builtin(&'src str),
-    Primitive(PrimType),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ClosureCode<'src> {
+    Body(Rc<Spanned<Expr<'src>>>),
+    // A nullary native constructor returns an already-built value without an
+    // applied environment or a deferred body.
+    Constant(ValueRef<'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -38,7 +45,7 @@ pub struct ClosureDef<'src> {
     pub id: DefinitionId<'src>,
     pub rec_name: Option<&'src str>,
     pub params: Vec<Spanned<Patt<'src>>>,
-    pub body: Rc<Spanned<Expr<'src>>>,
+    pub code: ClosureCode<'src>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -114,6 +121,17 @@ impl PrimType {
             Self::Char => "Char",
             Self::Bool => "Bool",
         }
+    }
+
+    pub fn constructor_id(self) -> DefinitionId<'static> {
+        DefinitionId::Builtin(match self {
+            Self::Unit => "primitive unit constructor",
+            Self::Float => "primitive float constructor",
+            Self::Int => "primitive int constructor",
+            Self::Uint => "primitive uint constructor",
+            Self::Char => "primitive char constructor",
+            Self::Bool => "primitive bool constructor",
+        })
     }
 }
 
@@ -200,7 +218,6 @@ impl<'src> Definition<'src> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value<'src> {
     Prim(Prim),
-    PrimCtor(PrimType),
     Definition(Definition<'src>),
     Template(TemplateValue<'src>),
     Struct(Struct<'src>),
@@ -218,7 +235,7 @@ struct OwnedValue<'src>(Value<'src>);
 
 impl Drop for OwnedValue<'_> {
     fn drop(&mut self) {
-        if matches!(self.0, Value::Prim(_) | Value::PrimCtor(_)) {
+        if matches!(self.0, Value::Prim(_)) {
             return;
         }
 
@@ -270,7 +287,6 @@ impl fmt::Display for ValueRef<'_> {
 impl Value<'_> {
     pub fn arity(&self) -> Option<usize> {
         match self {
-            Self::PrimCtor(_) => Some(0),
             Self::Definition(Definition::Function(closure)) => {
                 Some(closure.definition().params.len())
             }
@@ -284,7 +300,6 @@ impl<'src> fmt::Display for Value<'src> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Prim(prim) => write!(f, "{prim}"),
-            Value::PrimCtor(ty) => write!(f, "<constructor for {}>", ty.constructor_name()),
             Value::Native(_) => f.write_str("<native value>"),
             Value::Import(import) => write!(f, "<import {}>", import.name.value),
             Value::Definition(Definition::Module(module)) => {
@@ -301,7 +316,7 @@ impl<'src> fmt::Display for Value<'src> {
                 let ClosureDef {
                     rec_name,
                     params,
-                    body,
+                    code,
                     self_name,
                     ..
                 } = closure.definition();
@@ -323,7 +338,9 @@ impl<'src> fmt::Display for Value<'src> {
                         .join(", "),
                 )?;
                 fmt_self_alias(f, *self_name)?;
-                if !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit))) {
+                if let ClosureCode::Body(body) = code
+                    && !matches!(body.value, Expr::Lit(Value::Prim(Prim::Unit)))
+                {
                     write!(f, " {{ {} }}", body.value)?
                 }
                 Ok(())

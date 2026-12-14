@@ -4,6 +4,7 @@ use super::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, lex, pa
 
 mod arrays;
 mod evaluation;
+mod modules;
 mod operators;
 mod patterns;
 mod primitive_members;

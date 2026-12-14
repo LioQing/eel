@@ -741,6 +741,7 @@ mod tests {
         let closure = Value::Definition(Definition::Function(Closure {
             name: None,
             group: Rc::new(RecursionGroup {
+                modules: Default::default(),
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {

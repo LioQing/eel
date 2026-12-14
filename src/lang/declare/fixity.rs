@@ -17,6 +17,7 @@ impl<'src> Closure<'src> {
 /// Stores definitions, not callable values that would point back to the group.
 #[derive(Debug, PartialEq)]
 pub struct RecursionGroup<'src> {
+    pub modules: std::collections::HashMap<&'src str, ModuleRef<'src>>,
     // Captured before installing the group's recursive bindings.
     pub outer_env: Env<'src>,
     pub closures: Box<[ClosureDef<'src>]>,
@@ -174,6 +175,15 @@ pub enum NativeValue<'src> {
 pub enum Definition<'src> {
     Function(Closure<'src>),
     Module(ModuleRef<'src>),
+}
+
+impl<'src> Definition<'src> {
+    pub fn members(&self) -> Option<&ModuleRef<'src>> {
+        match self {
+            Self::Module(module) => Some(module),
+            Self::Function(closure) => closure.group.modules.get(closure.definition().rec_name?),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -362,6 +372,7 @@ pub enum Expr<'src> {
     Array(Vec<Spanned<Self>>),
     Call(Call<Self>),
     Eval(Eval<'src, Self>),
+    Mod(Rc<Spanned<Self>>),
     Fn(FnExpr<'src, Rc<Spanned<Self>>>),
     If(If<Self>),
     Case(Case<'src, Self>),
@@ -413,6 +424,7 @@ impl<'src> fmt::Display for Expr<'src> {
                     write!(f, "{expr}")
                 }
             }
+            Expr::Mod(body) => write!(f, "mod {{ {} }}", body.value),
             Expr::Fn(FnExpr {
                 params,
                 body,
@@ -468,6 +480,7 @@ impl<'src> SpanlessPartialEq for Expr<'src> {
             (Expr::Tuple(l), Expr::Tuple(r)) | (Expr::Array(l), Expr::Array(r)) => l.spanless_eq(r),
             (Expr::Call(l), Expr::Call(r)) => l.spanless_eq(r),
             (Expr::Eval(l), Expr::Eval(r)) => l.spanless_eq(r),
+            (Expr::Mod(l), Expr::Mod(r)) => l.value.spanless_eq(&r.value),
             (Expr::Fn(l), Expr::Fn(r)) => l.spanless_eq(r),
             (Expr::If(l), Expr::If(r)) => l.spanless_eq(r),
             (Expr::Case(l), Expr::Case(r)) => l.spanless_eq(r),

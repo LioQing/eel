@@ -98,6 +98,7 @@ fn closure<'src>(
     Value::Definition(Definition::Function(Closure {
         name: Some(name),
         group: Rc::new(RecursionGroup {
+            modules: Default::default(),
             outer_env: env,
             templates: Box::default(),
             closures: Box::new([ClosureDef {
@@ -194,6 +195,7 @@ mod tests {
             Value::Definition(Definition::Function(Closure {
                 name: Some("b"),
                 group: Rc::new(RecursionGroup {
+                    modules: Default::default(),
                     outer_env: Default::default(),
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {

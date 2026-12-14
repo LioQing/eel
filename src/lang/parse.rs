@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use chumsky::{input::ValueInput, prelude::*};
 
 use super::declare::*;
@@ -736,9 +734,35 @@ pub fn expr_and_item_parsers<
         .labelled("template expression")
         .boxed();
 
-    let unbraced_atom = lit
-        .or(var)
-        .map_with(|expr, e| Spanned::new(expr, e.span()))
+    let unit = empty().map_with(|_, e| {
+        Spanned::new(
+            SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
+            e.span(),
+        )
+    });
+    let module = just(Token::Ident("mod"))
+        .ignore_then(
+            expr.clone()
+                .or(unit.clone())
+                .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace)),
+        )
+        .validate(|body, e, emitter| {
+            let tail = SyntaxExpr::module_tail(&body);
+            if !matches!(
+                tail.value,
+                SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit)))
+            ) {
+                emitter.emit(Rich::custom(
+                    tail.span,
+                    "Module must end with `unit` or an omitted tail",
+                ));
+            }
+            Spanned::new(SyntaxExpr::Mod(Box::new(body)), e.span())
+        })
+        .boxed();
+    let unbraced_atom = module
+        .clone()
+        .or(lit.or(var).map_with(|expr, e| Spanned::new(expr, e.span())))
         .or(template.clone())
         .or(paren)
         .or(array);
@@ -970,12 +994,7 @@ pub fn expr_and_item_parsers<
         r#if,
     )));
 
-    let let_body = expr.clone().or(empty().map_with(|_, e| {
-        Spanned::new(
-            SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
-            e.span(),
-        )
-    }));
+    let let_body = expr.clone().or(unit);
     let r#let = let_head
         .clone()
         .then(expr.clone())
@@ -992,7 +1011,7 @@ pub fn expr_and_item_parsers<
         .labelled("let expression");
 
     let rec_binding = binding_head
-        .then(r#fn.or(template))
+        .then(r#fn.or(template).or(module))
         .map(|(binder, init)| RecBinding { binder, init });
 
     let_bind.define(
@@ -1025,13 +1044,18 @@ pub fn expr_and_item_parsers<
                 .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
                 .then_ignore(semi.clone().or_not())
                 .validate(|bindings, _, emitter| {
-                    let mut names = HashSet::new();
+                    let mut names = std::collections::HashMap::new();
                     for binding in &bindings {
                         let Spanned {
                             value: Binder { name, .. },
                             span,
                         } = binding.binder;
-                        if !names.insert(name) {
+                        let previous = names.insert(name, Some(&binding.init.value));
+                        if let Some(Some(first)) = previous
+                            && first.pairs_with(&binding.init.value)
+                        {
+                            names.insert(name, None);
+                        } else if previous.is_some() {
                             emitter.emit(Rich::custom(
                                 span,
                                 format!("Duplicate name `{name}` in recursive let group"),

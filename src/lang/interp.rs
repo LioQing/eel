@@ -8,6 +8,13 @@ mod template_comparison;
 use self::pattern_matching::{match_patt, require_match};
 
 fn insert_recursive_bindings<'src>(env: &mut Env<'src>, group: &Rc<RecursionGroup<'src>>) {
+    for &name in group.modules.keys() {
+        let module = ModuleRef::Recursive(Rc::clone(group), name);
+        env.insert_mut(
+            name,
+            ValueRef::new(Value::Definition(Definition::Module(module))),
+        );
+    }
     for (closure_index, closure_def) in group.closures.iter().enumerate() {
         if let Some(name) = closure_def.rec_name {
             let closure = Value::Definition(Definition::Function(Closure {
@@ -171,9 +178,21 @@ async fn module_bindings_frame<'a, 'src>(
         ));
     }
 
-    let result = EvalFrame::enter_run(|_| field_scope_frame(module.structure())).await;
+    let mut structure = module.structure().clone();
+    if let Some(group) = module.group.upgrade() {
+        insert_recursive_bindings(&mut structure.applied_env, &group);
+    }
+    let result = EvalFrame::enter_run(|_| field_scope_frame(&structure)).await;
     module.initializing.set(false);
-    let (env, _) = result?;
+    let (mut env, _) = result?;
+    if module.group.strong_count() > 0 {
+        // Only the exported bindings belong in the recursive module cache.
+        env = module
+            .exports
+            .keys()
+            .map(|&name| (name, env[name].clone()))
+            .collect();
+    }
     Ok(module.bindings.get_or_init(|| env))
 }
 
@@ -311,7 +330,7 @@ fn resolve_path<'src>(
     for field in &path.fields {
         let member = match value.as_ref() {
             Value::Struct(applied) => lookup_field(applied, field, span)?,
-            Value::Definition(Definition::Module(module)) => EvalStack::new()
+            Value::Definition(def) if let Some(module) = def.members() => EvalStack::new()
                 .enter(|_| module_field(module, field, span))
                 .finish()?,
             _ => return Ok(None),
@@ -587,6 +606,7 @@ async fn bind_frame<'src>(
         }) => Value::Definition(Definition::Function(Closure {
             name: Some(binder.name),
             group: Rc::new(RecursionGroup {
+                modules: Default::default(),
                 outer_env: env.clone(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
@@ -616,6 +636,51 @@ async fn bind_frame<'src>(
     Ok(())
 }
 
+fn inline_module<'src>(
+    name: &str,
+    body: &Rc<Spanned<Expr<'src>>>,
+    env: Env<'src>,
+    group: std::rc::Weak<RecursionGroup<'src>>,
+) -> ModuleRef<'src> {
+    let mut exports = std::collections::HashMap::new();
+    let mut tail = body.as_ref();
+    loop {
+        tail = match &tail.value {
+            Expr::Let(binding) => {
+                binding.patt.value.visit_binders(&mut |b| {
+                    exports.insert(b.name, b.fixity);
+                });
+                &binding.body
+            }
+            Expr::LetRec(group) => {
+                for binding in &group.bindings {
+                    let b = binding.binder.value;
+                    exports.insert(b.name, b.fixity);
+                }
+                &group.body
+            }
+            _ => break,
+        }
+    }
+    ModuleRef::Inline(Rc::new(ModuleDef {
+        group,
+        path: name.to_owned(),
+        exports,
+        initializing: Default::default(),
+        bindings: Default::default(),
+        structure: Struct {
+            self_alias: None,
+            ctor: DefinitionId::Module(body.span),
+            name: None,
+            body: Rc::clone(body),
+            args: Rc::default(),
+            applied_env: env,
+            initial_fields: Default::default(),
+        }
+        .into(),
+    }))
+}
+
 /// Validates all definitions before installing any recursive bindings.
 pub fn bind_rec_group<'src>(
     bindings: &[RecBinding<'src, Expr<'src>>],
@@ -623,9 +688,11 @@ pub fn bind_rec_group<'src>(
 ) -> Result<(), Diagnostic> {
     let mut closures = Vec::new();
     let mut templates = Vec::new();
+    let mut modules = Vec::new();
     for binding in bindings {
         let Binder { name, fixity } = binding.binder.value;
         match &binding.init.value {
+            Expr::Mod(body) => modules.push((name, body)),
             Expr::Fn(FnExpr {
                 params,
                 body,
@@ -651,11 +718,15 @@ pub fn bind_rec_group<'src>(
                     template: Rc::clone(template),
                 });
             }
-            _ => unreachable!("recursive initializer must be a function or template"),
+            _ => unreachable!("invalid recursive initializer"),
         }
     }
 
-    let group = Rc::new(RecursionGroup {
+    let group = Rc::new_cyclic(|group| RecursionGroup {
+        modules: modules
+            .into_iter()
+            .map(|(name, body)| (name, inline_module(name, body, env.clone(), group.clone())))
+            .collect(),
         outer_env: env.clone(),
         closures: closures.into_boxed_slice(),
         templates: templates.into_boxed_slice(),
@@ -879,8 +950,11 @@ async fn eval_frame<'src>(
                         .as_ref()
                         .clone()
                 }
-                Value::Definition(Definition::Module(module)) if let Some(field) = field => {
-                    module_field(&module, field.value, field.span)
+                Value::Definition(ref def)
+                    if let Some(field) = field
+                        && let Some(module) = def.members() =>
+                {
+                    module_field(module, field.value, field.span)
                         .await?
                         .ok_or_else(|| {
                             Diagnostic::new(
@@ -899,6 +973,12 @@ async fn eval_frame<'src>(
                     continue;
                 }
             },
+            Expr::Mod(body) => Value::Definition(Definition::Module(inline_module(
+                "mod",
+                body,
+                env,
+                Default::default(),
+            ))),
             Expr::Fn(FnExpr {
                 params,
                 body,
@@ -906,6 +986,7 @@ async fn eval_frame<'src>(
             }) => Value::Definition(Definition::Function(Closure {
                 name: None,
                 group: Rc::new(RecursionGroup {
+                    modules: Default::default(),
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
@@ -1172,6 +1253,7 @@ mod tests {
                 Value::Definition(Definition::Function(Closure {
                     name: Some("id"),
                     group: Rc::new(RecursionGroup {
+                        modules: Default::default(),
                         outer_env: Default::default(),
                         templates: Box::default(),
                         closures: Box::new([ClosureDef {
@@ -1199,6 +1281,7 @@ mod tests {
         let id = Value::Definition(Definition::Function(Closure {
             name: Some("id"),
             group: Rc::new(RecursionGroup {
+                modules: Default::default(),
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
@@ -1299,6 +1382,7 @@ mod tests {
             Value::Definition(Definition::Function(Closure {
                 name: None,
                 group: Rc::new(RecursionGroup {
+                    modules: Default::default(),
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
@@ -1458,6 +1542,7 @@ mod tests {
             Value::Definition(Definition::Function(Closure {
                 name: Some("id"),
                 group: Rc::new(RecursionGroup {
+                    modules: Default::default(),
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
@@ -1603,6 +1688,7 @@ mod tests {
         let closure = Value::Definition(Definition::Function(Closure {
             name: Some("f"),
             group: Rc::new(RecursionGroup {
+                modules: Default::default(),
                 outer_env: env_from([("x", Value::Prim(Prim::Int(42)))]),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
@@ -1628,6 +1714,7 @@ mod tests {
         let closure = Value::Definition(Definition::Function(Closure {
             name: Some("make"),
             group: Rc::new(RecursionGroup {
+                modules: Default::default(),
                 outer_env: env_from([("x", Value::Prim(Prim::Int(99)))]),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
@@ -1846,6 +1933,7 @@ mod tests {
         let closure = Value::Definition(Definition::Function(Closure {
             name: Some("f"),
             group: Rc::new(RecursionGroup {
+                modules: Default::default(),
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {

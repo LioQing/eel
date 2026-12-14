@@ -34,7 +34,7 @@ struct Module<'src> {
 
 impl<'src> Module<'src> {
     fn reference(&self) -> ModuleRef<'src> {
-        ModuleRef(Rc::downgrade(&self.definition))
+        ModuleRef::Imported(Rc::downgrade(&self.definition))
     }
 
     fn value(&self) -> ValueRef<'src> {
@@ -476,6 +476,7 @@ impl<'src> Imports<'src> {
     ) -> Rc<Module<'src>> {
         let module = Rc::new(Module {
             definition: Rc::new(ModuleDef {
+                group: Weak::new(),
                 path: name,
                 exports: exported_bindings(&unit.body),
                 structure: OnceCell::new(),

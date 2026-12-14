@@ -55,6 +55,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     field.span = span;
                 }
             }
+            Expr::Mod(body) => set_expr_span(Rc::make_mut(body), span),
             Expr::Fn(FnExpr { params, body, .. }) => {
                 set_param_spans(params, span);
                 set_expr_span(Rc::make_mut(body), span);
@@ -197,6 +198,7 @@ mod tests {
             Value::Definition(Definition::Function(Closure {
                 name: Some(name),
                 group: Rc::new(RecursionGroup {
+                    modules: Default::default(),
                     outer_env: Default::default(),
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {

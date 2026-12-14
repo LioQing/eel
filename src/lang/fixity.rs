@@ -102,6 +102,7 @@ pub fn resolve<'src>(
 ) -> Spanned<Expr<'src>> {
     let expr = match expr {
         SyntaxExpr::Atom(expr) => expr,
+        SyntaxExpr::Mod(body) => Expr::Mod(Rc::new(resolve(*body, specs))),
         SyntaxExpr::Template(template) => {
             let guard = template.guard.map(|guard| {
                 let mut scoped_specs = specs.to_vec();
@@ -238,6 +239,38 @@ pub fn resolve<'src>(
             operands.pop().unwrap().value
         }
         SyntaxExpr::Let(Let { patt, init, body }) => {
+            // Pair before resolving nested scopes, so a block or intervening
+            // declaration always ends the pairing opportunity.
+            if let Patt::Var(first) = patt.value
+                && let SyntaxExpr::Let(next) = &body.value
+                && let Patt::Var(second) = next.patt.value
+                && first.name == second.name
+                && init.value.pairs_with(&next.init.value)
+            {
+                let SyntaxExpr::Let(next) = body.value else {
+                    unreachable!()
+                };
+                let bindings = vec![
+                    RecBinding {
+                        binder: Spanned::new(first, patt.span),
+                        init: *init,
+                    },
+                    RecBinding {
+                        binder: Spanned::new(second, next.patt.span),
+                        init: *next.init,
+                    },
+                ];
+                return resolve(
+                    Spanned::new(
+                        SyntaxExpr::LetRec(LetRec {
+                            bindings,
+                            body: next.body,
+                        }),
+                        span,
+                    ),
+                    specs,
+                );
+            }
             let (init, scoped_specs) = resolve_let(&patt.value, *init, specs);
             Expr::Let(Let {
                 patt,

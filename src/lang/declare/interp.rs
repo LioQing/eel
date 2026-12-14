@@ -46,6 +46,7 @@ impl PartialEq for SelfAlias<'_> {
 
 #[derive(Debug)]
 pub struct ModuleDef<'src> {
+    pub group: Weak<RecursionGroup<'src>>,
     pub path: String,
     pub exports: HashMap<&'src str, Option<Fixity>>,
     pub structure: OnceCell<Struct<'src>>,
@@ -55,17 +56,30 @@ pub struct ModuleDef<'src> {
 
 /// The loader owns the definitions. Captured imports must not keep a cycle alive.
 #[derive(Debug, Clone)]
-pub struct ModuleRef<'src>(pub Weak<ModuleDef<'src>>);
+pub enum ModuleRef<'src> {
+    Imported(Weak<ModuleDef<'src>>),
+    Inline(Rc<ModuleDef<'src>>),
+    Recursive(Rc<RecursionGroup<'src>>, &'src str),
+}
 
 impl PartialEq for ModuleRef<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.0.ptr_eq(&other.0)
+        match (self, other) {
+            (Self::Imported(a), Self::Imported(b)) => a.ptr_eq(b),
+            (Self::Inline(a), Self::Inline(b)) => Rc::ptr_eq(a, b),
+            (Self::Recursive(a, x), Self::Recursive(b, y)) => Rc::ptr_eq(a, b) && x == y,
+            _ => false,
+        }
     }
 }
 
 impl<'src> ModuleRef<'src> {
     pub fn definition(&self) -> Rc<ModuleDef<'src>> {
-        self.0.upgrade().expect("module loader outlives evaluation")
+        match self {
+            Self::Imported(module) => module.upgrade().expect("module loader outlives evaluation"),
+            Self::Inline(module) => Rc::clone(module),
+            Self::Recursive(group, name) => group.modules[name].definition(),
+        }
     }
 }
 

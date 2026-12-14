@@ -772,6 +772,7 @@ mod main {
         Array(Vec<Spanned<Self>>),
         Call(Call<Self>),
         Eval(Eval<'src, Self>),
+        Mod(Box<Spanned<Self>>),
         Fn(FnExpr<'src, Box<Spanned<Self>>>),
         If(If<Self>),
         Case(Case<'src, Self>),
@@ -782,6 +783,13 @@ mod main {
     }
 
     impl<'src> SyntaxExpr<'src> {
+        pub fn pairs_with(&self, other: &Self) -> bool {
+            matches!(
+                (self, other),
+                (Self::Fn(_), Self::Mod(_)) | (Self::Mod(_), Self::Fn(_))
+            )
+        }
+
         pub fn module_tail(mut expr: &Spanned<Self>) -> &Spanned<Self> {
             loop {
                 expr = match &expr.value {
@@ -813,6 +821,7 @@ mod main {
                         .join(", "),
                 ),
                 SyntaxExpr::Eval(expr) => write!(f, "{expr}"),
+                SyntaxExpr::Mod(body) => write!(f, "mod {{ {} }}", body.value),
                 SyntaxExpr::Fn(FnExpr {
                     params,
                     body,
@@ -857,6 +866,7 @@ mod main {
                 (SyntaxExpr::Array(l), SyntaxExpr::Array(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Call(l), SyntaxExpr::Call(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Eval(l), SyntaxExpr::Eval(r)) => l.spanless_eq(r),
+                (SyntaxExpr::Mod(l), SyntaxExpr::Mod(r)) => l.value.spanless_eq(&r.value),
                 (SyntaxExpr::Fn(l), SyntaxExpr::Fn(r)) => l.spanless_eq(r),
                 (SyntaxExpr::If(l), SyntaxExpr::If(r)) => l.spanless_eq(r),
                 (SyntaxExpr::Case(l), SyntaxExpr::Case(r)) => l.spanless_eq(r),

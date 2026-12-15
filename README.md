@@ -83,6 +83,20 @@ import std.io.Io
 Io.println(42).
 ```
 
+## Validate TSV input
+
+The [TSV validator example](examples/tsv_validator.eel) expects a nonblank
+name and an unsigned integer age on each line, separated by a tab, with no
+header. It counts valid rows or reports the first malformed row with its
+line number on standard error and exits with status `1`.
+
+```sh
+printf 'Ada\t36\nGrace\t85\n' | cargo run -- examples/tsv_validator.eel
+```
+
+To enter rows by hand, run `cargo run -- examples/tsv_validator.eel`, then
+end input with Ctrl+D on Unix or Ctrl+Z followed by Enter on Windows.
+
 ## Where the idea came from
 
 I wrote an [arithmetic expression evaluator with variable substitution][calc]

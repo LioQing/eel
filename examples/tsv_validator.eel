@@ -1,0 +1,37 @@
+import std.array.Array
+import std.io.Io
+import std.res.{ Result, Ok, Err }
+import std.str.Str
+
+let Row = fn(Str() as name, Uint() as age) unit;
+
+let parse_row = fn((index, line)) {
+    let invalid = fn(reason) Result.err("line " + (index + 1u).to_str(). + ": " + reason).;
+
+    case line.split_with('\t')..collect(Array). {
+        [name, _] if name.trim()..is_empty(). => invalid("name is empty").,
+        [name, age] => case age.try_parse(Uint). {
+            Result(Ok(value)) => Result.ok(Row(name, value)).,
+            Result(Err(_)) => invalid("age must be an unsigned integer").,
+        },
+        _ => invalid("expected two tab-separated fields").,
+    }
+};
+
+let validate = fn(Str() as text) text
+    .lines().
+    .enumerate().
+    .map(parse_row).
+    .sequence(Result.ok).;
+
+let text <- Io.get_all().;
+case validate(text). {
+    Result(Ok(rows)) => {
+        let _ <- Io.println("Valid rows: " + rows.len()..to_str().).;
+        Io.return(0).
+    },
+    Result(Err(message)) => {
+        let _ <- Io.eprintln(message).;
+        Io.return(1).
+    }
+}

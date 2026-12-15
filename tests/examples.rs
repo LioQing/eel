@@ -1,8 +1,8 @@
-use std::path::Path;
+use std::{io::Write, path::Path, process::Stdio};
 
 mod common;
 
-use common::{assert_exit, assert_failure, assert_source_diagnostic, run_file};
+use common::{assert_exit, assert_failure, assert_source_diagnostic, cli, run_file};
 
 const CONS_STDOUT: &str = concat!(
     "cons(x=1, xs=cons(x=2, xs=cons(x=3, xs=nil())))\n",
@@ -56,6 +56,35 @@ fn test_option_example_prints_found_and_default_scores() {
 #[test]
 fn test_result_example_prints_a_quotient_and_a_short_circuited_error() {
     assert_example("examples/result.eel", 0, "42\nCannot divide by zero\n");
+}
+
+#[test]
+fn test_tsv_validator_reads_piped_input_and_reports_only_the_first_error() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/tsv_validator.eel");
+    for (input, code, stdout, stderr) in [
+        ("Ada\t36\r\nGrace\t85", 0, "Valid rows: 2\n", ""),
+        (
+            "Ada\t36\nGrace\tunknown\nmissing-tab\n",
+            1,
+            "",
+            "line 2: age must be an unsigned integer\n",
+        ),
+    ] {
+        let mut child = cli()
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        assert_exit(&child.wait_with_output().unwrap(), code, stdout, stderr);
+    }
 }
 
 #[test]

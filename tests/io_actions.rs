@@ -217,7 +217,8 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
         "
         case io.Io {
             fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)
-               + io.Inputln(..) + io.Println(..) + io.Eprintln(..)) => 42,
+               + io.Getln(..) + io.Getc(..) + io.GetAll(..) + io.IsEof(..)
+               + io.Println(..) + io.Eprintln(..)) => 42,
             _ => 0
         }
         ",
@@ -304,11 +305,11 @@ fn reads_lines_and_mixes_terminated_and_unterminated_output() {
         r#"
         import std.io.Io
         let _ <- Io.print(4).;
-        let line <- Io.inputln().;
-        let _ <- Io.println(line.parse(Int).).;
+        let line <- Io.getln().;
+        let _ <- Io.println(line.unwrap()..parse(Int).).;
         let _ <- Io.eprint(1).;
-        let last <- Io.inputln().;
-        Io.eprintln(last.len().).
+        let last <- Io.getln().;
+        Io.eprintln(last.unwrap()..len().).
         "#,
     );
     let mut child = common::cli()

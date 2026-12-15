@@ -1038,9 +1038,18 @@ Io.println(6).
 error, respectively, without adding a newline. `Io.println(x).` and
 `Io.eprintln(x).` add a newline. All four yield `unit`.
 
-`Io.inputln().` reads one line from standard input and returns a `Str`.
-It removes the final LF or CRLF, preserves other whitespace, and returns
-`""` at end of input.
+These actions share standard input:
+
+- `Io.getln().` returns an `Option` containing the next line as a `Str`.
+  It removes the final LF or CRLF and preserves other whitespace. A blank
+  line yields `Option(Some(""))`. A final line without a newline still
+  yields `Some`. Only a read that starts at EOF yields `Option(None())`.
+- `Io.getc().` returns an `Option` containing the next Unicode character,
+  including a newline, or `Option(None())` at EOF.
+- `Io.get_all().` reads through EOF and returns the remaining text as a
+  `Str`, preserving line endings. At EOF it returns `""`.
+- `Io.is_eof().` returns `true` at EOF without consuming input. It may
+  wait for input or EOF before returning.
 
 `first.bind(next).` builds an action that runs `first`, passes its result to
 the unary function `next`, then runs the `Io` action that `next` returns.
@@ -1059,8 +1068,8 @@ Io.return(x + y).
 // Prints 22 and returns 42.
 ```
 
-`Io` accepts only the bundled `Return`, `Inputln`, `Print`, `Println`,
-`Eprint`, `Eprintln`, and `Bind` plans.
+`Io` accepts only the bundled `Return`, `Getln`, `Getc`, `GetAll`,
+`IsEof`, `Print`, `Println`, `Eprint`, `Eprintln`, and `Bind` plans.
 `Bind(first, next)` requires `first` to be an `Io` action. These patterns
 are checked when the constructors are applied, even if the actions are
 never run. Aliases match, but user-defined constructors with the same

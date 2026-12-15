@@ -1,13 +1,17 @@
 let {
     Return = fn(value) unit;
-    Inputln = fn() unit;
+    Getln = fn() unit;
+    Getc = fn() unit;
+    GetAll = fn() unit;
+    IsEof = fn() unit;
     Print = fn(value) unit;
     Println = fn(value) unit;
     Eprint = fn(value) unit;
     Eprintln = fn(value) unit;
     Bind = fn(Io(first), fn(_) as next) unit;
 
-    Io = fn(Return(..) + Inputln(..) + Print(..) + Println(..)
+    Io = fn(Return(..) + Getln(..) + Getc(..) + GetAll(..)
+            + IsEof(..) + Print(..) + Println(..)
             + Eprint(..) + Eprintln(..) + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
         plan
@@ -15,7 +19,10 @@ let {
 
     Io = mod {
         let return = fn(value) Io(Return(value));
-        let inputln = fn() Io(Inputln());
+        let getln = fn() Io(Getln());
+        let getc = fn() Io(Getc());
+        let get_all = fn() Io(GetAll());
+        let is_eof = fn() Io(IsEof());
         let print = fn(value) Io(Print(value));
         let println = fn(value) Io(Println(value));
         let eprint = fn(value) Io(Eprint(value));

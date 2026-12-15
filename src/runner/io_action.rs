@@ -8,11 +8,15 @@ pub enum ActionError {
     Output(io::Error),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct IoConstructors<'src> {
+    option: Env<'src>,
     wrapper: DefinitionId<'src>,
     r#return: DefinitionId<'src>,
-    inputln: DefinitionId<'src>,
+    getln: DefinitionId<'src>,
+    getc: DefinitionId<'src>,
+    get_all: DefinitionId<'src>,
+    is_eof: DefinitionId<'src>,
     print: DefinitionId<'src>,
     println: DefinitionId<'src>,
     eprint: DefinitionId<'src>,
@@ -21,7 +25,7 @@ pub struct IoConstructors<'src> {
 }
 
 impl<'src> IoConstructors<'src> {
-    pub fn from_bindings(env: &Env<'src>, span: Span) -> Result<Self, Diagnostic> {
+    pub fn from_bindings(env: &Env<'src>, opt: &Env<'src>, span: Span) -> Result<Self, Diagnostic> {
         // Read the actual exported closures from the trusted bundled module.
         let constructor = |name| match env.get(name).map(ValueRef::as_ref) {
             Some(Value::Definition(Definition::Function(closure))) => Ok(closure.definition().id),
@@ -31,10 +35,21 @@ impl<'src> IoConstructors<'src> {
             )),
         };
 
+        let option = opt
+            .get("Option")
+            .and_then(|value| match value.as_ref() {
+                Value::Definition(def) => def.members(),
+                _ => None,
+            })
+            .ok_or_else(|| Diagnostic::new(span, "Expected `std.opt.Option` members"))?;
         Ok(Self {
+            option: interp::module_bindings(&option.definition(), span)?.clone(),
             wrapper: constructor("Io")?,
             r#return: constructor("Return")?,
-            inputln: constructor("Inputln")?,
+            getln: constructor("Getln")?,
+            getc: constructor("Getc")?,
+            get_all: constructor("GetAll")?,
+            is_eof: constructor("IsEof")?,
             print: constructor("Print")?,
             println: constructor("Println")?,
             eprint: constructor("Eprint")?,
@@ -42,6 +57,22 @@ impl<'src> IoConstructors<'src> {
             bind: constructor("Bind")?,
         })
     }
+}
+
+fn read_char(input: &mut impl BufRead) -> io::Result<Option<char>> {
+    let mut bytes = [0; 4];
+    if input.fill_buf()?.is_empty() {
+        return Ok(None);
+    }
+    for n in 1..=bytes.len() {
+        input.read_exact(&mut bytes[n - 1..n])?;
+        match str::from_utf8(&bytes[..n]) {
+            Ok(text) => return Ok(text.chars().next()),
+            Err(error) if error.error_len().is_none() => continue,
+            Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        }
+    }
+    unreachable!("a UTF-8 character occupies at most four bytes")
 }
 
 pub fn eval_and_run<'src>(
@@ -107,26 +138,58 @@ fn run_result<'src>(
 
         let value = match (plan.ctor, plan.args.as_ref()) {
             (id, [arg]) if id == constructors.r#return => arg.value.clone(),
-            (id, []) if id == constructors.inputln => {
+            (id, [])
+                if [
+                    constructors.getln,
+                    constructors.getc,
+                    constructors.get_all,
+                    constructors.is_eof,
+                ]
+                .contains(&id) =>
+            {
                 output.flush().map_err(ActionError::Output)?;
                 diagnostics.flush().map_err(ActionError::Output)?;
-                let mut line = String::new();
-                input.read_line(&mut line).map_err(|error| {
+                let failed = |error: io::Error| {
                     ActionError::Diagnostic(Diagnostic::new(
                         span,
                         format!("Failed to read input: {error}"),
                     ))
-                })?;
-                if line.ends_with('\n') {
-                    line.pop();
-                    if line.ends_with('\r') {
-                        line.pop();
+                };
+                let string = |text: String| {
+                    builtin::str::literal::create(text.into(), env, span)
+                        .map(ValueRef::new)
+                        .map_err(ActionError::Diagnostic)
+                };
+                let option = |value| {
+                    builtin::wrap_option(value, &constructors.option, span)
+                        .map(ValueRef::new)
+                        .map_err(ActionError::Diagnostic)
+                };
+                if id == constructors.is_eof {
+                    ValueRef::new(Value::Prim(Prim::Bool(
+                        input.fill_buf().map_err(failed)?.is_empty(),
+                    )))
+                } else if id == constructors.getc {
+                    let c = read_char(&mut input).map_err(failed)?;
+                    option(c.map(|c| ValueRef::new(Value::Prim(Prim::Char(c)))))?
+                } else if id == constructors.get_all {
+                    let mut text = String::new();
+                    input.read_to_string(&mut text).map_err(failed)?;
+                    string(text)?
+                } else {
+                    let mut line = String::new();
+                    if input.read_line(&mut line).map_err(failed)? == 0 {
+                        option(None)?
+                    } else {
+                        if line.ends_with('\n') {
+                            line.pop();
+                            if line.ends_with('\r') {
+                                line.pop();
+                            }
+                        }
+                        option(Some(string(line)?))?
                     }
                 }
-                ValueRef::new(
-                    builtin::str::literal::create(line.into(), env, span)
-                        .map_err(ActionError::Diagnostic)?,
-                )
             }
             (id, [arg]) if id == constructors.print || id == constructors.println => {
                 let end = if id == constructors.println { "\n" } else { "" };

@@ -71,7 +71,7 @@ fn flag(env: &Env<'_>, name: &str) -> bool {
     matches!(env[name].as_ref(), Value::Prim(Prim::Bool(true)))
 }
 
-fn wrap_option<'src>(
+pub(crate) fn wrap_option<'src>(
     value: Option<ValueRef<'src>>,
     env: &Env<'src>,
     span: Span,

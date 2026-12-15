@@ -298,12 +298,22 @@ mod tests {
     }
 
     #[test]
-    fn inputln_reads_from_the_repl_stream_only_when_run() {
+    fn getln_reads_from_the_repl_stream_only_when_run() {
         let (output, diagnostics) = run_with_input(
-            "let read = io.Io.inputln().;\nread\n  🦀  \r\nit.len().\nread\n",
+            "let read = io.Io.getln()..bind(fn(x) io.Io.return(x.unwrap_or(\"EOF\").).).;\nread\n  🦀  \r\nit.len().\nread\n\nread\n",
             false,
         );
-        assert_eq!(output, "\"  🦀  \"\n5u\n\"\"\n");
+        assert_eq!(output, "\"  🦀  \"\n5u\n\"\"\n\"EOF\"\n");
+        assert!(diagnostics.is_empty(), "{diagnostics}");
+    }
+
+    #[test]
+    fn stdin_actions_share_the_stream_without_consuming_lookahead() {
+        let (output, diagnostics) = run_with_input(
+            "io.Io.is_eof().\nio.Io.getc()..bind(fn(c) io.Io.return(c.unwrap().).).\n🦀io.Io.get_all().\na\\b\nc",
+            false,
+        );
+        assert_eq!(output, "false\n'🦀'\n\"a\\\\b\\nc\"\n");
         assert!(diagnostics.is_empty(), "{diagnostics}");
     }
 

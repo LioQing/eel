@@ -140,8 +140,10 @@ impl<'src> Imports<'src> {
 
     fn setup_io(&mut self) -> Result<(), Diagnostic> {
         let io = &self.modules[&SourceOrigin::Bundled(BundledId::Io)];
+        let opt = &self.modules[&SourceOrigin::Bundled(BundledId::Opt)];
         self.io_constructors = Some(IoConstructors::from_bindings(
             interp::module_bindings(&io.definition, io.body_span)?,
+            interp::module_bindings(&opt.definition, opt.body_span)?,
             io.body_span,
         )?);
         Ok(())
@@ -222,6 +224,7 @@ impl<'src> Imports<'src> {
 
     pub fn io_constructors(&self) -> IoConstructors<'src> {
         self.io_constructors
+            .clone()
             .expect("the standard prelude loads the IO constructors")
     }
 

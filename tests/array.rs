@@ -211,17 +211,6 @@ fn template_comparison_includes_captured_array_contents() {
 }
 
 #[test]
-fn prints_elements_in_brackets() {
-    let source = SourceFile::new(
-        "
-        let items = array.Array().push_back(42)..push_back(unit).;
-        io.Io.println(items).
-        ",
-    );
-    assert_exit(&source.run(), 0, "[42, unit]\n", "");
-}
-
-#[test]
 fn literals_use_the_prelude_constructor_even_when_shadowed() {
     let source = SourceFile::new(
         "

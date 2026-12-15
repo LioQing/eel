@@ -773,6 +773,32 @@ pub fn apply_nullary_closure<'src>(
     Ok(applied)
 }
 
+/// The equivalent of `value.method().` for a native caller with an evaluated receiver.
+pub(crate) fn eval_nullary_method<'src>(
+    value: &Value<'src>,
+    method: &'src str,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    let field = Spanned::new(method, span);
+    let function = lookup_member(value, method, env, span)?
+        .ok_or_else(|| missing_member(value, field, span))?;
+    let applied = EvalStack::new()
+        .enter(|_| {
+            apply_function(
+                &function,
+                std::iter::empty(),
+                std::future::ready,
+                CallOrigin::Ordinary,
+                span,
+                span,
+            )
+        })
+        .finish()?;
+
+    force_value(applied, span)
+}
+
 /// The equivalent of `f(arg).` for a native caller with an evaluated argument.
 pub fn eval_unary_function<'src>(
     function: &Value<'src>,
@@ -792,7 +818,11 @@ pub fn eval_unary_function<'src>(
         })
         .finish()?;
 
-    match force_target(applied, span)? {
+    force_value(applied, span)
+}
+
+fn force_value(value: Value<'_>, span: Span) -> Result<Value<'_>, Diagnostic> {
+    match force_target(value, span)? {
         ForceTarget::Struct(applied) => eval_struct(&applied, span),
         ForceTarget::Unit => Ok(Value::Prim(Prim::Unit)),
     }

@@ -3,7 +3,12 @@
 import std.io.Io
 
 let {
-    List = fn(Nil(..) + Cons(..)) unit;
+    List = fn(Nil(..) + Cons(..) as xs) {
+        let to_str = fn() case xs {
+            Nil() => "List(Nil())",
+            Cons(x, rest) => "List(Cons(x=" + x.to_str(). + ", " + rest.to_str(). + "))"
+        };
+    };
     Cons = fn(x, List(xs)) unit;
     Nil = fn() unit
 }

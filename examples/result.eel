@@ -20,4 +20,4 @@ case divide_twice(84, 0, 2). {
     Result(Ok(value)) => Io.println(value).,
     Result(Err(reason)) => Io.println(reason).
 }
-// "Cannot divide by zero"
+// Cannot divide by zero

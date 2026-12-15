@@ -298,6 +298,65 @@ mod tests {
     }
 
     #[test]
+    fn console_input_actions_flush_stdout_and_stderr_before_reading() {
+        use std::cell::Cell;
+
+        struct FlushProbe<'a>(&'a Cell<bool>);
+
+        impl Write for FlushProbe<'_> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.set(false);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.0.set(true);
+                Ok(())
+            }
+        }
+
+        struct ReadProbe<'a> {
+            stdout: &'a Cell<bool>,
+            stderr: &'a Cell<bool>,
+            read: &'a Cell<bool>,
+        }
+
+        impl io::Read for ReadProbe<'_> {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                assert!(self.stdout.get(), "stdout must flush before reading");
+                assert!(self.stderr.get(), "stderr must flush before reading");
+                self.read.set(true);
+                Ok(0)
+            }
+        }
+
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for action in ["getln", "getc", "get_all", "is_eof"] {
+            let stdout_flushed = Cell::new(false);
+            let stderr_flushed = Cell::new(false);
+            let input_read = Cell::new(false);
+            let input = io::BufReader::new(ReadProbe {
+                stdout: &stdout_flushed,
+                stderr: &stderr_flushed,
+                read: &input_read,
+            });
+            session
+                .submit(
+                    format!(
+                        "let _ <- io.Io.print(\"prompt\").; \
+                         let _ <- io.Io.eprint(\"warning\").; io.Io.{action}()."
+                    ),
+                    input,
+                    FlushProbe(&stdout_flushed),
+                    FlushProbe(&stderr_flushed),
+                )
+                .unwrap();
+            assert!(input_read.get(), "{action} did not inspect the input");
+        }
+    }
+
+    #[test]
     fn getln_reads_from_the_repl_stream_only_when_run() {
         let (output, diagnostics) = run_with_input(
             "let read = io.Io.getln()..bind(fn(x) io.Io.return(x.unwrap_or(\"EOF\").).).;\nread\n  🦀  \r\nit.len().\nread\n\nread\n",

@@ -1036,9 +1036,13 @@ Io.println(6).
 `Io.return(x).` builds an action that yields `x` without doing I/O.
 `Io.print(x).` and `Io.eprint(x).` write to standard output and standard
 error, respectively, without adding a newline. `Io.println(x).` and
-`Io.eprintln(x).` add a newline. All four yield `unit`.
+`Io.eprintln(x).` add a newline. All four call `x.to_str().` when the action
+runs, write the resulting `Str` as-is, and yield `unit`. A missing method
+or a result that isn't a `Str` is an error. This does not change how the
+REPL displays expression results.
 
-These actions share standard input:
+These high-level input actions share standard input and flush standard
+output and standard error before accessing it:
 
 - `Io.getln().` returns an `Option` containing the next line as a `Str`.
   It removes the final LF or CRLF and preserves other whitespace. A blank

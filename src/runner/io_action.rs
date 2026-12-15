@@ -147,6 +147,7 @@ fn run_result<'src>(
                 ]
                 .contains(&id) =>
             {
+                // High-level console reads show pending prompts before touching stdin.
                 output.flush().map_err(ActionError::Output)?;
                 diagnostics.flush().map_err(ActionError::Output)?;
                 let failed = |error: io::Error| {
@@ -192,17 +193,23 @@ fn run_result<'src>(
                 }
             }
             (id, [arg]) if id == constructors.print || id == constructors.println => {
-                let end = if id == constructors.println { "\n" } else { "" };
-                write!(output, "{}{end}", arg.value).map_err(ActionError::Output)?;
+                print(
+                    &arg.value,
+                    env,
+                    span,
+                    &mut output,
+                    id == constructors.println,
+                )?;
                 ValueRef::new(Value::Prim(Prim::Unit))
             }
             (id, [arg]) if id == constructors.eprint || id == constructors.eprintln => {
-                let end = if id == constructors.eprintln {
-                    "\n"
-                } else {
-                    ""
-                };
-                write!(diagnostics, "{}{end}", arg.value).map_err(ActionError::Output)?;
+                print(
+                    &arg.value,
+                    env,
+                    span,
+                    &mut diagnostics,
+                    id == constructors.eprintln,
+                )?;
                 ValueRef::new(Value::Prim(Prim::Unit))
             }
             (id, [first, next]) if id == constructors.bind => {
@@ -234,4 +241,26 @@ fn run_result<'src>(
             interp::eval_unary_function(&next, value, span).map_err(ActionError::Diagnostic)?,
         );
     }
+}
+
+fn print<'src>(
+    value: &Value<'src>,
+    env: &Env<'src>,
+    span: Span,
+    mut writer: impl Write,
+    newline: bool,
+) -> Result<(), ActionError> {
+    let rendered =
+        interp::eval_nullary_method(value, "to_str", env, span).map_err(ActionError::Diagnostic)?;
+    let text = builtin::str::require_str(&rendered, span).map_err(ActionError::Diagnostic)?;
+
+    writer
+        .write_all(text.as_bytes())
+        .map_err(ActionError::Output)?;
+
+    if newline {
+        writer.write_all(b"\n").map_err(ActionError::Output)?;
+    }
+
+    Ok(())
 }

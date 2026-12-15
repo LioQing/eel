@@ -298,6 +298,49 @@ fn test_failure_stops_later_actions_but_keeps_earlier_output() {
 }
 
 #[test]
+fn print_actions_write_to_str_results_as_raw_text() {
+    let file = SourceFile::new(
+        r#"
+        import std.io.Io
+        let Label = fn(text) { let to_str = fn() text; };
+        let _ <- Io.print("🦀\"").;
+        let _ <- Io.println(Label("hello")).;
+        let _ <- Io.eprint('\t').;
+        Io.eprintln(Label("warning\nnext")).
+        "#,
+    );
+    assert_success(&file.run(), "🦀\"hello\n", "\twarning\nnext\n");
+}
+
+#[test]
+fn print_actions_only_call_to_str_when_run() {
+    let source = r#"
+        let Bad = fn() { let to_str = fn() error("format failed").; };
+        let action = io.Io.println(Bad()).;
+    "#;
+    assert_exit(&SourceFile::new(format!("{source} 42")).run(), 42, "", "");
+
+    let file = SourceFile::new(format!("{source} action"));
+    assert_failure(&file.run(), "format failed");
+}
+
+#[test]
+fn print_actions_require_to_str_to_return_a_string() {
+    for (source, message) in [
+        ("io.Io.println([1]).", "Struct has no field `to_str`"),
+        (
+            "let Bad = fn() { let to_str = fn() 42; }; io.Io.println(Bad()).",
+            "Expected a Str",
+        ),
+    ] {
+        let file = SourceFile::new(source);
+        let output = file.run();
+        assert_failure(&output, message);
+        assert_source_diagnostic(&output, &file.0);
+    }
+}
+
+#[test]
 fn reads_lines_and_mixes_terminated_and_unterminated_output() {
     use std::{io::Write, process::Stdio};
 
@@ -325,5 +368,5 @@ fn reads_lines_and_mixes_terminated_and_unterminated_output() {
         .unwrap()
         .write_all("2\r\n🦀x".as_bytes())
         .unwrap();
-    assert_success(&child.wait_with_output().unwrap(), "42\n", "12u\n");
+    assert_success(&child.wait_with_output().unwrap(), "42\n", "12\n");
 }

@@ -51,7 +51,7 @@ pub fn contents<'a>(applied: &'a Struct<'_>) -> Option<&'a str> {
     (applied.ctor == ctor.definition().id).then_some(text)
 }
 
-pub(super) fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
+pub(crate) fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
     match value {
         Value::Struct(value) => contents(value),
         _ => None,

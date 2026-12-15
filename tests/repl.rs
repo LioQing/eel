@@ -83,6 +83,16 @@ fn test_repl_omits_literal_unit_bodies_when_printing() {
 }
 
 #[test]
+fn test_repl_displays_arrays_and_escaped_strings() {
+    let output = run_repl(
+        "let Str = fn() unit
+         array.Array().push_back(42)..push_back(unit).
+         (\"🦀\\\"\".push_back('\\n')., str.Str.new()., Str())\n",
+    );
+    assert_success(&output, "[42, unit]\n(\"🦀\\\"\\n\", \"\", Str())\n", "");
+}
+
+#[test]
 fn test_repl_persists_and_matches_tuples() {
     let output = run_repl(
         "let pair = (20, (22,))

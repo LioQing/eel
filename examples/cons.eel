@@ -1,7 +1,9 @@
 import std.io.Io
 
-let cons = fn(x, xs) unit;
-let nil = fn() unit;
+let cons = fn(x, xs) {
+    let to_str = fn() { "cons(x=" + x.to_str(). + ", xs=" + xs.to_str(). + ")" };
+};
+let nil = fn() { let to_str = fn() "nil()"; };
 
 let length = fn(xs) case xs {
     nil() => 0,

@@ -767,8 +767,11 @@ an alias for `repeat`.
 `text.split().` returns an iterator over words separated by Unicode whitespace.
 `text.split_with(separator).` splits on a `char` or `Str`, keeping empty
 fields. An empty separator yields each character as a string, with an empty
-string at each end. `separator.join(cursor).` combines an iterator of strings,
-putting `separator` between consecutive items.
+string at each end. `text.lines().` returns a lazy iterator over lines, removing
+`\n` and `\r\n` endings but leaving lone `\r` characters intact. Blank lines are
+kept, but a final line ending adds no extra item, and empty text yields no lines.
+`separator.join(cursor).` combines an iterator of strings, putting `separator`
+between consecutive items.
 
 ```eel
 " / ".join("  one   two ".split().).

@@ -77,6 +77,9 @@ let {
                 __str_split_next(__str_data, offset, separator, Str(), Option.some, Option.none).
             }).
         };
+        let lines = fn() Iter.unfold(0u, fn(offset) {
+            __str_line_next(__str_data, offset, Str(), Option.some, Option.none).
+        }).;
     };
 
     Str = mod {

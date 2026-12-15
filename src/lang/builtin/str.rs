@@ -126,6 +126,18 @@ fn replace<'src>(
     with_backing(Some(&env["template"]), apply(text, from, to), span)
 }
 
+fn text_step<'src>(
+    part: &str,
+    next: usize,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    let part = with_backing(Some(&env["template"]), part.to_owned(), span)?;
+    let offset = ValueRef::new(Value::Prim(Prim::Uint(next as u64)));
+    let pair = tuple::literal::create(Rc::new([ValueRef::new(part), offset]), env, span)?;
+    wrap_option(Some(ValueRef::new(pair)), env, span)
+}
+
 fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
     let text = require_backing(env.get("data"), span)?;
     let Some(rest) = index_arg(env, span)?.and_then(|offset| text.get(offset..)) else {
@@ -154,10 +166,25 @@ fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnost
             }
         }
     };
-    let part = with_backing(Some(&env["template"]), part.to_owned(), span)?;
-    let offset = ValueRef::new(Value::Prim(Prim::Uint(next as u64)));
-    let pair = tuple::literal::create(Rc::new([ValueRef::new(part), offset]), env, span)?;
-    wrap_option(Some(ValueRef::new(pair)), env, span)
+    text_step(part, next, env, span)
+}
+
+fn line_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
+    let text = require_backing(env.get("data"), span)?;
+    let Some(rest) = index_arg(env, span)?
+        .and_then(|offset| text.get(offset..))
+        .filter(|rest| !rest.is_empty())
+    else {
+        return wrap_option(None, env, span);
+    };
+    let (line, next) = match rest.split_once('\n') {
+        Some((line, tail)) => (
+            line.strip_suffix('\r').unwrap_or(line),
+            text.len() - tail.len(),
+        ),
+        None => (rest, text.len()),
+    };
+    text_step(line, next, env, span)
 }
 
 // The bundled wrapper supplies a fresh Str() so the result has the same
@@ -548,6 +575,15 @@ pub fn install(env: &mut Env<'_>) {
             tuple::literal::scope(env),
             &["data", "index", "separator", "template", "some", "none"],
             Expr::Builtin(|expr, env| split_next(env, expr.span)),
+        ),
+    );
+    env.insert_mut(
+        "__str_line_next",
+        intrinsic(
+            "__str_line_next",
+            tuple::literal::scope(env),
+            &["data", "index", "template", "some", "none"],
+            Expr::Builtin(|expr, env| line_next(env, expr.span)),
         ),
     );
     env.insert_mut(

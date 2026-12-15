@@ -174,6 +174,21 @@ fn split_and_join_preserve_empty_fields_and_unicode() {
 }
 
 #[test]
+fn str_lines_yields_unicode_text_without_line_endings() {
+    let source = SourceFile::new(
+        r#"
+        let lines = "\r\n é \n\n🦀\r\n".lines().;
+        let ["", " é ", "", "🦀"] = lines.collect(array.Array).;
+        let ["a\rb", "c\r"] = "a\rb\nc\r".lines()..collect(array.Array).;
+        let [""] = "\n".lines()..collect(array.Array).;
+        let [] = "".lines()..collect(array.Array).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn trimming_distinguishes_repeated_matches_from_single_affixes() {
     let source = SourceFile::new(
         r#"

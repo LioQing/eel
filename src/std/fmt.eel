@@ -1,0 +1,18 @@
+import iter.Iter
+import opt.{ Option, Some, None }
+import str.Str
+
+let format = fn(Iter(_) as parts, Iter(_) as values) {
+    let (first, rest) = parts.next()..unwrap_or(("", Iter.empty().)).;
+    let chunks = Iter.unfold((rest, values), fn((parts, values)) {
+        case (parts.next()., values.next().) {
+            (Option(Some((Str() as part, tail))), Option(Some((value, remaining)))) => {
+                let Str() as rendered = value.to_str().;
+                Option.some((rendered + part, (tail, remaining))).
+            }
+            (Option(None()), Option(None())) => Option.none().,
+            _ => error("format expects one value between each pair of strings").
+        }
+    }).;
+    "".join(Iter.once(first)..chain(chunks).).
+};

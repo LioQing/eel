@@ -39,18 +39,25 @@ pub(super) fn primitive_env<'src>() -> Env<'src> {
         .unwrap();
     let mut expr = fixity::resolve(syntax.body, &[]);
     builtin::mark_primitive_method_bodies(&mut expr.value);
-    let Expr::LetRec(LetRec { bindings, .. }) = expr.value else {
-        panic!("Expected a group of primitive method factories");
-    };
     // These tests don't load modules. Supply Integral for the shift counts;
     // methods that need Str and Option are tested through the runner.
     let mut private = builtin::env();
     builtin::prim::install_intrinsics(&mut private);
+    let mut tail = &expr;
+    while let Expr::Let(binding) = &tail.value {
+        interp::bind(&binding.patt, &binding.init, &mut private).unwrap();
+        tail = &binding.body;
+    }
+    let Expr::LetRec(LetRec { bindings, .. }) = &tail.value else {
+        panic!("Expected a group of primitive method factories");
+    };
     let integral = fixity::resolve(parse_expr("#{Int() | Uint()}").unwrap(), &[]);
     interp::bind(&"Integral".into(), &integral, &mut private).unwrap();
-    interp::bind_rec_group(&bindings, &mut private).unwrap();
+    interp::bind_rec_group(bindings, &mut private).unwrap();
     let mut env = builtin::env();
-    for (_, key, name) in builtin::prim::METHOD_FACTORIES {
+    for (ty, key, name) in builtin::prim::METHOD_FACTORIES {
+        let ctor = ty.constructor_name();
+        env.insert_mut(ctor, private[ctor].clone());
         env.insert_mut(key, private[name].clone());
     }
     env

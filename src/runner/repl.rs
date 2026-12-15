@@ -92,7 +92,7 @@ pub fn run(
             }
         };
 
-        match session.submit(code, &mut output, &mut diagnostics) {
+        match session.submit(code, &mut input, &mut output, &mut diagnostics) {
             Ok(Some(value)) => writeln!(output, "{value}")?,
             Ok(None) => {}
             Err(SubmitError::Diagnostics(errors)) => session
@@ -140,13 +140,14 @@ impl<'src> Session<'src> {
     /// Runs any action returned by an expression before updating `it`.
     fn submit(
         &mut self,
-        input: String,
+        code: String,
+        input: impl BufRead,
         output: impl Write,
         diagnostics: impl Write,
     ) -> Result<Option<ValueRef<'src>>, SubmitError> {
         let name = format!("<repl:{}>", self.next_input);
         self.next_input += 1;
-        let source = self.sources.add(name, SourceOrigin::Repl, input);
+        let source = self.sources.add(name, SourceOrigin::Repl, code);
         let toks = source.lex().map_err(SubmitError::Diagnostics)?;
         if toks.is_empty() {
             return Ok(None);
@@ -177,6 +178,7 @@ impl<'src> Session<'src> {
                     &expr,
                     env.clone(),
                     self.imports.io_constructors(),
+                    input,
                     output,
                     diagnostics,
                 ) {
@@ -228,7 +230,7 @@ mod tests {
         session: &mut Session<'src>,
         input: &str,
     ) -> Result<Option<ValueRef<'src>>, SubmitError> {
-        session.submit(input.into(), io::sink(), io::sink())
+        session.submit(input.into(), io::empty(), io::sink(), io::sink())
     }
 
     fn expect_diagnostics(session: &mut Session<'_>, input: &str) -> Vec<Diagnostic> {
@@ -287,10 +289,22 @@ mod tests {
 
     #[test]
     fn test_io_actions_write_to_the_repl_writers() {
-        let (output, diagnostics) =
-            run_with_input("io.Io.print(1)..bind(fn(_) { io.Io.eprint(2). }).\n", false);
+        let (output, diagnostics) = run_with_input(
+            "io.Io.println(1)..bind(fn(_) { io.Io.eprintln(2). }).\n",
+            false,
+        );
         assert_eq!(output, "1\nunit\n");
         assert_eq!(diagnostics, "2\n");
+    }
+
+    #[test]
+    fn inputln_reads_from_the_repl_stream_only_when_run() {
+        let (output, diagnostics) = run_with_input(
+            "let read = io.Io.inputln().;\nread\n  🦀  \r\nit.len().\nread\n",
+            false,
+        );
+        assert_eq!(output, "\"  🦀  \"\n5u\n\"\"\n");
+        assert!(diagnostics.is_empty(), "{diagnostics}");
     }
 
     #[test]

@@ -142,12 +142,12 @@ fn test_invalid_exit_codes_have_source_diagnostics() {
 
 #[test]
 fn test_success_preserves_program_output() {
-    let output = SourceFile::new("io.Io.print(99)..bind(fn(_) { io.Io.return(42). }).").run();
+    let output = SourceFile::new("io.Io.println(99)..bind(fn(_) { io.Io.return(42). }).").run();
     assert_exit(&output, 42, "99\n", "");
 }
 
 #[test]
 fn test_stderr_program_output_does_not_count_as_failure() {
-    let output = SourceFile::new("io.Io.eprint(99)..bind(fn(_) { io.Io.return(0). }).").run();
+    let output = SourceFile::new("io.Io.eprintln(99)..bind(fn(_) { io.Io.return(0). }).").run();
     assert_success(&output, "", "99\n");
 }

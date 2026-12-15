@@ -44,9 +44,9 @@ impl Project {
 #[test]
 fn bundled_io_is_available_by_default_without_global_exports() {
     let project = Project::new();
-    project.write("main.eel", "io.Io.print(42).");
+    project.write("main.eel", "io.Io.println(42).");
     assert_success(&project.run("main.eel"), "42\n", "");
-    assert_success(&project.repl("io.Io.print(42).\n"), "42\nunit\n", "");
+    assert_success(&project.repl("io.Io.println(42).\n"), "42\nunit\n", "");
 
     for name in ["print", "Io", "bind", "Print"] {
         project.write("main.eel", name);
@@ -80,7 +80,7 @@ fn imported_modules_have_their_own_private_prelude() {
     project.write("library/mod.eel", "import producer\nunit");
     project.write(
         "library/producer.eel",
-        "let plan = io.Io.print(2 + 4 * 10).;",
+        "let plan = io.Io.println(2 + 4 * 10).;",
     );
     project.write("main.eel", "import library.producer.plan\nplan");
     assert_success(&project.run("main.eel"), "42\n", "");
@@ -401,7 +401,7 @@ fn modules_do_not_capture_callers_or_run_io_on_import() {
 
     project.write(
         "action.eel",
-        "import std.io.Io\nlet value = 42;\nlet run = Io.print(value).;",
+        "import std.io.Io\nlet value = 42;\nlet run = Io.println(value).;",
     );
     project.write("main.eel", "import action.value\nvalue");
     assert_exit(&project.run("main.eel"), 42, "", "");
@@ -443,7 +443,7 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
     project.write(
         "m.eel",
         "import std.io.Io\n\
-         let io_print = Io.print(1).;\n\
+         let io_print = Io.println(1).;\n\
          let visible = { let hidden = 42; hidden };",
     );
     project.write(

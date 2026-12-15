@@ -224,7 +224,7 @@ fn sequence_runs_io_actions_in_order_and_defers_pulling_the_tail() {
         let unused = cursor.sequence(io.Io.return).;
 
         let actions = [4, 2].iter()..map(fn(n) {
-            let _ <- io.Io.print(n).;
+            let _ <- io.Io.println(n).;
             io.Io.return(n).
         }).;
         let [4, 2] <- actions.sequence(io.Io.return).;

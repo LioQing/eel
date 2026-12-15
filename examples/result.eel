@@ -12,12 +12,12 @@ let divide_twice = fn(n, first, second) {
 };
 
 let success = divide_twice(84, 2, 1).;
-let _ <- Io.print(success.unwrap().).;
+let _ <- Io.println(success.unwrap().).;
 // 42
 
 // The first failure is returned without attempting the second division.
 case divide_twice(84, 0, 2). {
-    Result(Ok(value)) => Io.print(value).,
-    Result(Err(reason)) => Io.print(reason).
+    Result(Ok(value)) => Io.println(value).,
+    Result(Err(reason)) => Io.println(reason).
 }
 // "Cannot divide by zero"

@@ -257,7 +257,7 @@ fn test_file_mode_requires_a_semicolon_after_a_let_initializer() {
 fn test_repl_runs_io_only_for_expression_results() {
     let output = run_repl(
         "42
-         let action = io.Io.print(7)..bind(fn(_) { io.Io.eprint(8). })..bind(fn(_) { io.Io.return(9). }).
+         let action = io.Io.println(7)..bind(fn(_) { io.Io.eprintln(8). })..bind(fn(_) { io.Io.return(9). }).
          it
          action
          it + 1
@@ -271,7 +271,7 @@ fn test_repl_io_failure_preserves_it_and_the_original_error_location() {
     let output = run_repl(
         "42
          let bad = fn(x) { missing }
-         let action = io.Io.print(7)..bind(bad).
+         let action = io.Io.println(7)..bind(bad).
          action
          it\n",
     );

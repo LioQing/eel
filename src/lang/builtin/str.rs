@@ -51,7 +51,7 @@ pub fn contents<'a>(applied: &'a Struct<'_>) -> Option<&'a str> {
     (applied.ctor == ctor.definition().id).then_some(text)
 }
 
-fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
+pub(super) fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
     match value {
         Value::Struct(value) => contents(value),
         _ => None,
@@ -81,6 +81,19 @@ fn char_value<'src>(c: char) -> ValueRef<'src> {
     ValueRef::new(Value::Prim(Prim::Char(c)))
 }
 
+fn pattern<'a>(
+    value: &'a Value<'_>,
+    buf: &'a mut [u8; 4],
+    span: Span,
+) -> Result<&'a str, Diagnostic> {
+    match value {
+        Value::Prim(Prim::Char(c)) => Some(&*c.encode_utf8(buf)),
+        Value::Struct(s) => contents(s),
+        _ => None,
+    }
+    .ok_or_else(|| Diagnostic::new(span, "Expected a Char or Str"))
+}
+
 fn search<'src>(
     env: &Env<'src>,
     span: Span,
@@ -88,13 +101,63 @@ fn search<'src>(
 ) -> Result<Value<'src>, Diagnostic> {
     let text = require_backing(env.get("data"), span)?;
     let mut buf = [0; 4];
-    let needle = match env["needle"].as_ref() {
-        Value::Prim(Prim::Char(c)) => Some(&*c.encode_utf8(&mut buf)),
-        Value::Struct(needle) => contents(needle),
-        _ => None,
-    }
-    .ok_or_else(|| Diagnostic::new(span, "Expected a Char or Str"))?;
+    let needle = pattern(&env["needle"], &mut buf, span)?;
     Ok(Value::Prim(Prim::Bool(matches(text, needle))))
+}
+
+fn replace<'src>(
+    env: &Env<'src>,
+    span: Span,
+    apply: impl FnOnce(&str, &str, &str) -> String,
+) -> Result<Value<'src>, Diagnostic> {
+    let text = require_backing(env.get("data"), span)?;
+    let mut from_buf = [0; 4];
+    let mut to_buf = [0; 4];
+    let (from, to) = match (env["from"].as_ref(), env["to"].as_ref()) {
+        (Value::Prim(Prim::Char(from)), Value::Prim(Prim::Char(to))) => (
+            &*from.encode_utf8(&mut from_buf),
+            &*to.encode_utf8(&mut to_buf),
+        ),
+        (from @ Value::Struct(_), to @ Value::Struct(_)) => {
+            (require_str(from, span)?, require_str(to, span)?)
+        }
+        _ => return Err(Diagnostic::new(span, "Expected two Chars or two Strs")),
+    };
+    with_backing(Some(&env["template"]), apply(text, from, to), span)
+}
+
+fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
+    let text = require_backing(env.get("data"), span)?;
+    let Some(rest) = index_arg(env, span)?.and_then(|offset| text.get(offset..)) else {
+        return wrap_option(None, env, span);
+    };
+    let (part, next) = match env["separator"].as_ref() {
+        Value::Prim(Prim::Unit) => {
+            let rest = rest.trim_start();
+            if rest.is_empty() {
+                return wrap_option(None, env, span);
+            }
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            (&rest[..end], text.len() - rest.len() + end)
+        }
+        separator => {
+            let mut buf = [0; 4];
+            let separator = pattern(separator, &mut buf, span)?;
+            if separator.is_empty() {
+                return Err(Diagnostic::new(span, "Expected a nonempty separator"));
+            }
+            // A cursor one byte past the end distinguishes a final empty field
+            // from the end of the iterator. Empty separators are handled in Eel.
+            match rest.split_once(separator) {
+                Some((part, tail)) => (part, text.len() - tail.len()),
+                None => (rest, text.len() + 1),
+            }
+        }
+    };
+    let part = with_backing(Some(&env["template"]), part.to_owned(), span)?;
+    let offset = ValueRef::new(Value::Prim(Prim::Uint(next as u64)));
+    let pair = tuple::literal::create(Rc::new([ValueRef::new(part), offset]), env, span)?;
+    wrap_option(Some(ValueRef::new(pair)), env, span)
 }
 
 // The bundled wrapper supplies a fresh Str() so the result has the same
@@ -117,8 +180,13 @@ pub(super) fn with_backing<'src>(
 }
 
 // The Eel wrapper unwraps Option into either a pair or unit.
-fn collect_chars(env: &Env<'_>, span: Span) -> Result<Option<String>, Diagnostic> {
+fn collect_text(
+    env: &Env<'_>,
+    separator: Option<&str>,
+    span: Span,
+) -> Result<Option<String>, Diagnostic> {
     let mut text = String::new();
+    let mut first = true;
     let mut cursor = env["cursor"].clone();
     let advance = &env["advance"];
     loop {
@@ -131,10 +199,17 @@ fn collect_chars(env: &Env<'_>, span: Span) -> Result<Option<String>, Diagnostic
         let Some([item, rest]) = pair else {
             return Err(Diagnostic::new(span, "Expected an iterator step"));
         };
-        let Value::Prim(Prim::Char(c)) = item.as_ref() else {
-            return Ok(None);
-        };
-        text.push(*c);
+        match (separator, item.as_ref()) {
+            (None, Value::Prim(Prim::Char(c))) => text.push(*c),
+            (Some(separator), Value::Struct(value)) if let Some(part) = contents(value) => {
+                if !first {
+                    text.push_str(separator);
+                }
+                text.push_str(part);
+                first = false;
+            }
+            _ => return Ok(None),
+        }
         cursor = rest.clone();
     }
 }
@@ -210,6 +285,84 @@ pub fn install(env: &mut Env<'_>) {
         ),
     ] {
         env.insert_mut(name, intrinsic(name, Env::new(), &["data", "needle"], body));
+    }
+    env.insert_mut(
+        "__str_trim",
+        intrinsic(
+            "__str_trim",
+            Env::new(),
+            &["data", "pat", "start", "end", "template"],
+            Expr::Builtin(|expr, env| {
+                let mut text = require_backing(env.get("data"), expr.span)?;
+                let mut buf = [0; 4];
+                let pat = match env["pat"].as_ref() {
+                    Value::Prim(Prim::Unit) => None,
+                    value => Some(pattern(value, &mut buf, expr.span)?),
+                };
+                if flag(env, "start") {
+                    text = match pat {
+                        Some(pat) => text.trim_start_matches(pat),
+                        None => text.trim_start(),
+                    };
+                }
+                if flag(env, "end") {
+                    text = match pat {
+                        Some(pat) => text.trim_end_matches(pat),
+                        None => text.trim_end(),
+                    };
+                }
+                with_backing(Some(&env["template"]), text.to_owned(), expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_strip",
+        intrinsic(
+            "__str_strip",
+            Env::new(),
+            &["data", "pat", "start", "template"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let mut buf = [0; 4];
+                let pat = pattern(&env["pat"], &mut buf, expr.span)?;
+                let stripped = if flag(env, "start") {
+                    text.strip_prefix(pat)
+                } else {
+                    text.strip_suffix(pat)
+                };
+                with_backing(
+                    Some(&env["template"]),
+                    stripped.unwrap_or(text).to_owned(),
+                    expr.span,
+                )
+            }),
+        ),
+    );
+    for (name, body) in [
+        (
+            "__str_replace",
+            Expr::Builtin(|expr, env| replace(env, expr.span, |s, from, to| s.replace(from, to))),
+        ),
+        (
+            "__str_replace_first",
+            Expr::Builtin(|expr, env| {
+                replace(env, expr.span, |s, from, to| s.replacen(from, to, 1))
+            }),
+        ),
+        (
+            "__str_replace_last",
+            Expr::Builtin(|expr, env| {
+                replace(env, expr.span, |s, from, to| match s.rsplit_once(from) {
+                    Some((left, right)) => [left, to, right].concat(),
+                    None => s.to_owned(),
+                })
+            }),
+        ),
+    ] {
+        env.insert_mut(
+            name,
+            intrinsic(name, Env::new(), &["data", "from", "to", "template"], body),
+        );
     }
     env.insert_mut(
         "__str_concat",
@@ -389,13 +542,37 @@ pub fn install(env: &mut Env<'_>) {
         ),
     );
     env.insert_mut(
+        "__str_split_next",
+        intrinsic(
+            "__str_split_next",
+            tuple::literal::scope(env),
+            &["data", "index", "separator", "template", "some", "none"],
+            Expr::Builtin(|expr, env| split_next(env, expr.span)),
+        ),
+    );
+    env.insert_mut(
+        "__str_join",
+        intrinsic(
+            "__str_join",
+            Env::new(),
+            &["data", "cursor", "advance", "template"],
+            Expr::Builtin(|expr, env| {
+                let separator = require_backing(env.get("data"), expr.span)?;
+                let text = collect_text(env, Some(separator), expr.span)?.ok_or_else(|| {
+                    Diagnostic::new(expr.span, "Expected a Str from the iterator")
+                })?;
+                with_backing(Some(&env["template"]), text, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
         "__str_from_iter",
         intrinsic(
             "__str_from_iter",
             Env::new(),
             &["cursor", "advance", "template"],
             Expr::Builtin(|expr, env| {
-                let text = collect_chars(env, expr.span)?
+                let text = collect_text(env, None, expr.span)?
                     .ok_or_else(|| Diagnostic::new(expr.span, NON_CHAR_ITEM))?;
                 with_backing(Some(&env["template"]), text, expr.span)
             }),
@@ -408,7 +585,7 @@ pub fn install(env: &mut Env<'_>) {
             Env::new(),
             &["cursor", "advance", "template", "ok", "err"],
             Expr::Builtin(|expr, env| {
-                let (wrap, text) = match collect_chars(env, expr.span)? {
+                let (wrap, text) = match collect_text(env, None, expr.span)? {
                     Some(text) => (&env["ok"], text),
                     None => (&env["err"], NON_CHAR_ITEM.into()),
                 };

@@ -1,17 +1,24 @@
 let {
     Return = fn(value) unit;
+    Inputln = fn() unit;
     Print = fn(value) unit;
+    Println = fn(value) unit;
     Eprint = fn(value) unit;
+    Eprintln = fn(value) unit;
     Bind = fn(Io(first), fn(_) as next) unit;
 
-    Io = fn(Return(..) + Print(..) + Eprint(..) + Bind(..) as plan) {
+    Io = fn(Return(..) + Inputln(..) + Print(..) + Println(..)
+            + Eprint(..) + Eprintln(..) + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
         plan
     };
 
     Io = mod {
         let return = fn(value) Io(Return(value));
+        let inputln = fn() Io(Inputln());
         let print = fn(value) Io(Print(value));
+        let println = fn(value) Io(Println(value));
         let eprint = fn(value) Io(Eprint(value));
+        let eprintln = fn(value) Io(Eprintln(value));
     }
 }

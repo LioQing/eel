@@ -26,10 +26,7 @@ pub fn env<'src>() -> Env<'src> {
         }),
     );
 
-    let mut env = Env::new().insert("error", error);
-    prim::install(&mut env);
-
-    env
+    Env::new().insert("error", error)
 }
 
 fn intrinsic<'src>(
@@ -48,6 +45,7 @@ fn intrinsic<'src>(
         env,
         params,
         ClosureCode::Body(Rc::new(Spanned::new(body, 0..0))),
+        None,
     ))
 }
 
@@ -101,17 +99,19 @@ fn closure<'src>(
     env: Env<'src>,
     params: Vec<Spanned<Patt<'src>>>,
     code: ClosureCode<'src>,
+    members: Option<ModuleRef<'src>>,
 ) -> Value<'src> {
+    let rec_name = members.as_ref().map(|_| name);
     Value::Definition(Definition::Function(Closure {
         name: Some(name),
         group: Rc::new(RecursionGroup {
-            modules: Default::default(),
+            modules: members.into_iter().map(|module| (name, module)).collect(),
             outer_env: env,
             templates: Box::default(),
             closures: Box::new([ClosureDef {
                 self_name: None,
                 id,
-                rec_name: None,
+                rec_name,
                 params,
                 code,
             }]),
@@ -201,6 +201,7 @@ mod tests {
             Env::new(),
             vec!["a".into(), "b".into()],
             ClosureCode::Body(Rc::new(Spanned::new(ast.value, 0..0))),
+            None,
         );
         let expected = spanned(op(var("a", 0..1), var("+", 2..3), var("b", 4..5)));
         assert_eq!(

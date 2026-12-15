@@ -25,7 +25,7 @@ fn prints_string_contents_with_quotes_and_escapes() {
     let source = SourceFile::new(
         r#"
         let Str = fn() unit;
-        io.Io.print(("🦀\"".push_back('\n')., str.Str.new()., Str())).
+        io.Io.println(("🦀\"".push_back('\n')., str.Str.new()., Str())).
         "#,
     );
     assert_exit(&source.run(), 0, "(\"🦀\\\"\\n\", \"\", Str())\n", "");
@@ -148,6 +148,113 @@ fn str_repeat_rejects_non_integer_counts_and_oversized_results() {
     ] {
         assert_failure(&SourceFile::new(program).run(), diagnostic);
     }
+}
+
+#[test]
+fn split_and_join_preserve_empty_fields_and_unicode() {
+    let source = SourceFile::new(
+        r#"
+        let words = " \té  🦀\n".split().;
+        let "é/🦀" = "/".join(words).;
+        let ["é", "🦀"] = words.collect(array.Array).;
+        let [] = " \t".split()..collect(array.Array).;
+        let ["", "a", "", ""] = "::a::::".split_with("::")..collect(array.Array).;
+        let "a--b" = "-".join("a🦀🦀b".split_with('🦀').).;
+        let ["", "é", "🦀", ""] = "é🦀".split_with("")..collect(array.Array).;
+        let [""] = "".split_with(',')..collect(array.Array).;
+        let "" = ",".join([].iter().).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+    assert_failure(
+        &SourceFile::new(r#"",".join(["one", 2].iter().)."#).run(),
+        "Expected a Str from the iterator",
+    );
+}
+
+#[test]
+fn trimming_distinguishes_repeated_matches_from_single_affixes() {
+    let source = SourceFile::new(
+        r#"
+        let padded = "　é \t";
+        let ("é", "é \t", "　é") = (padded.trim()., padded.trim_start()., padded.trim_end().);
+        let text = "abab🦀abab";
+        let ("🦀", "🦀abab", "abab🦀") =
+            (text.trim_with("ab")., text.trim_start_with("ab")., text.trim_end_with("ab").);
+        let ("ab🦀abab", "abab🦀ab") = (text.trim_prefix("ab")., text.trim_suffix("ab").);
+        let ("a", "a!!", "!!a", "a!", "!a") =
+            ("!!a!!".trim_with('!')., "!!a!!".trim_start_with('!')., "!!a!!".trim_end_with('!').,
+             "!a!".trim_prefix('!')., "!a!".trim_suffix('!').);
+        let ("abc", "abc") = ("abc".trim_prefix("bc")., "abc".trim_with("").);
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn replacement_is_non_overlapping_and_requires_matching_types() {
+    let source = SourceFile::new(
+        r#"
+        let text = "🦀a🦀";
+        let ("éaé", "éa🦀", "🦀aé") =
+            (text.replace('🦀', 'é')., text.replace_first('🦀', 'é')., text.replace_last('🦀', 'é').);
+        let ("xx", "xa", "ax") =
+            ("aaaa".replace("aa", "x")., "aaa".replace_first("aa", "x")., "aaa".replace_last("aa", "x").);
+        let ("abc", "a!") = ("abc".replace_last("z", "x")., "a".replace_last("", "!").);
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+    assert_failure(
+        &SourceFile::new(r#""x".replace('x', "y")."#).run(),
+        "Expected two Chars or two Strs",
+    );
+}
+
+#[test]
+fn primitive_parsers_accept_display_text_and_report_invalid_input() {
+    let source = SourceFile::new(
+        r#"
+        import std.res.{ Result, Ok, Err }
+        let Signed = Int;
+        let Int = unit;
+        let (-42, 42u, 1.25) =
+            (Signed.from_str("-42")., "42".parse(Uint)., "1.25".parse(Float).);
+        let (unit, true, '🦀') =
+            ("unit".parse(Unit)., Bool.from_str("true")., "🦀".parse(Char).);
+        let Result(Ok(-42)) = "-42".try_parse(Signed).;
+        let Result(Ok(42u)) = Uint.try_from_str(42u.to_str().).;
+        let Result(Err(str.Str())) = "9223372036854775808".try_parse(Signed).;
+        let Result(Err(_)) = Uint.try_from_str("-1").;
+        let Result(Err(_)) = Char.try_from_str("ab").;
+        let Result(Err(_)) = Bool.try_from_str(" true").;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+    assert_failure(
+        &SourceFile::new(r#""no".parse(Int)."#).run(),
+        r#"Cannot parse "no" as int"#,
+    );
+}
+
+#[test]
+fn parse_delegates_to_custom_constructors_and_modules() {
+    let source = SourceFile::new(
+        r#"
+        let {
+            Name = fn(value) unit;
+            Name = mod { let from_str = fn(text) Name(text.trim().); }
+        }
+        let target = mod { let try_from_str = fn(text) text.len().; };
+        let Name("Ada") = " Ada ".parse(Name).;
+        let 2u = "é🦀".try_parse(target).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
 }
 
 #[test]

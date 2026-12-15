@@ -80,7 +80,7 @@ means success. To print a result, import `Io` directly and return a print action
 ```eel
 import std.io.Io
 
-Io.print(42).
+Io.println(42).
 ```
 
 ## Where the idea came from

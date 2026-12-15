@@ -205,11 +205,14 @@ impl<'src> Imports<'src> {
                 }
             }
         }
-        // Primitive methods work even in bundled scopes with no public prelude.
-        // Keep the implementation private and resolve the factories lazily.
+        // Primitive constructors and methods work even without a public prelude.
         let module = self.load_bundled(sources, BundledId::Prim, prelude_at)?;
         let span = prelude_at.unwrap_or(module.body_span);
-        for (_, key, name) in builtin::prim::METHOD_FACTORIES {
+        for (ty, key, name) in builtin::prim::METHOD_FACTORIES {
+            let ctor = ty.constructor_name();
+            scope
+                .env
+                .insert_mut(ctor, module.symbol(Spanned::new(ctor, span)));
             scope
                 .env
                 .insert_mut(key, module.symbol(Spanned::new(name, span)));

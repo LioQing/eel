@@ -15,7 +15,7 @@ after `--`, as in `cargo run -- examples/cons.eel`.
 The file runner uses the final value as the exit code. It accepts signed and
 unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
 value, it reports an error and exits with code `1`. Import `std.io.Io` and use
-`Io.print(value).` to print a value and exit with code `0`.
+`Io.println(value).` to print a line and exit with code `0`.
 
 Call `error("message").` to stop evaluation with a runtime error. When running
 a file, this reports the message and where the error occurred, then exits with
@@ -472,7 +472,7 @@ calls can be chained. The field name must immediately follow the dot, so
 ## Modules and imports
 
 Prefer importing standard-library constructors directly. For example,
-`import std.io.Io` lets you write `Io.print(42).` without naming the module
+`import std.io.Io` lets you write `Io.println(42).` without naming the module
 at each call. Import any variant constructors you need for patterns separately
 or in the same group.
 
@@ -496,7 +496,7 @@ start of a submission or enter them on their own.
 import std.io.Io;
 
 let x <- Io.return(42).;
-Io.print(x).
+Io.println(x).
 ```
 
 Only top-level `let` bindings are exported as symbols, including names
@@ -506,7 +506,7 @@ use `import m.io_print` and then call `io_print.bind(...)` in your code.
 `import m.io_print.bind` is not an import path.
 
 Import the module namespace when you want to qualify names. For example,
-`import std.io as console` lets you write `console.Io.print(42).`. Inside an
+`import std.io as console` lets you write `console.Io.println(42).`. Inside an
 import group, `.` imports the namespace under the last name in the path.
 For example, `import std.io.{ ., Io }` binds both `io` and `Io`. Use `as` to
 rename either kind of group member:
@@ -764,6 +764,26 @@ an `int` or `uint` count and returns `""` for zero or negative counts.
 `text + other` calls `add`, an alias for `concat`, and `text * n` calls `mul`,
 an alias for `repeat`.
 
+`text.split().` returns an iterator over words separated by Unicode whitespace.
+`text.split_with(separator).` splits on a `char` or `Str`, keeping empty
+fields. An empty separator yields each character as a string, with an empty
+string at each end. `separator.join(cursor).` combines an iterator of strings,
+putting `separator` between consecutive items.
+
+```eel
+" / ".join("  one   two ".split().).
+// "one / two"
+```
+
+`trim`, `trim_start`, and `trim_end` remove whitespace from both ends, the
+start, or the end. `trim_with`, `trim_start_with`, and `trim_end_with` take
+a `char` or `Str` and remove repeated matches instead. `trim_prefix` and
+`trim_suffix` remove just one match and leave the text alone if it is absent.
+
+`text.replace(from, to).` replaces all non-overlapping matches from left to
+right. `replace_first` and `replace_last` replace only the first or last
+match. Both arguments must be characters or both must be strings.
+
 `text.split_first().` returns `Option(Some((first, rest)))`, and
 `text.split_last().` returns `Option(Some((rest, last)))`. Both return
 `Option(None())` on empty strings. `text.first().` and `text.last().` return
@@ -792,6 +812,38 @@ let text = Str().push_back('🦀').;
 let (rest, last) = text.split_last()..unwrap().;
 { (last, text.len()., rest.len().) }
 // ('🦀', 1u, 0u)
+```
+
+### Parsing and formatting
+
+`text.parse(target).` calls `target.from_str(text).`, and
+`text.try_parse(target).` calls `target.try_from_str(text).`. You can supply a
+constructor or module with the corresponding function.
+
+All six primitive constructors support both functions. `from_str` raises an
+error on invalid input. `try_from_str` returns a `Result` containing the
+parsed value or a string describing the error. Parsing uses the whole string.
+Use `trim` first to ignore surrounding whitespace. `Unit` accepts `"unit"`,
+`Bool` accepts `"true"` or `"false"`, and `Char` requires one Unicode scalar.
+Integers are decimal, without a `u` suffix.
+
+```eel
+let count = " 42 ".trim()..parse(Uint).;
+let scale = Float.try_from_str("1.5")..unwrap_or(1.0).;
+count.to_float(). * scale
+// 63
+```
+
+`std.fmt.format(parts, values).` takes two iterators and inserts one value
+between each pair of consecutive strings in `parts`. It calls `to_str().` on
+each value. Strings return themselves. Missing or extra values raise an
+error, and two empty iterators produce `""`.
+
+```eel
+import std.fmt.format
+
+format(["Found ", " items in ", "."].iter()., [3u, "src"].iter().).
+// "Found 3 items in src."
 ```
 
 ## Arrays
@@ -967,24 +1019,29 @@ pulls until the action runs.
 
 ## I/O actions
 
-Import `std.io.Io` to build I/O actions. `Io.print(x).` builds an action to
-print `x`. Return the action as the result of a file or REPL expression to
-run it. No extra wrapper is needed:
+Import `std.io.Io` to build I/O actions. `Io.println(x).` builds an action to
+print `x` on its own line. To run it, return the action as the result of a
+file or REPL expression. No extra wrapper is needed:
 
 ```eel
 import std.io.Io
 
-Io.print(6).
+Io.println(6).
 // Prints 6 and returns unit.
 ```
 
 `Io.return(x).` builds an action that yields `x` without doing I/O.
 `Io.print(x).` and `Io.eprint(x).` write to standard output and standard
-error, respectively, and yield `unit`.
+error, respectively, without adding a newline. `Io.println(x).` and
+`Io.eprintln(x).` add a newline. All four yield `unit`.
+
+`Io.inputln().` reads one line from standard input and returns a `Str`.
+It removes the final LF or CRLF, preserves other whitespace, and returns
+`""` at end of input.
 
 `first.bind(next).` builds an action that runs `first`, passes its result to
 the unary function `next`, then runs the `Io` action that `next` returns.
-For example, `Io.return(6)..bind(Io.print).` prints `6`. The first dot
+For example, `Io.return(6)..bind(Io.println).` prints `6`. The first dot
 after `return(6)` evaluates that call, and the second accesses `bind`.
 
 Use `let x <- action;` to name the result for the rest of the expression:
@@ -994,12 +1051,13 @@ import std.io.Io
 
 let x <- Io.return(20).;
 let y <- Io.return(x + 2).;
-let _ <- Io.print(y).;
+let _ <- Io.println(y).;
 Io.return(x + y).
 // Prints 22 and returns 42.
 ```
 
-`Io` accepts only the bundled `Return`, `Print`, `Eprint`, and `Bind` plans.
+`Io` accepts only the bundled `Return`, `Inputln`, `Print`, `Println`,
+`Eprint`, `Eprintln`, and `Bind` plans.
 `Bind(first, next)` requires `first` to be an `Io` action. These patterns
 are checked when the constructors are applied, even if the actions are
 never run. Aliases match, but user-defined constructors with the same

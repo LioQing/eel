@@ -1,6 +1,6 @@
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 
-use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
+use crate::lang::{builtin, declare::*, diagnostic::Diagnostic, interp};
 
 #[derive(Debug)]
 pub enum ActionError {
@@ -12,8 +12,11 @@ pub enum ActionError {
 pub struct IoConstructors<'src> {
     wrapper: DefinitionId<'src>,
     r#return: DefinitionId<'src>,
+    inputln: DefinitionId<'src>,
     print: DefinitionId<'src>,
+    println: DefinitionId<'src>,
     eprint: DefinitionId<'src>,
+    eprintln: DefinitionId<'src>,
     bind: DefinitionId<'src>,
 }
 
@@ -31,8 +34,11 @@ impl<'src> IoConstructors<'src> {
         Ok(Self {
             wrapper: constructor("Io")?,
             r#return: constructor("Return")?,
+            inputln: constructor("Inputln")?,
             print: constructor("Print")?,
+            println: constructor("Println")?,
             eprint: constructor("Eprint")?,
+            eprintln: constructor("Eprintln")?,
             bind: constructor("Bind")?,
         })
     }
@@ -42,13 +48,16 @@ pub fn eval_and_run<'src>(
     expr: &Spanned<Expr<'src>>,
     env: Env<'src>,
     constructors: IoConstructors<'src>,
+    input: impl BufRead,
     output: impl Write,
     diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
-    let value = interp::eval(expr, env).map_err(ActionError::Diagnostic)?;
+    let value = interp::eval(expr, env.clone()).map_err(ActionError::Diagnostic)?;
     run_result(
         Spanned::new(value, expr.span),
+        &env,
         constructors,
+        input,
         output,
         diagnostics,
     )
@@ -58,7 +67,9 @@ pub fn eval_and_run<'src>(
 /// itself is just a result value and is not run again.
 fn run_result<'src>(
     result: Spanned<Value<'src>>,
+    env: &Env<'src>,
     constructors: IoConstructors<'src>,
+    mut input: impl BufRead,
     mut output: impl Write,
     mut diagnostics: impl Write,
 ) -> Result<Value<'src>, ActionError> {
@@ -96,12 +107,39 @@ fn run_result<'src>(
 
         let value = match (plan.ctor, plan.args.as_ref()) {
             (id, [arg]) if id == constructors.r#return => arg.value.clone(),
-            (id, [arg]) if id == constructors.print => {
-                writeln!(output, "{}", arg.value).map_err(ActionError::Output)?;
+            (id, []) if id == constructors.inputln => {
+                output.flush().map_err(ActionError::Output)?;
+                diagnostics.flush().map_err(ActionError::Output)?;
+                let mut line = String::new();
+                input.read_line(&mut line).map_err(|error| {
+                    ActionError::Diagnostic(Diagnostic::new(
+                        span,
+                        format!("Failed to read input: {error}"),
+                    ))
+                })?;
+                if line.ends_with('\n') {
+                    line.pop();
+                    if line.ends_with('\r') {
+                        line.pop();
+                    }
+                }
+                ValueRef::new(
+                    builtin::str::literal::create(line.into(), env, span)
+                        .map_err(ActionError::Diagnostic)?,
+                )
+            }
+            (id, [arg]) if id == constructors.print || id == constructors.println => {
+                let end = if id == constructors.println { "\n" } else { "" };
+                write!(output, "{}{end}", arg.value).map_err(ActionError::Output)?;
                 ValueRef::new(Value::Prim(Prim::Unit))
             }
-            (id, [arg]) if id == constructors.eprint => {
-                writeln!(diagnostics, "{}", arg.value).map_err(ActionError::Output)?;
+            (id, [arg]) if id == constructors.eprint || id == constructors.eprintln => {
+                let end = if id == constructors.eprintln {
+                    "\n"
+                } else {
+                    ""
+                };
+                write!(diagnostics, "{}{end}", arg.value).map_err(ActionError::Output)?;
                 ValueRef::new(Value::Prim(Prim::Unit))
             }
             (id, [first, next]) if id == constructors.bind => {
@@ -120,7 +158,7 @@ fn run_result<'src>(
             _ => {
                 return Err(ActionError::Diagnostic(Diagnostic::new(
                     span,
-                    "Expected an IO plan (`Return`, `Print`, `Eprint`, or `Bind`)",
+                    "Expected a bundled IO plan",
                 )));
             }
         };

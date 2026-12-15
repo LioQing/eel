@@ -215,7 +215,7 @@ fn prints_elements_in_brackets() {
     let source = SourceFile::new(
         "
         let items = array.Array().push_back(42)..push_back(unit).;
-        io.Io.print(items).
+        io.Io.println(items).
         ",
     );
     assert_exit(&source.run(), 0, "[42, unit]\n", "");

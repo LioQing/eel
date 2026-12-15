@@ -39,7 +39,7 @@ fn test_generic_chain_with_custom_and_io_monads() {
          let pure_identity = fn(x) Identity(x);
          let n = increment(Identity(40), pure_identity)..value;
          let plan = increment(io.Io.return(n)., io.Io.return).;
-         plan.bind(io.Io.print).",
+         plan.bind(io.Io.println).",
     )
     .run();
     assert_success(&output, "42\n", "");
@@ -50,7 +50,7 @@ fn test_nested_let_bind_captures_results() {
     let file = SourceFile::new(
         "let x <- io.Io.return(20).;
          let y <- io.Io.return(x + 2).;
-         let _ <- io.Io.print(y).;
+         let _ <- io.Io.println(y).;
          io.Io.return(x + y).",
     );
     assert_exit(&file.run(), 42, "22\n", "");
@@ -94,7 +94,7 @@ fn test_bind_pattern_mismatch_only_errors_when_continuation_runs() {
 #[test]
 fn test_bind_accepts_an_io_function_as_the_continuation() {
     let output = SourceFile::new(
-        "let action = (fn(n) { io.Io.return(n + 1). })(5).; action.bind(io.Io.print).",
+        "let action = (fn(n) { io.Io.return(n + 1). })(5).; action.bind(io.Io.println).",
     )
     .run();
     assert_success(&output, "6\n", "");
@@ -102,7 +102,7 @@ fn test_bind_accepts_an_io_function_as_the_continuation() {
 
 #[test]
 fn test_bind_accepts_a_template_as_the_continuation() {
-    let output = SourceFile::new("io.Io.return(42)..bind(#(x) io.Io.print(Int() as x)).").run();
+    let output = SourceFile::new("io.Io.return(42)..bind(#(x) io.Io.println(Int() as x)).").run();
     assert_success(&output, "42\n", "");
 }
 
@@ -110,12 +110,12 @@ fn test_bind_accepts_a_template_as_the_continuation() {
 fn test_bind_sequences_actions_and_preserves_lexical_capture() {
     let output = SourceFile::new(
         "let offset = 40;
-         let next = fn(n) { io.Io.print(n + offset). };
+         let next = fn(n) { io.Io.println(n + offset). };
          let offset = 99;
-         io.Io.print(1)..bind(fn(u) { case u { unit => io.Io.return(2). } }).
+         io.Io.println(1)..bind(fn(u) { case u { unit => io.Io.return(2). } }).
              .bind(next).
-             .bind(fn(_) { io.Io.eprint(3). }).
-             .bind(fn(_) { io.Io.print(4). }).
+             .bind(fn(_) { io.Io.eprintln(3). }).
+             .bind(fn(_) { io.Io.println(4). }).
              .bind(fn(_) { io.Io.return(5). }).",
     )
     .run();
@@ -157,8 +157,8 @@ fn test_only_a_direct_io_result_runs_once() {
 fn test_bundled_action_aliases_keep_their_original_behavior() {
     let output = SourceFile::new(
         "let Wrap = io.Io;
-         let Out = io.Print;
-         let Err = io.Eprint;
+         let Out = io.Println;
+         let Err = io.Eprintln;
          let Print = io.Return;
          let Then = io.Bind;
          Wrap(Then(Wrap(Out(6)), fn(_) { Wrap(Then(Wrap(Err(7)), fn(_) { Wrap(Print(42)) })) }))",
@@ -199,7 +199,7 @@ fn test_user_defined_actions_cannot_replace_bundled_actions() {
 
 #[test]
 fn test_invalid_io_result_preserves_earlier_output() {
-    let file = SourceFile::new("io.Io.print(7)..bind(fn(_) { io.Io.return(256). }).");
+    let file = SourceFile::new("io.Io.println(7)..bind(fn(_) { io.Io.return(256). }).");
     let output = file.run();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(output.stdout, b"7\n");
@@ -216,7 +216,8 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
     let source = SourceFile::new(
         "
         case io.Io {
-            fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)) => 42,
+            fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)
+               + io.Inputln(..) + io.Println(..) + io.Eprintln(..)) => 42,
             _ => 0
         }
         ",
@@ -287,10 +288,41 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
 #[test]
 fn test_failure_stops_later_actions_but_keeps_earlier_output() {
     let output = SourceFile::new(
-        "io.Io.print(1)..bind(fn(_) { missing })..bind(fn(_) { io.Io.print(2). }).",
+        "io.Io.println(1)..bind(fn(_) { missing })..bind(fn(_) { io.Io.println(2). }).",
     )
     .run();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(output.stdout, b"1\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("Variable `missing` not found"));
+}
+
+#[test]
+fn reads_lines_and_mixes_terminated_and_unterminated_output() {
+    use std::{io::Write, process::Stdio};
+
+    let file = SourceFile::new(
+        r#"
+        import std.io.Io
+        let _ <- Io.print(4).;
+        let line <- Io.inputln().;
+        let _ <- Io.println(line.parse(Int).).;
+        let _ <- Io.eprint(1).;
+        let last <- Io.inputln().;
+        Io.eprintln(last.len().).
+        "#,
+    );
+    let mut child = common::cli()
+        .arg(&file.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all("2\r\n🦀x".as_bytes())
+        .unwrap();
+    assert_success(&child.wait_with_output().unwrap(), "42\n", "12u\n");
 }

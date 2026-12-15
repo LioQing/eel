@@ -1,7 +1,7 @@
 use std::{cmp::Ordering, mem::discriminant};
 
 use super::{intrinsic, str, wrap_option};
-use crate::lang::{declare::*, diagnostic::Diagnostic};
+use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 // Unspellable bindings to the bundled method factories, not prelude exports.
 pub const METHOD_FACTORIES: [(PrimType, &str, &str); 6] = [
@@ -24,6 +24,17 @@ fn primitive_eq(a: &Prim, b: &Value<'_>) -> Option<bool> {
     match b {
         Value::Prim(b) if discriminant(a) == discriminant(b) => Some(a == b),
         _ => None,
+    }
+}
+
+fn parse_primitive(text: &str, ty: PrimType) -> Option<Prim> {
+    match ty {
+        PrimType::Unit => (text == "unit").then_some(Prim::Unit),
+        PrimType::Bool => text.parse().ok().map(Prim::Bool),
+        PrimType::Char => text.parse().ok().map(Prim::Char),
+        PrimType::Float => text.parse().ok().map(Prim::Float),
+        PrimType::Int => text.parse().ok().map(Prim::Int),
+        PrimType::Uint => text.parse().ok().map(Prim::Uint),
     }
 }
 
@@ -235,6 +246,33 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
         };
     }
 
+    method!("constructor" [span, value, members] => {
+        let Value::Definition(Definition::Module(module)) = members else {
+            return Err(invalid_operands(span));
+        };
+        let ty = value.prim_type();
+        Ok(super::closure(
+            ty.constructor_name(),
+            ty.constructor_id(),
+            Env::new(),
+            Vec::new(),
+            ClosureCode::Constant(ValueRef::new(Value::Prim(value.clone()))),
+            Some(module.clone()),
+        ))
+    });
+    method!("try_from_str" [span, value, text, template] [env, "ok", "err"] => {
+        let ty = value.prim_type();
+        let text = str::require_str(text, span)?;
+        let (wrap, parsed) = match parse_primitive(text, ty) {
+            Some(parsed) => (&env["ok"], Value::Prim(parsed)),
+            None => {
+                let message = format!("Cannot parse {text:?} as {ty}");
+                (&env["err"], str::with_backing(Some(template), message, span)?)
+            }
+        };
+        interp::eval_unary_function(wrap, ValueRef::new(parsed), span)
+    });
+
     method!("to_float" [span, a] => convert(span, a, PrimType::Float));
     method!("to_int" [span, a] => convert(span, a, PrimType::Int));
     method!("to_uint" [span, a] => convert(span, a, PrimType::Uint));
@@ -406,27 +444,6 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
         Bool(value) => Ok(Value::Prim(Bool(!value))),
         _ => Err(invalid_operands(span)),
     });
-}
-
-pub fn install(env: &mut Env<'_>) {
-    for ty in [
-        PrimType::Unit,
-        PrimType::Float,
-        PrimType::Int,
-        PrimType::Uint,
-        PrimType::Char,
-        PrimType::Bool,
-    ] {
-        let name = ty.constructor_name();
-        let ctor = super::closure(
-            name,
-            ty.constructor_id(),
-            Env::new(),
-            Vec::new(),
-            ClosureCode::Constant(ValueRef::new(Value::Prim(ty.default_value()))),
-        );
-        env.insert_mut(name, ValueRef::new(ctor));
-    }
 }
 
 #[cfg(test)]

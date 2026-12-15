@@ -31,13 +31,13 @@ let scalars = List(Scalar, Cons(1, List(AlsoScalar, Cons(true, List(Scalar, Nil(
 // List(Integer, Cons(true, List(Integer, Nil()))) // Rejected: the head is not an Int.
 // List(Integer, Cons(1, List(Boolean, Nil())))    // Rejected: the tail has a different tag.
 
-let _ <- Io.print(length(integers).).;
+let _ <- Io.println(length(integers).).;
 // 3
 
-let _ <- Io.print(length(booleans).).;
+let _ <- Io.println(length(booleans).).;
 // 1
 
-let _ <- Io.print(length(scalars).).;
+let _ <- Io.println(length(scalars).).;
 // 2
 
 Io.return(0).

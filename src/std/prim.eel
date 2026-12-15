@@ -1,6 +1,21 @@
 import opt.Option
+import res.Result
 import str.{ Str }
 import templates.Integral
+
+let constructor = fn(default) __prim_constructor(default, mod {
+    let try_from_str = fn(Str() as text) {
+        __prim_try_from_str(default, text, Str(), Result.ok, Result.err).
+    };
+    let from_str = fn(Str() as text) try_from_str(text)..unwrap_or_else(error).;
+}).;
+
+let Unit = constructor(unit).;
+let Bool = constructor(false).;
+let Char = constructor('\0').;
+let Float = constructor(0.0).;
+let Int = constructor(0).;
+let Uint = constructor(0u).;
 
 let {
     unit_methods = fn(Unit() as value) {

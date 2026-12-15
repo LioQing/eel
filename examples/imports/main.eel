@@ -3,4 +3,4 @@ import std.io.Io
 
 let xs = cons(1, cons(2, nil()));
 
-Io.print(length(xs).).
+Io.println(length(xs).).

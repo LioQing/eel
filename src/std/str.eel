@@ -4,9 +4,12 @@ import res.Result
 import templates.{ Integral, Text }
 
 let {
-    Str = fn() {
+    Str = fn() as text {
         let len = fn() __str_len(__str_data).;
         let is_empty = fn() __str_is_empty(__str_data).;
+        let to_str = fn() text;
+        let parse = fn((fn(..) | _ { .. }) as target) target.from_str(text).;
+        let try_parse = fn((fn(..) | _ { .. }) as target) target.try_from_str(text).;
 
         let eq = fn(Str() as other) __str_eq(__str_data, other).;
         let ne = fn(Str() as other) eq(other)..not().;
@@ -18,7 +21,29 @@ let {
         let contains = fn(Text(..) as needle) __str_contains(__str_data, needle).;
         let starts_with = fn(Text(..) as prefix) __str_starts_with(__str_data, prefix).;
         let ends_with = fn(Text(..) as suffix) __str_ends_with(__str_data, suffix).;
+
+        let trim = fn() __str_trim(__str_data, unit, true, true, Str()).;
+        let trim_start = fn() __str_trim(__str_data, unit, true, false, Str()).;
+        let trim_end = fn() __str_trim(__str_data, unit, false, true, Str()).;
+        let trim_with = fn(Text(..) as pat) __str_trim(__str_data, pat, true, true, Str()).;
+        let trim_start_with = fn(Text(..) as pat) __str_trim(__str_data, pat, true, false, Str()).;
+        let trim_end_with = fn(Text(..) as pat) __str_trim(__str_data, pat, false, true, Str()).;
+        let trim_prefix = fn(Text(..) as prefix) __str_strip(__str_data, prefix, true, Str()).;
+        let trim_suffix = fn(Text(..) as suffix) __str_strip(__str_data, suffix, false, Str()).;
+
+        let replace = fn(Text(..) as from, Text(..) as to) __str_replace(__str_data, from, to, Str()).;
+        let replace_first = fn(Text(..) as from, Text(..) as to) {
+            __str_replace_first(__str_data, from, to, Str()).
+        };
+        let replace_last = fn(Text(..) as from, Text(..) as to) {
+            __str_replace_last(__str_data, from, to, Str()).
+        };
+
         let concat = fn(Str() as other) __str_concat(__str_data, other, Str()).;
+        let join = fn(Iter(_) as cursor) {
+            let advance = fn(xs) xs.next()..unwrap_or(unit).;
+            __str_join(__str_data, cursor, advance, Str()).
+        };
         let repeat = fn(Integral(..) as n) __str_repeat(__str_data, n, Str()).;
         let add = concat;
         let mul = repeat;
@@ -39,6 +64,19 @@ let {
         let iter = fn() Iter.unfold(0u, fn(offset) {
             __str_iter_next(__str_data, offset, Option.some, Option.none).
         }).;
+
+        let split = fn() Iter.unfold(0u, fn(offset) {
+            __str_split_next(__str_data, offset, unit, Str(), Option.some, Option.none).
+        }).;
+        let split_with = fn(Text(..) as separator) case separator {
+            Str() as s if s.is_empty(). => {
+                let chars = iter()..map(fn(c) c.to_str().).;
+                Iter.once(Str())..chain(chars)..chain(Iter.once(Str()).).
+            }
+            _ => Iter.unfold(0u, fn(offset) {
+                __str_split_next(__str_data, offset, separator, Str(), Option.some, Option.none).
+            }).
+        };
     };
 
     Str = mod {

@@ -92,6 +92,7 @@ bundled_modules! {
         literal_constructor: Some((builtin::array::literal::CTOR, "Array")),
         install_intrinsics: Some(builtin::array::install),
     };
+    Fmt: "fmt.eel";
     Io: "io.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("io")),
         prelude_scope: PreludeScope::NONE,

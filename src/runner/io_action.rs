@@ -1,7 +1,7 @@
 mod files;
 
 pub use files::Files;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 
 use crate::lang::{builtin, declare::*, diagnostic::Diagnostic, interp};
 
@@ -20,6 +20,7 @@ pub struct IoConstructors<'src> {
     read_line: DefinitionId<'src>,
     read_all: DefinitionId<'src>,
     is_eof: DefinitionId<'src>,
+    is_terminal: DefinitionId<'src>,
     stdin: DefinitionId<'src>,
     stdout: DefinitionId<'src>,
     stderr: DefinitionId<'src>,
@@ -56,6 +57,7 @@ impl<'src> IoConstructors<'src> {
             read_line: constructor("ReadLine")?,
             read_all: constructor("ReadAll")?,
             is_eof: constructor("IsEof")?,
+            is_terminal: constructor("IsTerminal")?,
             stdin: constructor("Stdin")?,
             stdout: constructor("Stdout")?,
             stderr: constructor("Stderr")?,
@@ -208,6 +210,20 @@ fn run_result<'src>(
                         option(Some(string(line)?))?
                     }
                 }
+            }
+            (id, [stream]) if id == constructors.is_terminal => {
+                let terminal = match stream.value.as_ref() {
+                    Value::Struct(s) if s.ctor == constructors.stdin => io::stdin().is_terminal(),
+                    Value::Struct(s) if s.ctor == constructors.stdout => io::stdout().is_terminal(),
+                    Value::Struct(s) if s.ctor == constructors.stderr => io::stderr().is_terminal(),
+                    _ => {
+                        return Err(ActionError::Diagnostic(Diagnostic::new(
+                            span,
+                            "Expected a standard stream in `IsTerminal(stream)`",
+                        )));
+                    }
+                };
+                ValueRef::new(Value::Prim(Prim::Bool(terminal)))
             }
             (id, [target, ..]) if id == constructors.write || id == constructors.flush => {
                 let text = if id == constructors.write {

@@ -4,6 +4,7 @@ let {
     ReadLine = fn(source) unit;
     ReadAll = fn(source) unit;
     IsEof = fn(source) unit;
+    IsTerminal = fn(Stdin() + Stdout() + Stderr() as stream) unit;
     Write = fn(target, text) unit;
     Flush = fn(target) unit;
     Open = fn(path, Bool() as append, Bool() as create, Bool() as create_new,
@@ -13,7 +14,7 @@ let {
     Bind = fn(Io(first), fn(_) as next) unit;
 
     Io = fn(Return(..) + ReadChar(..) + ReadLine(..) + ReadAll(..)
-            + IsEof(..) + Write(..) + Flush(..) + Open(..) + Close(..)
+            + IsEof(..) + IsTerminal(..) + Write(..) + Flush(..) + Open(..) + Close(..)
             + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
         plan
@@ -28,11 +29,13 @@ let {
         let read_line = fn() Io(ReadLine(source));
         let read_all = fn() Io(ReadAll(source));
         let is_eof = fn() Io(IsEof(source));
+        let is_terminal = fn() Io(IsTerminal(source));
     };
 
     Writer = fn(target) {
         let write = fn(text) Io(Write(target, text));
         let flush = fn() Io(Flush(target));
+        let is_terminal = fn() Io(IsTerminal(target));
     };
 
     Io = mod {

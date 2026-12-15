@@ -219,6 +219,7 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
         case io.Io {
             fn(io.Bind(..) + io.Return(..)
                + io.ReadChar(..) + io.ReadLine(..) + io.ReadAll(..) + io.IsEof(..)
+               + io.IsTerminal(..)
                + io.Write(..) + io.Flush(..) + io.Open(..) + io.Close(..)) => 42,
             _ => 0
         }
@@ -339,6 +340,26 @@ fn print_actions_require_to_str_to_return_a_string() {
         assert_failure(&output, message);
         assert_source_diagnostic(&output, &file.0);
     }
+}
+
+#[test]
+fn redirected_standard_streams_are_not_terminals() {
+    use std::process::Stdio;
+
+    let file = SourceFile::new(
+        "import std.io.{ Io, stdin, stdout, stderr }
+         let input <- stdin.is_terminal().;
+         let output <- stdout.is_terminal().;
+         let diagnostics <- stderr.is_terminal().;
+         let (false, false, false) = (input, output, diagnostics);
+         Io.return(unit).",
+    );
+    let output = common::cli()
+        .arg(&file.0)
+        .stdin(Stdio::piped())
+        .output()
+        .unwrap();
+    assert_success(&output, "", "");
 }
 
 #[test]

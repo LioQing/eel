@@ -1044,6 +1044,9 @@ REPL displays expression results.
 `std.io` exports `stdin` as a `Reader` and `stdout` and `stderr` as
 `Writer`s. `writer.write(text).` writes a `Str` unchanged, and
 `writer.flush().` flushes that writer. Both actions yield `unit`.
+`stdin.is_terminal().`, `stdout.is_terminal().`, and `stderr.is_terminal().`
+each build an action that yields `true` if that stream is connected to a
+terminal, or `false` otherwise.
 
 The following helpers delegate to `stdin.read_line().`, `stdin.read_char().`,
 `stdin.read_all().` and `stdin.is_eof().`, respectively. Both forms share

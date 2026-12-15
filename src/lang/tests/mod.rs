@@ -12,7 +12,7 @@ mod recursive_groups;
 mod templates;
 mod tuples;
 
-pub(super) fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<String>> {
+pub fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<String>> {
     let tokens = lex::lexer().parse(src).unwrap();
     let (expr, _) = parse::expr_and_item_parsers();
     expr.parse(
@@ -24,7 +24,7 @@ pub(super) fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<Strin
     .map_err(|errors| errors.iter().map(ToString::to_string).collect())
 }
 
-pub(super) fn primitive_env<'src>() -> Env<'src> {
+pub fn primitive_env<'src>() -> Env<'src> {
     let src: &'src str = include_str!("../../std/prim.eel");
     // Keep the bundled signature spans separate from test input spans.
     const OFFSET: usize = 1_000_000;
@@ -32,6 +32,7 @@ pub(super) fn primitive_env<'src>() -> Env<'src> {
     for token in &mut tokens {
         token.span = (token.span.start + OFFSET..token.span.end + OFFSET).into();
     }
+
     let (expr, _) = parse::expr_and_item_parsers();
     let end = src.len() + OFFSET;
     let syntax = parse::with_imports(expr)
@@ -39,6 +40,7 @@ pub(super) fn primitive_env<'src>() -> Env<'src> {
         .unwrap();
     let mut expr = fixity::resolve(syntax.body, &[]);
     builtin::mark_primitive_method_bodies(&mut expr.value);
+
     // These tests don't load modules. Supply Integral for the shift counts;
     // methods that need Str and Option are tested through the runner.
     let mut private = builtin::env();
@@ -54,6 +56,7 @@ pub(super) fn primitive_env<'src>() -> Env<'src> {
     let integral = fixity::resolve(parse_expr("#{Int() | Uint()}").unwrap(), &[]);
     interp::bind(&"Integral".into(), &integral, &mut private).unwrap();
     interp::bind_rec_group(bindings, &mut private).unwrap();
+
     let mut env = builtin::env();
     for (ty, key, name) in builtin::prim::METHOD_FACTORIES {
         let ctor = ty.constructor_name();
@@ -67,11 +70,13 @@ fn ops_scope<'src>() -> (Env<'src>, Vec<OpSpec<'src>>) {
     let syntax = parse_expr(include_str!("../../std/ops.eel")).unwrap();
     let mut expr = fixity::resolve(syntax, &[]);
     builtin::mark_operator_forwarders(&mut expr.value);
+
     let mut env = primitive_env();
     let Expr::LetRec(LetRec { bindings, .. }) = expr.value else {
         panic!("Expected a group of operator definitions");
     };
     interp::bind_rec_group(&bindings, &mut env).unwrap();
+
     (
         env,
         bindings
@@ -81,11 +86,11 @@ fn ops_scope<'src>() -> (Env<'src>, Vec<OpSpec<'src>>) {
     )
 }
 
-pub(super) fn ops_env<'src>() -> Env<'src> {
+pub fn ops_env<'src>() -> Env<'src> {
     ops_scope().0
 }
 
-pub(super) fn ops_specs<'src>() -> Vec<OpSpec<'src>> {
+pub fn ops_specs<'src>() -> Vec<OpSpec<'src>> {
     thread_local! {
         static OPS_SPECS: Vec<OpSpec<'static>> = ops_scope().1;
     }
@@ -96,6 +101,7 @@ pub(super) fn ops_specs<'src>() -> Vec<OpSpec<'src>> {
 fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
     let syntax = parse_expr(src).unwrap_or_else(|errors| panic!("{src}: {errors:?}"));
     let (mut env, specs) = ops_scope();
+
     // These tests don't load modules. Supply minimal literal constructors;
     // the bundled constructors and their fields are tested through the runner.
     for (key, name, id, install) in [
@@ -125,11 +131,12 @@ fn eval(src: &str) -> Result<Value<'_>, Diagnostic> {
         interp::bind(&name.into(), &ctor, &mut scope).unwrap();
         env.insert_mut(key, scope[name].clone());
     }
+
     interp::eval(&fixity::resolve(syntax, &specs), env)
 }
 
 #[track_caller]
-pub(super) fn assert_returned(src: &str, expected: i64) {
+pub fn assert_returned(src: &str, expected: i64) {
     assert_eq!(
         eval(src).unwrap(),
         Value::Prim(Prim::Int(expected)),
@@ -138,7 +145,7 @@ pub(super) fn assert_returned(src: &str, expected: i64) {
 }
 
 #[track_caller]
-pub(super) fn assert_error(src: &str, expected: &str) -> Diagnostic {
+pub fn assert_error(src: &str, expected: &str) -> Diagnostic {
     let error = eval(src).unwrap_err();
     assert!(error.message.contains(expected), "{src}: {error:?}");
     error

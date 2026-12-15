@@ -27,7 +27,7 @@ fn union_constructor<'src>(
         .transpose()
 }
 
-pub(super) fn require_union_constructor<'src>(
+pub fn require_union_constructor<'src>(
     path: &PattPath<'src>,
     span: Span,
     env: &Env<'src>,
@@ -43,11 +43,13 @@ fn resolve_union<'a, 'src, K: Eq>(
     resolve: impl Fn(&'a PattPath<'src>, Span) -> Result<Option<K>, Diagnostic>,
 ) -> Result<Option<UnionBranches<'a, 'src, K>>, Diagnostic> {
     let mut resolved: UnionBranches<'_, '_, K> = Vec::with_capacity(branches.len());
+
     for branch in branches {
         let path = branch.value.union_path().expect("checked union branch");
         let Some(key) = resolve(path, branch.span)? else {
             return Ok(None);
         };
+
         if let Some((_, first)) = resolved.iter().find(|(ctor, _)| *ctor == key) {
             return Err(Diagnostic::new(
                 branch.span,
@@ -55,12 +57,14 @@ fn resolve_union<'a, 'src, K: Eq>(
             )
             .with_related(first.span, "First branch with this constructor"));
         }
+
         resolved.push((key, branch));
     }
+
     Ok(Some(resolved))
 }
 
-pub(super) fn compare_unions<'a, 'src, K: Eq>(
+pub fn compare_unions<'a, 'src, K: Eq>(
     left: &'a [Spanned<Patt<'src>>],
     right: &'a [Spanned<Patt<'src>>],
     resolve_left: impl Fn(&'a PattPath<'src>, Span) -> Result<Option<K>, Diagnostic>,
@@ -73,9 +77,11 @@ pub(super) fn compare_unions<'a, 'src, K: Eq>(
     let Some(right) = resolve_union(right, resolve_right)? else {
         return Ok(false);
     };
+
     if left.len() != right.len() {
         return Ok(false);
     }
+
     for (ctor, left) in left {
         let Some((_, right)) = right.iter().find(|(key, _)| *key == ctor) else {
             return Ok(false);
@@ -84,6 +90,7 @@ pub(super) fn compare_unions<'a, 'src, K: Eq>(
             return Ok(false);
         }
     }
+
     Ok(true)
 }
 
@@ -103,10 +110,12 @@ fn align_sequence<'a, 'src>(
         None if patterns.len() == len => (patterns, None, &patterns[..0]),
         _ => return None,
     };
+
     let suffix_start = len - suffix.len();
     let rest = rest
         .filter(|p| matches!(p.value, Patt::Alias(_)))
         .map(|p| (p, FieldPosition::Rest(prefix.len()..suffix_start)));
+
     Some(
         prefix
             .iter()
@@ -377,7 +386,7 @@ fn match_signature_branch<'src>(
     })
 }
 
-pub(super) fn match_patt<'src>(
+pub fn match_patt<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &ValueRef<'src>,
     env: &Env<'src>,
@@ -397,6 +406,7 @@ fn match_patt_branch<'src>(
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         };
+
     match (&patt.value, value.as_ref()) {
         (Patt::Wildcard, _) => Some(Ok(vec![])),
         (Patt::TemplateTag(tag), Value::Template(_)) => {
@@ -473,6 +483,7 @@ fn match_patt_branch<'src>(
                 Ok(branches) => branches,
                 Err(err) => return Some(Err(err)),
             };
+
             let (ctor, _) = instance_parts(value)?;
             let (_, branch) = branches.into_iter().find(|(id, _)| *id == ctor)?;
             match_patt_branch(branch, value, env, true)
@@ -498,8 +509,10 @@ fn match_patt_branch<'src>(
             if let Err(error) = literal_constructor(builtin::array::literal::CTOR, applied)? {
                 return Some(Err(error));
             }
+
             let elements = builtin::array::contents(applied)?;
             let fields = align_sequence(patterns, elements.len())?;
+
             collect_field_bindings(fields, |(patt, pos)| match pos {
                 FieldPosition::Element(i) => match_patt(patt, &elements[i], env),
                 FieldPosition::Rest(range) => {
@@ -578,7 +591,7 @@ fn match_patt_branch<'src>(
     }
 }
 
-pub(super) fn require_match<'src>(
+pub fn require_match<'src>(
     patt: &Spanned<Patt<'src>>,
     value: &ValueRef<'src>,
     env: &Env<'src>,

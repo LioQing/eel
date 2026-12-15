@@ -71,6 +71,7 @@ where
         self_name,
         ..
     } = closure.definition();
+
     if params.len() != args.len() {
         return Err(Diagnostic::new(
             call_span,
@@ -91,6 +92,7 @@ where
             return Ok(value.as_ref().clone());
         }
     };
+
     let mut applied_env = closure.group.outer_env.clone();
     insert_recursive_bindings(&mut applied_env, &closure.group);
 
@@ -196,9 +198,11 @@ async fn module_bindings_frame<'a, 'src>(
     if let Some(group) = module.group.upgrade() {
         insert_recursive_bindings(&mut structure.applied_env, &group);
     }
+
     let result = EvalFrame::enter_run(|_| field_scope_frame(&structure)).await;
     module.initializing.set(false);
     let (mut env, _) = result?;
+
     if module.group.strong_count() > 0 {
         // Only the exported bindings belong in the recursive module cache.
         env = module
@@ -207,6 +211,7 @@ async fn module_bindings_frame<'a, 'src>(
             .map(|&name| (name, env[name].clone()))
             .collect();
     }
+
     Ok(module.bindings.get_or_init(|| env))
 }
 
@@ -273,6 +278,7 @@ async fn initialize_fields<'a, 'src>(
         env.clone(),
         applied.initial_fields.iter().copied().collect(),
     );
+
     let shared;
     let local;
     let fields = if let Some(alias) = &applied.self_alias {
@@ -482,6 +488,7 @@ async fn fill_template<'src>(
                     EvalFrame::enter_run(|_| fill_template(p, holes, env)).await?,
                 ));
             }
+
             if matches!(part.value, Patt::Tuple(_)) {
                 builtin::tuple::literal::create(values.into(), env, part.span)?
             } else {
@@ -556,6 +563,7 @@ where
                     "Cannot construct a value with a match-only template",
                 ));
             }
+
             if args.len() != template.params.len() {
                 return Err(Diagnostic::new(
                     call_span,
@@ -575,12 +583,14 @@ where
 
             let value =
                 EvalFrame::enter_run(|_| fill_template(&template.pattern, &holes, &scope)).await?;
+
             if let Some(guard) = &template.guard
                 && !guard_frame(guard, holes).await?
             {
                 return Err(Diagnostic::new(guard.span, "Template guard was false")
                     .with_related(call_span, "Construction attempted here"));
             }
+
             Ok(value)
         }
         Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
@@ -774,7 +784,7 @@ pub fn apply_nullary_closure<'src>(
 }
 
 /// The equivalent of `value.method().` for a native caller with an evaluated receiver.
-pub(crate) fn eval_nullary_method<'src>(
+pub fn eval_nullary_method<'src>(
     value: &Value<'src>,
     method: &'src str,
     env: &Env<'src>,
@@ -783,6 +793,7 @@ pub(crate) fn eval_nullary_method<'src>(
     let field = Spanned::new(method, span);
     let function = lookup_member(value, method, env, span)?
         .ok_or_else(|| missing_member(value, field, span))?;
+
     let applied = EvalStack::new()
         .enter(|_| {
             apply_function(
@@ -828,10 +839,7 @@ fn force_value(value: Value<'_>, span: Span) -> Result<Value<'_>, Diagnostic> {
     }
 }
 
-pub(super) fn eval_struct<'src>(
-    applied: &Struct<'src>,
-    span: Span,
-) -> Result<Value<'src>, Diagnostic> {
+pub fn eval_struct<'src>(applied: &Struct<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
     EvalStack::new()
         .enter(|_| async {
             let (env, body) = struct_body_frame(applied, &applied.body, span).await?;
@@ -848,12 +856,14 @@ async fn struct_body_frame<'a, 'src>(
     if applied.self_alias.is_none() {
         return Ok((applied.body_env(), body));
     }
+
     if applied.active_fields().is_some() {
         return Err(Diagnostic::new(
             span,
             "Cannot force a struct during its initialization",
         ));
     }
+
     let ((env, _), body) = initialize_fields(applied, body).await?;
     Ok((env, body))
 }
@@ -929,6 +939,7 @@ async fn primitive_fields_frame<'src>(
     let Some(factory) = env.get(builtin::prim::method_factory(ty)) else {
         return Ok(FieldScope::default());
     };
+
     let factory = match factory.as_ref() {
         Value::Import(import) => import_frame(import, span).await?,
         _ => factory.clone(),
@@ -936,6 +947,7 @@ async fn primitive_fields_frame<'src>(
     let Value::Definition(Definition::Function(factory)) = factory.as_ref() else {
         unreachable!("primitive method factory must be a closure");
     };
+
     let Value::Struct(mut wrapped) = apply_closure(
         factory,
         std::iter::once(ValueRef::new(Value::Prim(receiver.clone()))),
@@ -947,6 +959,7 @@ async fn primitive_fields_frame<'src>(
     else {
         unreachable!("primitive method factory must produce a struct");
     };
+
     // The receiver is in scope for the methods, but is not a public field.
     wrapped.initial_fields = Rc::default();
     field_scope_frame(&wrapped).await

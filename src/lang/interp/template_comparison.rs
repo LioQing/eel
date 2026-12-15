@@ -7,7 +7,7 @@ use super::{
     resolve_path, same_constructor, same_module,
 };
 
-pub(super) fn resolve_tag<'src>(
+pub fn resolve_tag<'src>(
     tag: &TemplateTag<'src>,
     env: &Env<'src>,
     span: Span,
@@ -21,7 +21,7 @@ pub(super) fn resolve_tag<'src>(
     }
 }
 
-pub(super) fn same_template_tag<'src>(
+pub fn same_template_tag<'src>(
     left: &Value<'src>,
     right: &Value<'src>,
 ) -> Result<bool, Diagnostic> {
@@ -74,6 +74,7 @@ fn compare_templates_with_locals<'src>(
         }
         ancestor = pair.parent;
     }
+
     let pair = TemplatePair {
         left,
         right,
@@ -105,11 +106,13 @@ fn compare_items<T>(
     if left.len() != right.len() {
         return Ok(false);
     }
+
     for (left, right) in left.zip(right) {
         if !compare(left, right)? {
             return Ok(false);
         }
     }
+
     Ok(true)
 }
 
@@ -262,6 +265,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         if l.is_some() || r.is_some() {
             return Ok(l == r && a.fields == b.fields);
         }
+
         let a = resolve_path(a, self.left, spans.0)?
             .ok_or_else(|| Diagnostic::new(spans.0, format!("Variable `{a}` not found")))?;
         let b = resolve_path(b, self.right, spans.1)?
@@ -292,6 +296,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         {
             return Ok(false);
         }
+
         let (env, span, inline_scope) = if left {
             (self.left, spans.0, &self.active.right.scope)
         } else {
@@ -302,11 +307,13 @@ impl<'src> TemplateComparison<'_, 'src> {
         let Value::Template(named) = named.as_ref() else {
             return Ok(false);
         };
+
         // Use the enclosing template's scope identity for recursive comparisons.
         let inline = TemplateValue {
             template: Rc::clone(inline),
             scope: inline_scope.clone(),
         };
+
         // The named tag brings its own scope. Keep lexical bindings only on
         // the inline side, so it cannot fall back to a shadowed capture.
         let locals: Vec<_> = self
@@ -320,6 +327,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                 }
             })
             .collect();
+
         let (a, b) = if left {
             (named, &inline)
         } else {
@@ -339,6 +347,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         {
             return Ok(false);
         }
+
         compare_optional(&a.guard, &b.guard, |l, r| {
             let mut scope = self.clone();
             scope.locals.extend(
@@ -369,6 +378,7 @@ impl<'src> TemplateComparison<'_, 'src> {
     ) -> Result<bool, Diagnostic> {
         let spans = (a.span, b.span);
         let child = |a: &Spanned<Patt<'src>>, b: &Spanned<Patt<'src>>| self.pattern(a, b, holes);
+
         Ok(match (&a.value, &b.value) {
             (Patt::Var(a), Patt::Var(b)) => same_template_binder(*a, *b, holes),
             (Patt::Wildcard, Patt::Wildcard) | (Patt::Rest, Patt::Rest) => true,
@@ -444,6 +454,7 @@ impl<'src> TemplateComparison<'_, 'src> {
         {
             return Ok(false);
         }
+
         if a.self_name.is_some() {
             scope.locals.push((a.self_name, b.self_name));
         }
@@ -456,6 +467,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                 compare_captured_values(a, b, Some(self.active))
             });
         }
+
         Ok(match (&a.value, &b.value) {
             (Expr::Lit(a), Expr::Lit(b)) => compare_captured_values(a, b, Some(self.active))?,
             (Expr::Str(a), Expr::Str(b)) => a == b,

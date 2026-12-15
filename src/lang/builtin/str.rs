@@ -51,7 +51,7 @@ pub fn contents<'a>(applied: &'a Struct<'_>) -> Option<&'a str> {
     (applied.ctor == ctor.definition().id).then_some(text)
 }
 
-pub(crate) fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
+pub fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diagnostic> {
     match value {
         Value::Struct(value) => contents(value),
         _ => None,
@@ -123,6 +123,7 @@ fn replace<'src>(
         }
         _ => return Err(Diagnostic::new(span, "Expected two Chars or two Strs")),
     };
+
     with_backing(Some(&env["template"]), apply(text, from, to), span)
 }
 
@@ -143,6 +144,7 @@ fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnost
     let Some(rest) = index_arg(env, span)?.and_then(|offset| text.get(offset..)) else {
         return wrap_option(None, env, span);
     };
+
     let (part, next) = match env["separator"].as_ref() {
         Value::Prim(Prim::Unit) => {
             let rest = rest.trim_start();
@@ -158,6 +160,7 @@ fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnost
             if separator.is_empty() {
                 return Err(Diagnostic::new(span, "Expected a nonempty separator"));
             }
+
             // A cursor one byte past the end distinguishes a final empty field
             // from the end of the iterator. Empty separators are handled in Eel.
             match rest.split_once(separator) {
@@ -166,6 +169,7 @@ fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnost
             }
         }
     };
+
     text_step(part, next, env, span)
 }
 
@@ -177,6 +181,7 @@ fn line_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnosti
     else {
         return wrap_option(None, env, span);
     };
+
     let (line, next) = match rest.split_once('\n') {
         Some((line, tail)) => (
             line.strip_suffix('\r').unwrap_or(line),
@@ -184,12 +189,13 @@ fn line_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnosti
         ),
         None => (rest, text.len()),
     };
+
     text_step(line, next, env, span)
 }
 
 // The bundled wrapper supplies a fresh Str() so the result has the same
 // constructor and fields. Its captured backing is not an argument or a field.
-pub(super) fn with_backing<'src>(
+pub fn with_backing<'src>(
     template: Option<&Value<'src>>,
     text: String,
     span: Span,
@@ -216,6 +222,7 @@ fn collect_text(
     let mut first = true;
     let mut cursor = env["cursor"].clone();
     let advance = &env["advance"];
+
     loop {
         let next = interp::eval_unary_function(advance, cursor, span)?;
         let pair = match &next {
@@ -226,6 +233,7 @@ fn collect_text(
         let Some([item, rest]) = pair else {
             return Err(Diagnostic::new(span, "Expected an iterator step"));
         };
+
         match (separator, item.as_ref()) {
             (None, Value::Prim(Prim::Char(c))) => text.push(*c),
             (Some(separator), Value::Struct(value)) if let Some(part) = contents(value) => {
@@ -237,6 +245,7 @@ fn collect_text(
             }
             _ => return Ok(None),
         }
+
         cursor = rest.clone();
     }
 }
@@ -244,6 +253,7 @@ fn collect_text(
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(DATA, native(Rc::default()));
+
     // Lexicographic order of valid UTF-8 also orders Unicode scalar values.
     for (name, body) in [
         (
@@ -269,6 +279,7 @@ pub fn install(env: &mut Env<'_>) {
     ] {
         env.insert_mut(name, intrinsic(name, Env::new(), &["data", "other"], body));
     }
+
     env.insert_mut(
         "__str_len",
         intrinsic(
@@ -293,6 +304,7 @@ pub fn install(env: &mut Env<'_>) {
             }),
         ),
     );
+
     for (name, body) in [
         (
             "__str_contains",
@@ -313,6 +325,7 @@ pub fn install(env: &mut Env<'_>) {
     ] {
         env.insert_mut(name, intrinsic(name, Env::new(), &["data", "needle"], body));
     }
+
     env.insert_mut(
         "__str_trim",
         intrinsic(
@@ -326,6 +339,7 @@ pub fn install(env: &mut Env<'_>) {
                     Value::Prim(Prim::Unit) => None,
                     value => Some(pattern(value, &mut buf, expr.span)?),
                 };
+
                 if flag(env, "start") {
                     text = match pat {
                         Some(pat) => text.trim_start_matches(pat),
@@ -338,6 +352,7 @@ pub fn install(env: &mut Env<'_>) {
                         None => text.trim_end(),
                     };
                 }
+
                 with_backing(Some(&env["template"]), text.to_owned(), expr.span)
             }),
         ),
@@ -365,6 +380,7 @@ pub fn install(env: &mut Env<'_>) {
             }),
         ),
     );
+
     for (name, body) in [
         (
             "__str_replace",
@@ -391,6 +407,7 @@ pub fn install(env: &mut Env<'_>) {
             intrinsic(name, Env::new(), &["data", "from", "to", "template"], body),
         );
     }
+
     env.insert_mut(
         "__str_concat",
         intrinsic(
@@ -426,6 +443,7 @@ pub fn install(env: &mut Env<'_>) {
                         repeated.push_str(text);
                     }
                 }
+
                 with_backing(
                     env.get("template").map(ValueRef::as_ref),
                     repeated,
@@ -453,6 +471,7 @@ pub fn install(env: &mut Env<'_>) {
                     updated.push_str(text);
                     updated.push(*c);
                 }
+
                 with_backing(
                     env.get("template").map(ValueRef::as_ref),
                     updated,
@@ -479,6 +498,7 @@ pub fn install(env: &mut Env<'_>) {
                 let Some(edge) = edge else {
                     return wrap_option(None, env, expr.span);
                 };
+
                 let rest = if front {
                     &text[edge.len_utf8()..]
                 } else {
@@ -489,6 +509,7 @@ pub fn install(env: &mut Env<'_>) {
                     rest.to_owned(),
                     expr.span,
                 )?);
+
                 let edge = char_value(edge);
                 let pair = if front { [edge, rest] } else { [rest, edge] };
                 let pair = tuple::literal::create(Rc::new(pair), env, expr.span)?;
@@ -545,6 +566,7 @@ pub fn install(env: &mut Env<'_>) {
             }),
         ),
     );
+
     env.insert_mut(
         "__str_iter_next",
         intrinsic(
@@ -561,6 +583,7 @@ pub fn install(env: &mut Env<'_>) {
                 let Some((c, offset)) = next else {
                     return wrap_option(None, env, expr.span);
                 };
+
                 let offset = ValueRef::new(Value::Prim(Prim::Uint(offset as u64)));
                 let pair =
                     tuple::literal::create(Rc::new([char_value(c), offset]), env, expr.span)?;
@@ -586,6 +609,7 @@ pub fn install(env: &mut Env<'_>) {
             Expr::Builtin(|expr, env| line_next(env, expr.span)),
         ),
     );
+
     env.insert_mut(
         "__str_join",
         intrinsic(

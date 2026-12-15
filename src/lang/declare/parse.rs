@@ -428,7 +428,7 @@ mod r#fn {
     pub type Params<'src> = Spanned<Vec<Spanned<Patt<'src>>>>;
 
     // `#` cannot occur in a source identifier, so the implicit hole cannot capture a name.
-    pub(crate) const IMPLICIT_TEMPLATE_HOLE: &str = "#hole";
+    pub const IMPLICIT_TEMPLATE_HOLE: &str = "#hole";
 
     /// A reusable pattern whose named holes are exposed in parameter order.
     #[derive(Debug, Clone, PartialEq)]
@@ -440,7 +440,7 @@ mod r#fn {
     }
 
     impl<E> Template<'_, E> {
-        pub(crate) fn is_shorthand(&self) -> bool {
+        pub fn is_shorthand(&self) -> bool {
             matches!(self.params.as_slice(), [IMPLICIT_TEMPLATE_HOLE])
         }
     }

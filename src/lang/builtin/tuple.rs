@@ -11,7 +11,7 @@ pub mod literal {
     // Must contain space to avoid colliding with user-defined names.
     pub const CTOR: &str = "tuple literal constructor";
 
-    pub(in crate::lang::builtin) fn scope<'src>(env: &Env<'src>) -> Env<'src> {
+    pub fn scope<'src>(env: &Env<'src>) -> Env<'src> {
         let mut scope = Env::new();
         if let Some(ctor) = env.get(CTOR) {
             scope.insert_mut(CTOR, ctor.clone());
@@ -70,6 +70,7 @@ fn set_backing<'src>(applied: &mut Struct<'src>, elements: Rc<[ValueRef<'src>]>)
 /// Adds private intrinsics to the scope of the bundled std.tuple module only.
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(DATA, native(Rc::default()));
+
     env.insert_mut(
         "__tuple_same_len",
         intrinsic(
@@ -87,6 +88,7 @@ pub fn install(env: &mut Env<'_>) {
             }),
         ),
     );
+
     env.insert_mut(
         "__tuple_get",
         intrinsic(

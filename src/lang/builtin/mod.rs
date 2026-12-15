@@ -39,6 +39,7 @@ fn intrinsic<'src>(
         .iter()
         .map(|name| Spanned::new(Patt::Var(Binder { name, fixity: None }), 0..0))
         .collect();
+
     ValueRef::new(closure(
         name,
         DefinitionId::Builtin(name),
@@ -71,7 +72,7 @@ fn flag(env: &Env<'_>, name: &str) -> bool {
     matches!(env[name].as_ref(), Value::Prim(Prim::Bool(true)))
 }
 
-pub(crate) fn wrap_option<'src>(
+pub fn wrap_option<'src>(
     value: Option<ValueRef<'src>>,
     env: &Env<'src>,
     span: Span,
@@ -82,12 +83,14 @@ pub(crate) fn wrap_option<'src>(
         else {
             return Err(Diagnostic::new(span, "Expected an Option wrapper"));
         };
+
         interp::eval_unary_function(&some, value, span)
     } else {
         let none = interp::lookup_binding(env, "none", span)?;
         let Some(Value::Definition(Definition::Function(none))) = none.as_deref() else {
             return Err(Diagnostic::new(span, "Expected an Option wrapper"));
         };
+
         let applied = interp::apply_nullary_closure(none, span)?;
         interp::eval_struct(&applied, span)
     }
@@ -125,11 +128,11 @@ mod tests {
     use super::*;
     use crate::lang::tests::{assert_error, assert_returned, parse_expr};
 
-    pub(super) fn spanned<T: Clone>(value: T) -> Spanned<T> {
+    pub fn spanned<T: Clone>(value: T) -> Spanned<T> {
         Spanned::new(value, 0..0)
     }
 
-    pub(super) fn call<'src>(
+    pub fn call<'src>(
         func: Spanned<Expr<'src>>,
         args: Vec<Spanned<Expr<'src>>>,
     ) -> Spanned<Expr<'src>> {
@@ -140,15 +143,15 @@ mod tests {
         }))
     }
 
-    pub(super) fn evaluate(operand: Spanned<Expr<'_>>) -> Spanned<Expr<'_>> {
+    pub fn evaluate(operand: Spanned<Expr<'_>>) -> Spanned<Expr<'_>> {
         spanned(Expr::Eval(Eval::new(operand, None)))
     }
 
-    pub(super) fn var(name: &str, span: std::ops::Range<usize>) -> Spanned<Expr<'_>> {
+    pub fn var(name: &str, span: std::ops::Range<usize>) -> Spanned<Expr<'_>> {
         Spanned::new(Expr::Var(name), span)
     }
 
-    pub(super) fn op<'src>(
+    pub fn op<'src>(
         lhs: Spanned<Expr<'src>>,
         op: Spanned<Expr<'src>>,
         rhs: Spanned<Expr<'src>>,
@@ -162,7 +165,7 @@ mod tests {
         Expr::Eval(Eval::new(Spanned::new(call, span), None))
     }
 
-    pub(super) fn binding<'src>(
+    pub fn binding<'src>(
         name: &'src str,
         init: Spanned<Expr<'src>>,
         body: Spanned<Expr<'src>>,
@@ -174,7 +177,7 @@ mod tests {
         })
     }
 
-    pub(super) fn function<'src>(
+    pub fn function<'src>(
         params: Spanned<Vec<&'src str>>,
         body: Spanned<Expr<'src>>,
     ) -> Expr<'src> {

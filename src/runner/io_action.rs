@@ -16,9 +16,9 @@ pub struct IoConstructors<'src> {
     option: Env<'src>,
     wrapper: DefinitionId<'src>,
     r#return: DefinitionId<'src>,
-    getln: DefinitionId<'src>,
-    getc: DefinitionId<'src>,
-    get_all: DefinitionId<'src>,
+    read_char: DefinitionId<'src>,
+    read_line: DefinitionId<'src>,
+    read_all: DefinitionId<'src>,
     is_eof: DefinitionId<'src>,
     stdin: DefinitionId<'src>,
     stdout: DefinitionId<'src>,
@@ -52,9 +52,9 @@ impl<'src> IoConstructors<'src> {
             option: interp::module_bindings(&option.definition(), span)?.clone(),
             wrapper: constructor("Io")?,
             r#return: constructor("Return")?,
-            getln: constructor("Getln")?,
-            getc: constructor("Getc")?,
-            get_all: constructor("GetAll")?,
+            read_char: constructor("ReadChar")?,
+            read_line: constructor("ReadLine")?,
+            read_all: constructor("ReadAll")?,
             is_eof: constructor("IsEof")?,
             stdin: constructor("Stdin")?,
             stdout: constructor("Stdout")?,
@@ -152,9 +152,9 @@ fn run_result<'src>(
             (id, [arg]) if id == constructors.r#return => arg.value.clone(),
             (id, [source])
                 if [
-                    constructors.getln,
-                    constructors.getc,
-                    constructors.get_all,
+                    constructors.read_char,
+                    constructors.read_line,
+                    constructors.read_all,
                     constructors.is_eof,
                 ]
                 .contains(&id) =>
@@ -187,10 +187,10 @@ fn run_result<'src>(
                     ValueRef::new(Value::Prim(Prim::Bool(
                         input.fill_buf().map_err(failed)?.is_empty(),
                     )))
-                } else if id == constructors.getc {
+                } else if id == constructors.read_char {
                     let c = read_char(input).map_err(failed)?;
                     option(c.map(|c| ValueRef::new(Value::Prim(Prim::Char(c)))))?
-                } else if id == constructors.get_all {
+                } else if id == constructors.read_all {
                     let mut text = String::new();
                     input.read_to_string(&mut text).map_err(failed)?;
                     string(text)?

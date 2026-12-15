@@ -1,8 +1,8 @@
 let {
     Return = fn(value) unit;
-    Getln = fn(source) unit;
-    Getc = fn(source) unit;
-    GetAll = fn(source) unit;
+    ReadChar = fn(source) unit;
+    ReadLine = fn(source) unit;
+    ReadAll = fn(source) unit;
     IsEof = fn(source) unit;
     Write = fn(target, text) unit;
     Flush = fn(target) unit;
@@ -12,7 +12,7 @@ let {
     Close = fn(handle) unit;
     Bind = fn(Io(first), fn(_) as next) unit;
 
-    Io = fn(Return(..) + Getln(..) + Getc(..) + GetAll(..)
+    Io = fn(Return(..) + ReadChar(..) + ReadLine(..) + ReadAll(..)
             + IsEof(..) + Write(..) + Flush(..) + Open(..) + Close(..)
             + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
@@ -24,9 +24,9 @@ let {
     Stderr = fn() unit;
 
     Reader = fn(source) {
-        let read_char = fn() Io(Getc(source));
-        let read_line = fn() Io(Getln(source));
-        let read_all = fn() Io(GetAll(source));
+        let read_char = fn() Io(ReadChar(source));
+        let read_line = fn() Io(ReadLine(source));
+        let read_all = fn() Io(ReadAll(source));
         let is_eof = fn() Io(IsEof(source));
     };
 

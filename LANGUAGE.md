@@ -1110,7 +1110,7 @@ share one position, and append writes always go to the end. `file.close().`
 invalidates both views when run. Files stay open across REPL submissions
 until closed or the session ends.
 
-`Io` accepts only the bundled `Return`, `Getln`, `Getc`, `GetAll`,
+`Io` accepts only the bundled `Return`, `ReadChar`, `ReadLine`, `ReadAll`,
 `IsEof`, `Write`, `Flush`, `Open`, `Close`, and `Bind` plans.
 `Bind(first, next)` requires `first` to be an `Io` action. These patterns
 are checked when the constructors are applied, even if the actions are

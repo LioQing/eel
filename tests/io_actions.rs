@@ -218,7 +218,7 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
         "
         case io.Io {
             fn(io.Bind(..) + io.Return(..)
-               + io.Getln(..) + io.Getc(..) + io.GetAll(..) + io.IsEof(..)
+               + io.ReadChar(..) + io.ReadLine(..) + io.ReadAll(..) + io.IsEof(..)
                + io.Write(..) + io.Flush(..) + io.Open(..) + io.Close(..)) => 42,
             _ => 0
         }

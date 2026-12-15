@@ -110,6 +110,7 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
         &expr,
         env,
         imports.io_constructors(),
+        &mut io_action::Files::default(),
         io::stdin().lock(),
         &mut output,
         &mut diagnostics,

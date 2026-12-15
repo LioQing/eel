@@ -1,0 +1,48 @@
+import io.{ Io, Reader, Writer, Open, Close }
+import opt.{ Option, Some, None }
+import res.Result
+
+let {
+    OpenOptions = fn(Bool() as app, Bool() as make, Bool() as exclusive,
+                     Bool() as rd, Bool() as trunc, Bool() as wr) {
+        let append = fn(flag) OpenOptions(flag, make, exclusive, rd, trunc, wr);
+        let create = fn(flag) OpenOptions(app, flag, exclusive, rd, trunc, wr);
+        let create_new = fn(flag) OpenOptions(app, make, flag, rd, trunc, wr);
+        let read = fn(flag) OpenOptions(app, make, exclusive, flag, trunc, wr);
+        let truncate = fn(flag) OpenOptions(app, make, exclusive, rd, flag, wr);
+        let write = fn(flag) OpenOptions(app, make, exclusive, rd, trunc, flag);
+
+        let open = fn(path) {
+            let opened = fn(handle) {
+                let reader = if rd { Option.some(Reader(handle)). } else { Option.none(). };
+                let writer = if wr || app { Option.some(Writer(handle)). } else { Option.none(). };
+                Result.ok(File(reader, writer)).
+            };
+            Io(Open(path, app, make, exclusive, rd, trunc, wr, opened, Result.err))
+        };
+    };
+
+    OpenOptions = mod {
+        let new = fn() OpenOptions(false, false, false, false, false, false);
+    };
+
+    File = fn(Option(Some(Reader(_)) + None()) as reader,
+              Option(Some(Writer(_)) + None()) as writer) {
+        let input = reader.unwrap_or(Reader(unit)).;
+        let output = writer.unwrap_or(Writer(unit)).;
+        let read_char = input.read_char;
+        let read_line = input.read_line;
+        let read_all = input.read_all;
+        let is_eof = input.is_eof;
+        let write = output.write;
+        let flush = output.flush;
+        let close = fn() case reader {
+            Option(Some(Reader(handle))) => Io(Close(handle)),
+            Option(None()) => Io(Close(output.target))
+        };
+    };
+
+    File = mod {
+        let new = fn(path) OpenOptions.new()..read(true)..open(path).;
+    }
+}

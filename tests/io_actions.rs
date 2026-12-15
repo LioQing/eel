@@ -129,9 +129,9 @@ fn test_evaluating_structs_does_not_run_them() {
         "let _ = io.Io.print(99)..; 42",
         "let _ = io.Io.print(99)..bind(fn(_) { missing }); 42",
         "let _ = io.Io.print(99)..bind(fn(_) { missing }).; 42",
-        "let Print = io.Print; let plan = io.Io.print(99)..plan; case plan { Print(x) => { x - 57 } }",
-        "let (Io, Print) = (io.Io, io.Print);
-         let wrapped = io.Io.print(99).; case wrapped { Io(Print(x)) => { x - 57 } }",
+        "let Return = io.Return; let plan = io.Io.return(99)..plan; case plan { Return(x) => { x - 57 } }",
+        "let (Io, Return) = (io.Io, io.Return);
+         let wrapped = io.Io.return(99).; case wrapped { Io(Return(x)) => { x - 57 } }",
     ] {
         assert_exit(&SourceFile::new(source).run(), 42, "", "");
     }
@@ -157,11 +157,12 @@ fn test_only_a_direct_io_result_runs_once() {
 fn test_bundled_action_aliases_keep_their_original_behavior() {
     let output = SourceFile::new(
         "let Wrap = io.Io;
-         let Out = io.Println;
-         let Err = io.Eprintln;
-         let Print = io.Return;
+         let Send = io.Write;
+         let Done = io.Return;
          let Then = io.Bind;
-         Wrap(Then(Wrap(Out(6)), fn(_) { Wrap(Then(Wrap(Err(7)), fn(_) { Wrap(Print(42)) })) }))",
+         Wrap(Then(Wrap(Send(io.stdout.target, \"6\\n\")), fn(_) {
+             Wrap(Then(Wrap(Send(io.stderr.target, \"7\\n\")), fn(_) { Wrap(Done(42)) }))
+         }))",
     )
     .run();
     assert_exit(&output, 42, "6\n", "7\n");
@@ -170,8 +171,8 @@ fn test_bundled_action_aliases_keep_their_original_behavior() {
 #[test]
 fn test_user_defined_io_wrapper_is_not_run() {
     for source in [
-        "let Io = fn(plan) plan; Io(io.Print(6))",
-        "let Io = fn(plan) plan; let Print = fn(value) unit; Io(Print(6))",
+        "let Io = fn(plan) plan; Io(io.Return(6))",
+        "let Io = fn(plan) plan; let Return = fn(value) unit; Io(Return(6))",
     ] {
         let file = SourceFile::new(source);
         let output = file.run();
@@ -183,12 +184,12 @@ fn test_user_defined_io_wrapper_is_not_run() {
 #[test]
 fn test_user_defined_actions_cannot_replace_bundled_actions() {
     for source in [
-        "let Print = fn(value) unit; io.Io(Print(6))",
-        "let Eprint = fn(value) unit; io.Io(Eprint(6))",
+        "let Write = fn(target, text) unit; io.Io(Write(io.stdout.target, \"x\"))",
+        "let Flush = fn(target) unit; io.Io(Flush(io.stderr.target))",
         "let Return = fn(value) unit; io.Io(Return(42))",
         "let Bind = fn(first, next) unit; io.Io(Bind(io.Io.print(6)., io.Io.print))",
-        "let Print = fn(value) unit; let Alias = Print; io.Io(Alias(6))",
-        "let Fake = fn(value) unit; let Print = Fake; io.Io(Print(6))",
+        "let Return = fn(value) unit; let Alias = Return; io.Io(Alias(6))",
+        "let Fake = fn(value) unit; let Return = Fake; io.Io(Return(6))",
     ] {
         let file = SourceFile::new(source);
         let output = file.run();
@@ -216,9 +217,9 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
     let source = SourceFile::new(
         "
         case io.Io {
-            fn(io.Bind(..) + io.Print(..) + io.Return(..) + io.Eprint(..)
+            fn(io.Bind(..) + io.Return(..)
                + io.Getln(..) + io.Getc(..) + io.GetAll(..) + io.IsEof(..)
-               + io.Println(..) + io.Eprintln(..)) => 42,
+               + io.Write(..) + io.Flush(..) + io.Open(..) + io.Close(..)) => 42,
             _ => 0
         }
         ",
@@ -235,11 +236,11 @@ fn test_io_constructor_patterns_are_checked_at_application() {
             "did not match value print(",
         ),
         (
-            "let _ = io.Bind(io.Print(42), io.Io.print); 0",
-            "Pattern Io(first) did not match value Print(",
+            "let _ = io.Bind(io.Return(42), io.Io.print); 0",
+            "Pattern Io(first) did not match value Return(",
         ),
         (
-            "let Io = fn(plan) plan; let _ = io.Bind(Io(io.Print(42)), io.Io.print); 0",
+            "let Io = fn(plan) plan; let _ = io.Bind(Io(io.Return(42)), io.Io.print); 0",
             "Pattern Io(first) did not match value Io(",
         ),
     ] {
@@ -271,11 +272,11 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
             "Expected an IO action wrapped in `Io(plan)`",
         ),
         (
-            "io.Io.return(42)..bind(fn(x) { io.Print(x) }).",
+            "io.Io.return(42)..bind(fn(x) { io.Return(x) }).",
             "Expected an IO action wrapped in `Io(plan)`",
         ),
         (
-            "let Io = fn(plan) plan; io.Io.return(42)..bind(fn(x) { Io(io.Print(x)) }).",
+            "let Io = fn(plan) plan; io.Io.return(42)..bind(fn(x) { Io(io.Return(x)) }).",
             "Expected an IO action wrapped in `Io(plan)`",
         ),
     ] {

@@ -112,6 +112,7 @@ enum SubmitError {
 struct Session<'src> {
     sources: SourceMap<'src>,
     imports: Imports<'src>,
+    files: io_action::Files,
     next_input: usize,
     env: Env<'src>,
     specs: Vec<OpSpec<'src>>,
@@ -131,6 +132,7 @@ impl<'src> Session<'src> {
         Ok(Self {
             sources,
             imports,
+            files: io_action::Files::default(),
             next_input: 1,
             env,
             specs,
@@ -178,6 +180,7 @@ impl<'src> Session<'src> {
                     &expr,
                     env.clone(),
                     self.imports.io_constructors(),
+                    &mut self.files,
                     input,
                     output,
                     diagnostics,
@@ -332,7 +335,16 @@ mod tests {
 
         let arena = Arena::new();
         let mut session = new_session(&arena);
-        for action in ["getln", "getc", "get_all", "is_eof"] {
+        for action in [
+            "Io.getln",
+            "Io.getc",
+            "Io.get_all",
+            "Io.is_eof",
+            "stdin.read_line",
+            "stdin.read_char",
+            "stdin.read_all",
+            "stdin.is_eof",
+        ] {
             let stdout_flushed = Cell::new(false);
             let stderr_flushed = Cell::new(false);
             let input_read = Cell::new(false);
@@ -345,7 +357,7 @@ mod tests {
                 .submit(
                     format!(
                         "let _ <- io.Io.print(\"prompt\").; \
-                         let _ <- io.Io.eprint(\"warning\").; io.Io.{action}()."
+                         let _ <- io.Io.eprint(\"warning\").; io.{action}()."
                     ),
                     input,
                     FlushProbe(&stdout_flushed),
@@ -354,6 +366,34 @@ mod tests {
                 .unwrap();
             assert!(input_read.get(), "{action} did not inspect the input");
         }
+    }
+
+    #[test]
+    fn file_actions_reuse_handles_without_flushing_the_console() {
+        struct NoFlush;
+        impl Write for NoFlush {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                panic!("file input must not flush the console")
+            }
+        }
+
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        submit(&mut session, "import std.fs.File").unwrap();
+        submit(&mut session, r#"File.new("Cargo.toml")."#).unwrap();
+        submit(&mut session, "let file = it.unwrap().").unwrap();
+        for action in ["file.is_eof().", "file.read_line()."] {
+            session
+                .submit(action.into(), io::empty(), NoFlush, NoFlush)
+                .unwrap();
+        }
+        submit(&mut session, r#"let "[package]" = it.unwrap()."#).unwrap();
+        submit(&mut session, "file.close().").unwrap();
+        expect_diagnostics(&mut session, "file.read_all().");
     }
 
     #[test]
@@ -369,7 +409,7 @@ mod tests {
     #[test]
     fn stdin_actions_share_the_stream_without_consuming_lookahead() {
         let (output, diagnostics) = run_with_input(
-            "io.Io.is_eof().\nio.Io.getc()..bind(fn(c) io.Io.return(c.unwrap().).).\n🦀io.Io.get_all().\na\\b\nc",
+            "io.stdin.is_eof().\nio.Io.getc()..bind(fn(c) io.Io.return(c.unwrap().).).\n🦀io.stdin.read_all().\na\\b\nc",
             false,
         );
         assert_eq!(output, "false\n'🦀'\n\"a\\\\b\\nc\"\n");

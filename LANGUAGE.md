@@ -488,7 +488,7 @@ The modules `std.io` and `std.ops` do not load the prelude themselves.
 Put `import` declarations at the top of the file, before any bindings or
 expressions. Each import may end with a semicolon. Import one symbol with
 `import std.io.Io`, or several with
-`import std.io.{ Io, Print }`. These bind the selected names directly and
+`import std.io.{ Io, stdout }`. These bind the selected names directly and
 preserve any `opl` or `opr` declarations. In the REPL, put imports at the
 start of a submission or enter them on their own.
 
@@ -1041,8 +1041,14 @@ runs, write the resulting `Str` as-is, and yield `unit`. A missing method
 or a result that isn't a `Str` is an error. This does not change how the
 REPL displays expression results.
 
-These high-level input actions share standard input and flush standard
-output and standard error before accessing it:
+`std.io` exports `stdin` as a `Reader` and `stdout` and `stderr` as
+`Writer`s. `writer.write(text).` writes a `Str` unchanged, and
+`writer.flush().` flushes that writer. Both actions yield `unit`.
+
+The following helpers delegate to `stdin.read_line().`, `stdin.read_char().`,
+`stdin.read_all().` and `stdin.is_eof().`, respectively. Both forms share
+the runner's input and flush standard output and standard error before
+accessing it:
 
 - `Io.getln().` returns an `Option` containing the next line as a `Str`.
   It removes the final LF or CRLF and preserves other whitespace. A blank
@@ -1072,8 +1078,40 @@ Io.return(x + y).
 // Prints 22 and returns 42.
 ```
 
+`std.fs.File.new(path).` builds an action to open an existing file for
+reading. For other modes, start with `OpenOptions.new().` (all flags off).
+Each of `read`, `write`, `append`, `create`, `create_new` and `truncate`
+takes a boolean and returns new options. Only `open(path).` builds an
+action. Relative paths start at the process's working directory. Flags
+follow Rust's `std::fs::OpenOptions`, including atomic `create_new`.
+
+```eel
+import std.fs.OpenOptions
+import std.io.Io
+import std.res.{ Result, Ok, Err }
+
+let options = OpenOptions.new()..read(true)..write(true).;
+let opened <- options.open("notes.txt").;
+case opened {
+    Result(Ok(file)) => {
+        let line <- file.read_line().;
+        let _ <- Io.println(line.unwrap_or("").).;
+        file.close().
+    },
+    Result(Err(message)) => Io.eprintln(message).
+}
+```
+
+Both open actions return a `Result` containing a `File` or a `Str` error.
+`file.reader` and `file.writer` are options containing the available views.
+The file also provides their methods directly. Using a missing capability
+fails when the action runs. File reads do not flush the console. Both views
+share one position, and append writes always go to the end. `file.close().`
+invalidates both views when run. Files stay open across REPL submissions
+until closed or the session ends.
+
 `Io` accepts only the bundled `Return`, `Getln`, `Getc`, `GetAll`,
-`IsEof`, `Print`, `Println`, `Eprint`, `Eprintln`, and `Bind` plans.
+`IsEof`, `Write`, `Flush`, `Open`, `Close`, and `Bind` plans.
 `Bind(first, next)` requires `first` to be an `Io` action. These patterns
 are checked when the constructors are applied, even if the actions are
 never run. Aliases match, but user-defined constructors with the same

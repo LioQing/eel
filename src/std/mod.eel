@@ -1,5 +1,6 @@
 import array
 import fmt
+import fs
 import io
 import iter
 import ops

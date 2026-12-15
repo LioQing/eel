@@ -1,3 +1,6 @@
+mod files;
+
+pub use files::Files;
 use std::io::{self, BufRead, Write};
 
 use crate::lang::{builtin, declare::*, diagnostic::Diagnostic, interp};
@@ -17,10 +20,13 @@ pub struct IoConstructors<'src> {
     getc: DefinitionId<'src>,
     get_all: DefinitionId<'src>,
     is_eof: DefinitionId<'src>,
-    print: DefinitionId<'src>,
-    println: DefinitionId<'src>,
-    eprint: DefinitionId<'src>,
-    eprintln: DefinitionId<'src>,
+    stdin: DefinitionId<'src>,
+    stdout: DefinitionId<'src>,
+    stderr: DefinitionId<'src>,
+    write: DefinitionId<'src>,
+    flush: DefinitionId<'src>,
+    open: DefinitionId<'src>,
+    close: DefinitionId<'src>,
     bind: DefinitionId<'src>,
 }
 
@@ -50,16 +56,19 @@ impl<'src> IoConstructors<'src> {
             getc: constructor("Getc")?,
             get_all: constructor("GetAll")?,
             is_eof: constructor("IsEof")?,
-            print: constructor("Print")?,
-            println: constructor("Println")?,
-            eprint: constructor("Eprint")?,
-            eprintln: constructor("Eprintln")?,
+            stdin: constructor("Stdin")?,
+            stdout: constructor("Stdout")?,
+            stderr: constructor("Stderr")?,
+            write: constructor("Write")?,
+            flush: constructor("Flush")?,
+            open: constructor("Open")?,
+            close: constructor("Close")?,
             bind: constructor("Bind")?,
         })
     }
 }
 
-fn read_char(input: &mut impl BufRead) -> io::Result<Option<char>> {
+fn read_char(input: &mut dyn BufRead) -> io::Result<Option<char>> {
     let mut bytes = [0; 4];
     if input.fill_buf()?.is_empty() {
         return Ok(None);
@@ -79,6 +88,7 @@ pub fn eval_and_run<'src>(
     expr: &Spanned<Expr<'src>>,
     env: Env<'src>,
     constructors: IoConstructors<'src>,
+    files: &mut Files,
     input: impl BufRead,
     output: impl Write,
     diagnostics: impl Write,
@@ -88,6 +98,7 @@ pub fn eval_and_run<'src>(
         Spanned::new(value, expr.span),
         &env,
         constructors,
+        files,
         input,
         output,
         diagnostics,
@@ -100,6 +111,7 @@ fn run_result<'src>(
     result: Spanned<Value<'src>>,
     env: &Env<'src>,
     constructors: IoConstructors<'src>,
+    files: &mut Files,
     mut input: impl BufRead,
     mut output: impl Write,
     mut diagnostics: impl Write,
@@ -138,7 +150,7 @@ fn run_result<'src>(
 
         let value = match (plan.ctor, plan.args.as_ref()) {
             (id, [arg]) if id == constructors.r#return => arg.value.clone(),
-            (id, [])
+            (id, [source])
                 if [
                     constructors.getln,
                     constructors.getc,
@@ -147,9 +159,14 @@ fn run_result<'src>(
                 ]
                 .contains(&id) =>
             {
-                // High-level console reads show pending prompts before touching stdin.
-                output.flush().map_err(ActionError::Output)?;
-                diagnostics.flush().map_err(ActionError::Output)?;
+                let input: &mut dyn BufRead = match source.value.as_ref() {
+                    Value::Struct(s) if s.ctor == constructors.stdin => {
+                        output.flush().map_err(ActionError::Output)?;
+                        diagnostics.flush().map_err(ActionError::Output)?;
+                        &mut input
+                    }
+                    source => files.reader(source, span)?,
+                };
                 let failed = |error: io::Error| {
                     ActionError::Diagnostic(Diagnostic::new(
                         span,
@@ -171,7 +188,7 @@ fn run_result<'src>(
                         input.fill_buf().map_err(failed)?.is_empty(),
                     )))
                 } else if id == constructors.getc {
-                    let c = read_char(&mut input).map_err(failed)?;
+                    let c = read_char(input).map_err(failed)?;
                     option(c.map(|c| ValueRef::new(Value::Prim(Prim::Char(c)))))?
                 } else if id == constructors.get_all {
                     let mut text = String::new();
@@ -192,24 +209,38 @@ fn run_result<'src>(
                     }
                 }
             }
-            (id, [arg]) if id == constructors.print || id == constructors.println => {
-                print(
-                    &arg.value,
-                    env,
-                    span,
-                    &mut output,
-                    id == constructors.println,
-                )?;
+            (id, [target, ..]) if id == constructors.write || id == constructors.flush => {
+                let text = if id == constructors.write {
+                    Some(
+                        builtin::str::require_str(&plan.args[1].value, span)
+                            .map_err(ActionError::Diagnostic)?,
+                    )
+                } else {
+                    None
+                };
+                let write = |writer: &mut dyn Write| match text {
+                    Some(text) => writer.write_all(text.as_bytes()),
+                    None => writer.flush(),
+                };
+                match target.value.as_ref() {
+                    Value::Struct(s) if s.ctor == constructors.stdout => {
+                        write(&mut output).map_err(ActionError::Output)?
+                    }
+                    Value::Struct(s) if s.ctor == constructors.stderr => {
+                        write(&mut diagnostics).map_err(ActionError::Output)?
+                    }
+                    target => write(files.writer(target, span)?).map_err(|e| {
+                        ActionError::Diagnostic(Diagnostic::new(
+                            span,
+                            format!("File output failed: {e}"),
+                        ))
+                    })?,
+                }
                 ValueRef::new(Value::Prim(Prim::Unit))
             }
-            (id, [arg]) if id == constructors.eprint || id == constructors.eprintln => {
-                print(
-                    &arg.value,
-                    env,
-                    span,
-                    &mut diagnostics,
-                    id == constructors.eprintln,
-                )?;
+            (id, args) if id == constructors.open => files.open(args, env, span)?,
+            (id, [handle]) if id == constructors.close => {
+                files.close(&handle.value, span)?;
                 ValueRef::new(Value::Prim(Prim::Unit))
             }
             (id, [first, next]) if id == constructors.bind => {
@@ -237,30 +268,10 @@ fn run_result<'src>(
             return Ok(value.as_ref().clone());
         };
 
-        current = ValueRef::new(
-            interp::eval_unary_function(&next, value, span).map_err(ActionError::Diagnostic)?,
-        );
+        current = ValueRef::new(interp::eval_unary_function(&next, value, span).map_err(
+            |error| {
+                ActionError::Diagnostic(error.with_related(span, "While running this IO action"))
+            },
+        )?);
     }
-}
-
-fn print<'src>(
-    value: &Value<'src>,
-    env: &Env<'src>,
-    span: Span,
-    mut writer: impl Write,
-    newline: bool,
-) -> Result<(), ActionError> {
-    let rendered =
-        interp::eval_nullary_method(value, "to_str", env, span).map_err(ActionError::Diagnostic)?;
-    let text = builtin::str::require_str(&rendered, span).map_err(ActionError::Diagnostic)?;
-
-    writer
-        .write_all(text.as_bytes())
-        .map_err(ActionError::Output)?;
-
-    if newline {
-        writer.write_all(b"\n").map_err(ActionError::Output)?;
-    }
-
-    Ok(())
 }

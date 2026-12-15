@@ -48,7 +48,7 @@ fn bundled_io_is_available_by_default_without_global_exports() {
     assert_success(&project.run("main.eel"), "42\n", "");
     assert_success(&project.repl("io.Io.println(42).\n"), "42\nunit\n", "");
 
-    for name in ["print", "Io", "bind", "Print"] {
+    for name in ["print", "Io", "bind", "Return"] {
         project.write("main.eel", name);
         assert_failure(
             &project.run("main.eel"),
@@ -129,14 +129,14 @@ fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
     let project = Project::new();
     project.write(
         "producer.eel",
-        "import std.io.Io\nlet plan = Io.print(42).;",
+        "import std.io.Io\nlet plan = Io.return(42).;",
     );
-    let source = "import producer.plan\nlet (Io, Print) = (io.Io, io.Print);\ncase plan { Io(Print(x)) => x }";
+    let source = "import producer.plan\nlet (Io, Return) = (io.Io, io.Return);\ncase plan { Io(Return(x)) => x }";
     project.write("main.eel", source);
     assert_exit(&project.run("main.eel"), 42, "", "");
 
     assert_success(
-        &project.repl("import std.io.{ Io, Print }\ncase Io.print(42). { Io(Print(x)) => x }\n"),
+        &project.repl("import std.io.{ Io, Return }\ncase Io.return(42). { Io(Return(x)) => x }\n"),
         "42\n",
         "",
     );
@@ -157,8 +157,8 @@ fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
     let project = Project::new();
     project.write("local/mod.eel", "import io\nunit");
     project.write("local/io.eel", include_str!("../src/std/io.eel"));
-    project.write("main.eel", "import local.io.Print\nio.Io(Print(42))");
-    assert_failure(&project.run("main.eel"), "did not match value Print(");
+    project.write("main.eel", "import local.io.Return\nio.Io(Return(42))");
+    assert_failure(&project.run("main.eel"), "did not match value Return(");
 }
 
 #[test]

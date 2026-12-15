@@ -1,31 +1,69 @@
 let {
     Return = fn(value) unit;
-    Getln = fn() unit;
-    Getc = fn() unit;
-    GetAll = fn() unit;
-    IsEof = fn() unit;
-    Print = fn(value) unit;
-    Println = fn(value) unit;
-    Eprint = fn(value) unit;
-    Eprintln = fn(value) unit;
+    Getln = fn(source) unit;
+    Getc = fn(source) unit;
+    GetAll = fn(source) unit;
+    IsEof = fn(source) unit;
+    Write = fn(target, text) unit;
+    Flush = fn(target) unit;
+    Open = fn(path, Bool() as append, Bool() as create, Bool() as create_new,
+              Bool() as read, Bool() as truncate, Bool() as write,
+              fn(_) as ok, fn(_) as err) unit;
+    Close = fn(handle) unit;
     Bind = fn(Io(first), fn(_) as next) unit;
 
     Io = fn(Return(..) + Getln(..) + Getc(..) + GetAll(..)
-            + IsEof(..) + Print(..) + Println(..)
-            + Eprint(..) + Eprintln(..) + Bind(..) as plan) {
+            + IsEof(..) + Write(..) + Flush(..) + Open(..) + Close(..)
+            + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
         plan
     };
 
+    Stdin = fn() unit;
+    Stdout = fn() unit;
+    Stderr = fn() unit;
+
+    Reader = fn(source) {
+        let read_char = fn() Io(Getc(source));
+        let read_line = fn() Io(Getln(source));
+        let read_all = fn() Io(GetAll(source));
+        let is_eof = fn() Io(IsEof(source));
+    };
+
+    Writer = fn(target) {
+        let write = fn(text) Io(Write(target, text));
+        let flush = fn() Io(Flush(target));
+    };
+
     Io = mod {
+        let stdin = Reader(Stdin());
+        let stdout = Writer(Stdout());
+        let stderr = Writer(Stderr());
         let return = fn(value) Io(Return(value));
-        let getln = fn() Io(Getln());
-        let getc = fn() Io(Getc());
-        let get_all = fn() Io(GetAll());
-        let is_eof = fn() Io(IsEof());
-        let print = fn(value) Io(Print(value));
-        let println = fn(value) Io(Println(value));
-        let eprint = fn(value) Io(Eprint(value));
-        let eprintln = fn(value) Io(Eprintln(value));
+        let getln = stdin.read_line;
+        let getc = stdin.read_char;
+        let get_all = stdin.read_all;
+        let is_eof = stdin.is_eof;
+
+        let print = fn(value) {
+            let x <- return(value).;
+            stdout.write(x.to_str().).
+        };
+        let println = fn(value) {
+            let _ <- print(value).;
+            stdout.write('\n'.to_str().).
+        };
+        let eprint = fn(value) {
+            let x <- return(value).;
+            stderr.write(x.to_str().).
+        };
+        let eprintln = fn(value) {
+            let _ <- eprint(value).;
+            stderr.write('\n'.to_str().).
+        };
     }
 }
+
+let stdin = Io.stdin;
+let stdout = Io.stdout;
+let stderr = Io.stderr;

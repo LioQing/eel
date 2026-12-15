@@ -93,6 +93,7 @@ bundled_modules! {
         install_intrinsics: Some(builtin::array::install),
     };
     Fmt: "fmt.eel";
+    Fs: "fs.eel";
     Io: "io.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("io")),
         prelude_scope: PreludeScope::NONE,

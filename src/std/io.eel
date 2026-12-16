@@ -1,5 +1,7 @@
 let {
     Return = fn(value) unit;
+    RandomRange = fn(Int() + Uint() as low, Int() + Uint() as high) unit;
+    RandomFloat = fn() unit;
     ReadChar = fn(source) unit;
     ReadLine = fn(source) unit;
     ReadAll = fn(source) unit;
@@ -15,7 +17,7 @@ let {
 
     Io = fn(Return(..) + ReadChar(..) + ReadLine(..) + ReadAll(..)
             + IsEof(..) + IsTerminal(..) + Write(..) + Flush(..) + Open(..) + Close(..)
-            + Bind(..) as plan) {
+            + RandomRange(..) + RandomFloat() + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
         plan
     };

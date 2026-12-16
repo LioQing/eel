@@ -1,0 +1,25 @@
+import io.{ Io, RandomRange, RandomFloat }
+import array.Array
+import opt.Option
+
+let range = fn(low, high) Io(RandomRange(low, high));
+let float = fn() Io(RandomFloat());
+
+let bool = fn() {
+    let bit <- range(0, 2).;
+    Io.return(bit == 1).
+};
+
+let chance = fn(Float() as probability) {
+    let x <- float().;
+    if probability >= 0.0 && probability <= 1.0 {
+        Io.return(x < probability).
+    } else { error("Expected a probability between 0 and 1"). }
+};
+
+let choose = fn(Array() as items) {
+    if items.is_empty(). { Io.return(Option.none().). } else {
+        let index <- range(0u, items.len().).;
+        Io.return(items.get(index).).
+    }
+};

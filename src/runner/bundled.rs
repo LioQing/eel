@@ -124,6 +124,7 @@ bundled_modules! {
         prepare_body: Some(builtin::mark_primitive_method_bodies),
     };
     Res: "res.eel";
+    Rng: "rng.eel";
     Str: "str.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("str")),
         prelude_scope: PreludeScope::CORE_WITH_TUPLE,

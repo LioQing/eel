@@ -1257,7 +1257,8 @@ invalidates both views when run. Files stay open across REPL submissions
 until closed or the session ends.
 
 `Io` accepts only the bundled `Return`, `ReadChar`, `ReadLine`, `ReadAll`,
-`IsEof`, `Write`, `Flush`, `Open`, `Close`, and `Bind` plans.
+`IsEof`, `IsTerminal`, `Write`, `Flush`, `Open`, `Close`, `RandomRange`,
+`RandomFloat`, and `Bind` plans.
 `Bind(first, next)` requires `first` to be an `Io` action. These patterns
 are checked when the constructors are applied, even if the actions are
 never run. Aliases match, but user-defined constructors with the same
@@ -1268,6 +1269,33 @@ The runner leaves `Io` structs inside other values or in standalone REPL
 bindings alone. When a plan runs, its result becomes the file's exit code
 or the REPL's `it`. If the plan returns another `Io` struct, the REPL prints
 it as a value and the file runner rejects it as an invalid exit code.
+
+## Random values
+
+`std.rng` builds `Io` actions. Running the same action twice makes two
+independent draws, which may give the same result:
+
+```eel
+import std.rng
+import std.io.Io
+
+let roll = rng.range(1, 7).;
+let first <- roll;
+let second <- roll;
+Io.println(first + second).
+```
+
+- `rng.range(low, high).` draws an integer uniformly from `low` inclusive
+  to `high` exclusive. Both bounds must be `Int` or both `Uint`, and
+  `low < high`. The result has the same type as the bounds.
+- `rng.float().` draws a `Float` from `0.0` inclusive to `1.0` exclusive.
+- `rng.bool().` draws `true` or `false` with equal probability.
+- `rng.chance(0.25).` draws `true` with probability 25%. The probability
+  must be a `Float` between `0.0` and `1.0`, inclusive.
+- `rng.choose(items).` picks an array index uniformly and returns the
+  element in an `Option`. An empty array yields `Option(None())`.
+
+The generator is intended for general use, not cryptography.
 
 ## Operators
 

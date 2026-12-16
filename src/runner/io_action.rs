@@ -147,6 +147,8 @@ pub struct IoConstructors<'src> {
     option: Env<'src>,
     wrapper: DefinitionId<'src>,
     r#return: DefinitionId<'src>,
+    random_range: DefinitionId<'src>,
+    random_float: DefinitionId<'src>,
     read_char: DefinitionId<'src>,
     read_line: DefinitionId<'src>,
     read_all: DefinitionId<'src>,
@@ -184,6 +186,8 @@ impl<'src> IoConstructors<'src> {
             option: interp::module_bindings(&option.definition(), span)?.clone(),
             wrapper: constructor("Io")?,
             r#return: constructor("Return")?,
+            random_range: constructor("RandomRange")?,
+            random_float: constructor("RandomFloat")?,
             read_char: constructor("ReadChar")?,
             read_line: constructor("ReadLine")?,
             read_all: constructor("ReadAll")?,
@@ -283,6 +287,26 @@ fn run_result<'src>(
 
         let value = match (plan.ctor, plan.args.as_ref()) {
             (id, [arg]) if id == constructors.r#return => arg.value.clone(),
+            (id, []) if id == constructors.random_float => {
+                ValueRef::new(Value::Prim(Prim::Float(fastrand::f64())))
+            }
+            (id, [low, high]) if id == constructors.random_range => {
+                let draw = match (low.value.as_ref(), high.value.as_ref()) {
+                    (Value::Prim(Prim::Int(a)), Value::Prim(Prim::Int(b))) if a < b => {
+                        Prim::Int(fastrand::i64(*a..*b))
+                    }
+                    (Value::Prim(Prim::Uint(a)), Value::Prim(Prim::Uint(b))) if a < b => {
+                        Prim::Uint(fastrand::u64(*a..*b))
+                    }
+                    _ => {
+                        return Err(error(
+                            span,
+                            "Expected integer bounds of the same type with low < high",
+                        ));
+                    }
+                };
+                ValueRef::new(Value::Prim(draw))
+            }
             (id, [source])
                 if [
                     constructors.read_char,

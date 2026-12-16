@@ -14,7 +14,7 @@ let double_score = fn(player) {
 let found = double_score("Alice").;
 let missing = double_score("Bob").;
 
-let _ <- Io.println(found.unwrap_or(0).).;
+Io.println(found.unwrap_or(0).).;
 // 42
 
 Io.println(missing.unwrap_or(0).).

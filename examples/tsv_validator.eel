@@ -27,11 +27,11 @@ let validate = fn(Str() as text) text
 let text <- Io.get_all().;
 case validate(text). {
     Result(Ok(rows)) => {
-        let _ <- Io.println("Valid rows: " + rows.len()..to_str().).;
+        Io.println("Valid rows: " + rows.len()..to_str().).;
         Io.return(0).
     },
     Result(Err(message)) => {
-        let _ <- Io.eprintln(message).;
+        Io.eprintln(message).;
         Io.return(1).
     }
 }

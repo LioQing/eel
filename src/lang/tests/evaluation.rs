@@ -127,6 +127,20 @@ fn test_let_bind_separator_allows_infix_action() {
 }
 
 #[test]
+fn test_semicolon_discards_bind_result() {
+    assert_returned(
+        "let Pass = fn(value) { let bind = fn(next) next(value).; };
+         let Skip = fn(value) { let bind = fn(_) value; };
+         let combine = fn(a, b) Pass(a + b);
+         let result = (20 combine 22; let x <- Pass(40); Pass(0); Skip(x + 2); missing);
+         result",
+        42,
+    );
+    assert_error("1; 42", "Primitive type `int` has no field `bind`");
+    assert!(parse_expr("action;").is_err());
+}
+
+#[test]
 fn test_calls_in_and_on_braced_functions() {
     assert_returned("(fn(x) { x * 2 })(21).", 42);
     assert_returned("(fn(f) { f(21). })(fn(x) { x * 2 }).", 42);

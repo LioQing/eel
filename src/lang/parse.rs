@@ -461,8 +461,9 @@ pub fn expr_and_item_parsers<
     let binding_head = binder.clone().then_ignore(just(Token::Assign));
 
     let mut let_rec_head = Recursive::declare();
-    let mut let_bind = Recursive::declare();
     let mut expr = Recursive::declare();
+    let mut initializer = Recursive::declare();
+    let mut grouped = Recursive::declare();
     let mut inline = Recursive::declare();
     let mut op = Recursive::declare();
     let mut bare_guard = Recursive::declare();
@@ -485,7 +486,7 @@ pub fn expr_and_item_parsers<
         .clone()
         .map_with(|expr, e| Spanned::new(SyntaxExpr::Block(Box::new(expr)), e.span()));
 
-    let paren = parenthesized(op.clone().or(let_bind.clone()))
+    let paren = parenthesized(grouped.clone())
         .map_with(|paren, e| match paren {
             Parenthesized::Empty => Spanned::new(
                 SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
@@ -1066,45 +1067,30 @@ pub fn expr_and_item_parsers<
         r#if,
     )));
 
-    let let_body = expr.clone().or(unit);
-    let r#let = let_head
+    let let_init = let_head
         .clone()
-        .then(expr.clone())
-        .then_ignore(semi.clone())
-        .then(let_body.clone())
-        .map(|((patt, init), body)| {
-            SyntaxExpr::Let(Let {
+        .then(initializer.clone())
+        .then_ignore(semi.clone());
+    let bind_init = let_patt
+        .then(just(Token::BindArrow).map_with(|_, e| e.span()))
+        .then(initializer.clone())
+        .then_ignore(semi.clone());
+
+    let bind = |patt, arrow, action, body, span| {
+        Spanned::new(
+            SyntaxExpr::LetBind(LetBind {
                 patt: Box::new(patt),
-                init: Box::new(init),
+                arrow,
+                action: Box::new(action),
                 body: Box::new(body),
-            })
-        })
-        .map_with(|expr, e| Spanned::new(expr, e.span()))
-        .labelled("let expression");
+            }),
+            span,
+        )
+    };
 
     let rec_binding = binding_head
         .then(r#fn.or(template).or(module))
         .map(|(binder, init)| RecBinding { binder, init });
-
-    let_bind.define(
-        let_patt
-            .then(just(Token::BindArrow).map_with(|_, e| e.span()))
-            .then(expr.clone())
-            .then_ignore(semi.clone())
-            .then(expr.clone())
-            .map_with(|(((patt, arrow), action), body), e| {
-                Spanned::new(
-                    SyntaxExpr::LetBind(LetBind {
-                        patt: Box::new(patt),
-                        arrow,
-                        action: Box::new(action),
-                        body: Box::new(body),
-                    }),
-                    e.span(),
-                )
-            })
-            .labelled("let bind expression"),
-    );
 
     let_rec_head.define(
         just(Token::Let).ignore_then(
@@ -1139,24 +1125,75 @@ pub fn expr_and_item_parsers<
         ),
     );
 
-    let let_rec = let_rec_head
-        .clone()
-        .then(let_body)
-        .map_with(|(bindings, body), e| {
-            Spanned::new(
-                SyntaxExpr::LetRec(LetRec {
-                    bindings,
-                    body: Box::new(body),
-                }),
-                e.span(),
-            )
-        })
-        .labelled("recursive let expression");
+    let let_forms = |body: Recursive<_>| {
+        let let_body = body.clone().or(unit);
+        let r#let = let_init
+            .clone()
+            .then(let_body.clone())
+            .map_with(|((patt, init), body), e| {
+                Spanned::new(
+                    SyntaxExpr::Let(Let {
+                        patt: Box::new(patt),
+                        init: Box::new(init),
+                        body: Box::new(body),
+                    }),
+                    e.span(),
+                )
+            })
+            .labelled("let expression");
+        let let_bind = bind_init
+            .clone()
+            .then(body)
+            .map_with(move |(((patt, arrow), action), body), e| {
+                bind(patt, arrow, action, body, e.span())
+            })
+            .labelled("let bind expression");
+        let let_rec = let_rec_head
+            .clone()
+            .then(let_body)
+            .map_with(|(bindings, body), e| {
+                Spanned::new(
+                    SyntaxExpr::LetRec(LetRec {
+                        bindings,
+                        body: Box::new(body),
+                    }),
+                    e.span(),
+                )
+            })
+            .labelled("recursive let expression");
+        (r#let, let_bind, let_rec)
+    };
 
-    expr.define(choice((op, r#let, let_bind, let_rec)).labelled("expression"));
+    // In an initializer, an ungrouped semicolon ends the initializer, even
+    // when it follows the body of a nested let.
+    let (init_let, init_bind, init_rec) = let_forms(initializer.clone());
+    initializer.define(choice((op.clone(), init_let, init_bind, init_rec)).labelled("expression"));
+
+    let sequenced = op
+        .then(
+            semi.clone()
+                .map_with(|_, e| e.span())
+                .then(expr.clone())
+                .or_not(),
+        )
+        .map_with(move |(action, tail), e| match tail {
+            Some((semi, body)) => bind(
+                Spanned::new(Patt::Wildcard, semi),
+                semi,
+                action,
+                body,
+                e.span(),
+            ),
+            None => action,
+        })
+        .boxed();
+
+    let (r#let, let_bind, let_rec) = let_forms(expr.clone());
+    grouped.define(sequenced.clone().or(let_bind.clone()));
+    expr.define(choice((sequenced, r#let, let_bind, let_rec)).labelled("expression"));
 
     let let_item = let_head
-        .then(expr.clone())
+        .then(initializer)
         .then_ignore(semi.or_not())
         .then_ignore(end())
         .map(|(patt, init)| ReplItem::Let(LetItem { patt, init }))

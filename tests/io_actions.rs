@@ -50,7 +50,7 @@ fn test_nested_let_bind_captures_results() {
     let file = SourceFile::new(
         "let x <- io.Io.return(20).;
          let y <- io.Io.return(x + 2).;
-         let _ <- io.Io.println(y).;
+         io.Io.println(y).;
          io.Io.return(x + y).",
     );
     assert_exit(&file.run(), 42, "22\n", "");
@@ -63,7 +63,7 @@ fn test_let_bind_uses_receiver_field_and_defers_body() {
          let Pass = fn(value) { let bind = fn(next) next(value).; };
          let Skip = fn(value) { let bind = fn(_) value; };
          let x <- Pass(40);
-         let _ <- Skip(x + 2);
+         Skip(x + 2);
          missing_continuation",
     );
     assert_exit(&file.run(), 42, "", "");
@@ -305,9 +305,9 @@ fn print_actions_write_to_str_results_as_raw_text() {
         r#"
         import std.io.Io
         let Label = fn(text) { let to_str = fn() text; };
-        let _ <- Io.print("🦀\"").;
-        let _ <- Io.println(Label("hello")).;
-        let _ <- Io.eprint('\t').;
+        Io.print("🦀\"").;
+        Io.println(Label("hello")).;
+        Io.eprint('\t').;
         Io.eprintln(Label("warning\nnext")).
         "#,
     );
@@ -369,10 +369,10 @@ fn reads_lines_and_mixes_terminated_and_unterminated_output() {
     let file = SourceFile::new(
         r#"
         import std.io.Io
-        let _ <- Io.print(4).;
+        Io.print(4).;
         let line <- Io.getln().;
-        let _ <- Io.println(line.unwrap()..parse(Int).).;
-        let _ <- Io.eprint(1).;
+        Io.println(line.unwrap()..parse(Int).).;
+        Io.eprint(1).;
         let last <- Io.getln().;
         Io.eprintln(last.unwrap()..len().).
         "#,

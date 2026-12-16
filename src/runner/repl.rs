@@ -356,8 +356,8 @@ mod tests {
             session
                 .submit(
                     format!(
-                        "let _ <- io.Io.print(\"prompt\").; \
-                         let _ <- io.Io.eprint(\"warning\").; io.{action}()."
+                        "io.Io.print(\"prompt\").; \
+                         io.Io.eprint(\"warning\").; io.{action}()."
                     ),
                     input,
                     FlushProbe(&stdout_flushed),

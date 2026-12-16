@@ -687,6 +687,11 @@ The action on the right of `<-` can be an infix expression.
 The left side can be any pattern, including `(x, y)` or `_`. If `bind`
 doesn't call the continuation, the pattern is not matched.
 
+Use `action; rest` as shorthand for `let _ <- action; rest` when
+you don't need the bound value. Both forms require a following expression.
+To use the shorthand inside a `let` initializer, group it with parentheses
+or braces so its semicolon stays inside the initializer.
+
 ## Optional values and results
 
 Import `std.opt.{ Option, Some, None }` for values that may be absent.
@@ -1214,7 +1219,7 @@ import std.io.Io
 
 let x <- Io.return(20).;
 let y <- Io.return(x + 2).;
-let _ <- Io.println(y).;
+Io.println(y).;
 Io.return(x + y).
 // Prints 22 and returns 42.
 ```
@@ -1236,7 +1241,7 @@ let opened <- options.open("notes.txt").;
 case opened {
     Result(Ok(file)) => {
         let line <- file.read_line().;
-        let _ <- Io.println(line.unwrap_or("").).;
+        Io.println(line.unwrap_or("").).;
         file.close().
     },
     Result(Err(message)) => Io.eprintln(message).

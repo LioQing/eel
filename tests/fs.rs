@@ -61,8 +61,8 @@ fn opening_is_deferred_and_options_are_immutable() {
         let true = message.len(). > 0u;
         let Result(Err(_)) <- write.create_new(true)..open(path).;
         let Result(Ok(file)) <- write.write(false)..append(true)..read(true)..open(path).;
-        let _ <- file.read_char().;
-        let _ <- file.write("!").;
+        file.read_char().;
+        file.write("!").;
         file.close().
     "#,
     );
@@ -89,7 +89,7 @@ fn missing_capabilities_fail_only_when_run() {
         r#"
         let Result(Ok(file)) <- OpenOptions.new()..append(true)..open(path).;
         let true = file.reader.is_none().;
-        let _ <- file.writer.unwrap()..write("hello").;
+        file.writer.unwrap()..write("hello").;
         file.read_line().
     "#,
     );
@@ -110,8 +110,8 @@ fn close_invalidates_previously_built_actions_even_after_reopening() {
                 r#"
             let Result(Ok(file)) <- OpenOptions.new()..read(true)..write(true)..open(path).;
             let saved = {action};
-            let _ <- file.close().;
-            let _ <- File.new(path).;
+            file.close().;
+            File.new(path).;
             saved
         "#
             ),

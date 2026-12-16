@@ -12,7 +12,7 @@ let divide_twice = fn(n, first, second) {
 };
 
 let success = divide_twice(84, 2, 1).;
-let _ <- Io.println(success.unwrap().).;
+Io.println(success.unwrap().).;
 // 42
 
 // The first failure is returned without attempting the second division.

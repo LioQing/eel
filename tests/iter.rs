@@ -49,6 +49,7 @@ fn repeat_yields_the_same_value_in_replayable_prefixes() {
     let source = SourceFile::new(
         "
         import std
+        import std.array
         import std.opt.{ Option, Some }
 
         let xs = std.iter.Iter.repeat(unit).;
@@ -63,9 +64,10 @@ fn repeat_yields_the_same_value_in_replayable_prefixes() {
 }
 
 #[test]
-fn arrays_provide_replayable_iterators_without_an_import() {
+fn array_iterators_are_replayable() {
     let source = SourceFile::new(
         "
+        import std.array
         let xs = [4].push_back(2).;
         let cursor = xs.iter().;
         let [4, 2] = cursor.collect(array.Array).;
@@ -81,6 +83,7 @@ fn arrays_provide_replayable_iterators_without_an_import() {
 fn from_calls_iter_on_custom_structs() {
     let source = SourceFile::new(
         "
+        import std.array
         import std.iter.Iter
 
         let Single = fn(value) {
@@ -220,6 +223,7 @@ fn sequence_runs_io_actions_in_order_and_defers_pulling_the_tail() {
     let source = SourceFile::new(
         r#"
         import std.iter.Iter
+        import std.io
         import std.opt.Option
 
         let poison = Iter(fn() { error("pulled the tail before running the action"). });
@@ -241,6 +245,7 @@ fn sequence_runs_io_actions_in_order_and_defers_pulling_the_tail() {
 fn flatten_drains_inner_iterators_in_order_and_on_demand() {
     let source = SourceFile::new(
         r#"
+        import std.array
         import std.iter
         import std.opt.{ Option, Some }
 
@@ -264,6 +269,7 @@ fn flatten_drains_inner_iterators_in_order_and_on_demand() {
 fn drop_skips_only_the_requested_prefix_on_demand() {
     let source = SourceFile::new(
         r#"
+        import std.array
         import std.iter
         import std.opt.{ Option, Some }
 
@@ -319,6 +325,7 @@ fn count_last_nth_and_position_use_replayable_zero_based_cursors() {
 fn step_chain_zip_and_enumerate_adapt_only_the_requested_prefix() {
     let source = SourceFile::new(
         r#"
+        import std.array
         import std.iter
         import std.opt.{ Option, Some }
 
@@ -347,6 +354,7 @@ fn step_chain_zip_and_enumerate_adapt_only_the_requested_prefix() {
 fn cycle_and_intersperse_handle_empty_singleton_and_replayed_tails() {
     let source = SourceFile::new(
         r#"
+        import std.array
         import std.iter
         import std.opt.{ Option, Some }
 
@@ -375,6 +383,7 @@ fn cycle_and_intersperse_handle_empty_singleton_and_replayed_tails() {
 fn conditional_adapters_stop_or_skip_at_the_correct_boundary() {
     let source = SourceFile::new(
         r#"
+        import std.array
         import std.iter
         import std.opt.{ Option, Some, None }
 
@@ -412,6 +421,7 @@ fn conditional_adapters_stop_or_skip_at_the_correct_boundary() {
 fn windows_overlap_and_do_not_pull_ahead_or_map_partial_windows() {
     let source = SourceFile::new(
         r#"
+        import std.array
         import std.iter.Iter
         import std.opt.Option
 

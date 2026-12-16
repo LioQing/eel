@@ -2,6 +2,10 @@ mod common;
 
 use common::{SourceFile, assert_exit, assert_failure, assert_source_diagnostic, assert_success};
 
+fn io_source(source: &str) -> SourceFile {
+    SourceFile::new(format!("import std.io\n{source}"))
+}
+
 #[test]
 fn test_let_bind_requires_a_bind_field() {
     for (source, message) in [
@@ -30,7 +34,7 @@ fn test_monad_constructor_is_not_builtin() {
 
 #[test]
 fn test_generic_chain_with_custom_and_io_monads() {
-    let output = SourceFile::new(
+    let output = io_source(
         "let increment = fn(action, pure) {
              let x <- action;
              pure(x + 1).
@@ -47,7 +51,7 @@ fn test_generic_chain_with_custom_and_io_monads() {
 
 #[test]
 fn test_nested_let_bind_captures_results() {
-    let file = SourceFile::new(
+    let file = io_source(
         "let x <- io.Io.return(20).;
          let y <- io.Io.return(x + 2).;
          io.Io.println(y).;
@@ -71,7 +75,7 @@ fn test_let_bind_uses_receiver_field_and_defers_body() {
 
 #[test]
 fn test_bind_destructures_the_result_with_pattern_fixity() {
-    let file = SourceFile::new(
+    let file = io_source(
         "let (x, opr 1 sub) <- io.Io.return((10, -)).;
          io.Io.return(x sub 3 sub 2).",
     );
@@ -93,22 +97,21 @@ fn test_bind_pattern_mismatch_only_errors_when_continuation_runs() {
 
 #[test]
 fn test_bind_accepts_an_io_function_as_the_continuation() {
-    let output = SourceFile::new(
-        "let action = (fn(n) { io.Io.return(n + 1). })(5).; action.bind(io.Io.println).",
-    )
-    .run();
+    let output =
+        io_source("let action = (fn(n) { io.Io.return(n + 1). })(5).; action.bind(io.Io.println).")
+            .run();
     assert_success(&output, "6\n", "");
 }
 
 #[test]
 fn test_bind_accepts_a_template_as_the_continuation() {
-    let output = SourceFile::new("io.Io.return(42)..bind(#(x) io.Io.println(Int() as x)).").run();
+    let output = io_source("io.Io.return(42)..bind(#(x) io.Io.println(Int() as x)).").run();
     assert_success(&output, "42\n", "");
 }
 
 #[test]
 fn test_bind_sequences_actions_and_preserves_lexical_capture() {
-    let output = SourceFile::new(
+    let output = io_source(
         "let offset = 40;
          let next = fn(n) { io.Io.println(n + offset). };
          let offset = 99;
@@ -133,7 +136,7 @@ fn test_evaluating_structs_does_not_run_them() {
         "let (Io, Return) = (io.Io, io.Return);
          let wrapped = io.Io.return(99).; case wrapped { Io(Return(x)) => { x - 57 } }",
     ] {
-        assert_exit(&SourceFile::new(source).run(), 42, "", "");
+        assert_exit(&io_source(source).run(), 42, "", "");
     }
 }
 
@@ -146,7 +149,7 @@ fn test_only_a_direct_io_result_runs_once() {
         "let box = fn(x) { x }; box(io.Io.print(99).)",
         "io.Io.return(io.Io.print(99).).",
     ] {
-        let file = SourceFile::new(source);
+        let file = io_source(source);
         let output = file.run();
         assert_failure(&output, "Expected an integer exit code or `unit`");
         assert_source_diagnostic(&output, &file.0);
@@ -155,7 +158,7 @@ fn test_only_a_direct_io_result_runs_once() {
 
 #[test]
 fn test_bundled_action_aliases_keep_their_original_behavior() {
-    let output = SourceFile::new(
+    let output = io_source(
         "let Wrap = io.Io;
          let Send = io.Write;
          let Done = io.Return;
@@ -174,7 +177,7 @@ fn test_user_defined_io_wrapper_is_not_run() {
         "let Io = fn(plan) plan; Io(io.Return(6))",
         "let Io = fn(plan) plan; let Return = fn(value) unit; Io(Return(6))",
     ] {
-        let file = SourceFile::new(source);
+        let file = io_source(source);
         let output = file.run();
         assert_failure(&output, "Expected an integer exit code or `unit`");
         assert_source_diagnostic(&output, &file.0);
@@ -191,7 +194,7 @@ fn test_user_defined_actions_cannot_replace_bundled_actions() {
         "let Return = fn(value) unit; let Alias = Return; io.Io(Alias(6))",
         "let Fake = fn(value) unit; let Return = Fake; io.Io(Return(6))",
     ] {
-        let file = SourceFile::new(source);
+        let file = io_source(source);
         let output = file.run();
         assert_failure(&output, "did not match value");
         assert_source_diagnostic(&output, &file.0);
@@ -200,7 +203,7 @@ fn test_user_defined_actions_cannot_replace_bundled_actions() {
 
 #[test]
 fn test_invalid_io_result_preserves_earlier_output() {
-    let file = SourceFile::new("io.Io.println(7)..bind(fn(_) { io.Io.return(256). }).");
+    let file = io_source("io.Io.println(7)..bind(fn(_) { io.Io.return(256). }).");
     let output = file.run();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(output.stdout, b"7\n");
@@ -214,7 +217,7 @@ fn test_invalid_io_result_preserves_earlier_output() {
 
 #[test]
 fn test_io_constructor_declares_a_union_of_bundled_plans() {
-    let source = SourceFile::new(
+    let source = io_source(
         "
         case io.Io {
             fn(io.Bind(..) + io.Return(..)
@@ -246,7 +249,7 @@ fn test_io_constructor_patterns_are_checked_at_application() {
             "Pattern Io(first) did not match value Io(",
         ),
     ] {
-        let file = SourceFile::new(source);
+        let file = io_source(source);
         let output = file.run();
         assert_failure(&output, message);
         assert_source_diagnostic(&output, &file.0);
@@ -282,7 +285,7 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
             "Expected an IO action wrapped in `Io(plan)`",
         ),
     ] {
-        let file = SourceFile::new(source);
+        let file = io_source(source);
         let output = file.run();
         assert_failure(&output, message);
         assert_source_diagnostic(&output, &file.0);
@@ -291,10 +294,9 @@ fn test_malformed_io_is_a_runtime_diagnostic() {
 
 #[test]
 fn test_failure_stops_later_actions_but_keeps_earlier_output() {
-    let output = SourceFile::new(
-        "io.Io.println(1)..bind(fn(_) { missing })..bind(fn(_) { io.Io.println(2). }).",
-    )
-    .run();
+    let output =
+        io_source("io.Io.println(1)..bind(fn(_) { missing })..bind(fn(_) { io.Io.println(2). }).")
+            .run();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(output.stdout, b"1\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("Variable `missing` not found"));
@@ -321,9 +323,9 @@ fn print_actions_only_call_to_str_when_run() {
         let Bad = fn() { let to_str = fn() error("format failed").; };
         let action = io.Io.println(Bad()).;
     "#;
-    assert_exit(&SourceFile::new(format!("{source} 42")).run(), 42, "", "");
+    assert_exit(&io_source(&format!("{source} 42")).run(), 42, "", "");
 
-    let file = SourceFile::new(format!("{source} action"));
+    let file = io_source(&format!("{source} action"));
     assert_failure(&file.run(), "format failed");
 }
 
@@ -339,7 +341,7 @@ fn print_actions_require_to_str_to_return_a_string() {
             "Expected a Str",
         ),
     ] {
-        let file = SourceFile::new(source);
+        let file = io_source(source);
         let output = file.run();
         assert_failure(&output, message);
         assert_source_diagnostic(&output, &file.0);

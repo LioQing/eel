@@ -85,7 +85,9 @@ fn test_repl_omits_literal_unit_bodies_when_printing() {
 #[test]
 fn test_repl_displays_arrays_and_escaped_strings() {
     let output = run_repl(
-        "let Str = fn() unit
+        "import std.array
+         import std.str
+         let Str = fn() unit
          array.Array().push_back(42)..push_back(unit).
          (\"🦀\\\"\".push_back('\\n')., str.Str.new()., Str())\n",
     );
@@ -268,7 +270,8 @@ fn test_file_mode_requires_a_semicolon_after_a_let_initializer() {
 #[test]
 fn test_repl_runs_io_only_for_expression_results() {
     let output = run_repl(
-        "42
+        "import std.io
+         42
          let action = io.Io.println(7)..bind(fn(_) { io.Io.eprintln(8). })..bind(fn(_) { io.Io.return(9). }).
          it
          action
@@ -283,6 +286,7 @@ fn test_repl_io_failure_preserves_it_and_the_original_error_location() {
     let output = run_repl(
         "42
          let bad = fn(x) { missing }
+         import std.io
          let action = io.Io.println(7)..bind(bad).
          action
          it\n",

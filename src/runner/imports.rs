@@ -11,7 +11,7 @@ use chumsky::prelude::*;
 use crate::lang::{builtin, declare::*, diagnostic::Diagnostic, fixity, interp, parse};
 
 use super::{
-    bundled::{BundledId, PreludeBinding, PreludeScope},
+    bundled::{BundledId, PreludeScope},
     io_action::IoConstructors,
     source::{Source, SourceMap, SourceOrigin},
 };
@@ -134,13 +134,22 @@ impl<'src> Imports<'src> {
     ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
         let scope = self.scope_with_prelude(sources, prelude_at, PreludeScope::Full);
         let scope = self.finish_link(sources, scope)?;
-        self.setup_io()?;
+        self.setup_io(sources, prelude_at)?;
         Ok(scope)
     }
 
-    fn setup_io(&mut self) -> Result<(), Diagnostic> {
-        let io = &self.modules[&SourceOrigin::Bundled(BundledId::Io)];
-        let opt = &self.modules[&SourceOrigin::Bundled(BundledId::Opt)];
+    fn setup_io(
+        &mut self,
+        sources: &mut SourceMap<'src>,
+        at: Option<Span>,
+    ) -> Result<(), Diagnostic> {
+        let modules = self
+            .load_bundled(sources, BundledId::Io, at)
+            .and_then(|io| {
+                self.load_bundled(sources, BundledId::Opt, at)
+                    .map(|opt| (io, opt))
+            });
+        let (io, opt) = self.finish_link(sources, modules)?;
         self.io_constructors = Some(IoConstructors::from_bindings(
             interp::module_bindings(&io.definition, io.body_span)?,
             interp::module_bindings(&opt.definition, opt.body_span)?,
@@ -161,7 +170,7 @@ impl<'src> Imports<'src> {
         let module = self.register_module(origin, name, unit, None);
         let resolved = self.resolve_imports(sources, &module.imports);
         let resolved = self.finish_link(sources, resolved)?;
-        self.setup_io()?;
+        self.setup_io(sources, Some(module.body_span))?;
         for import in resolved {
             if let ResolvedImport::Symbol { name, module, .. } = import {
                 imported_value(&module, name)?;
@@ -188,29 +197,32 @@ impl<'src> Imports<'src> {
         prelude: PreludeScope,
     ) -> Result<(Env<'src>, Vec<OpSpec<'src>>), Diagnostic> {
         let mut scope = ImportScope::new(builtin::env(), Vec::new());
-        for (id, binding) in prelude.imports() {
-            let module = self.load_bundled(sources, id, prelude_at)?;
+        if !matches!(prelude, PreludeScope::None) {
+            let module = self.load_bundled(sources, BundledId::Ops, prelude_at)?;
             let span = prelude_at.unwrap_or(module.body_span);
-
-            if let Some((key, name)) = id.module().literal_constructor {
-                scope
-                    .env
-                    .insert_mut(key, module.symbol(Spanned::new(name, span)));
-            }
-
-            match binding {
-                PreludeBinding::Namespace(name) => scope.bind(name, None, module.value()),
-                PreludeBinding::Symbol(name) => scope.bind(
-                    name,
-                    module.definition.exports[name],
-                    module.symbol(Spanned::new(name, span)),
-                ),
-                PreludeBinding::Exports => {
-                    for (&name, &fixity) in &module.definition.exports {
-                        scope.bind(name, fixity, module.symbol(Spanned::new(name, span)));
-                    }
+            for (&name, &fixity) in &module.definition.exports {
+                if fixity.is_some() {
+                    scope.bind(name, fixity, module.symbol(Spanned::new(name, span)));
                 }
             }
+        }
+        if matches!(prelude, PreludeScope::Full) {
+            let module = self.load_bundled(sources, BundledId::Fmt, prelude_at)?;
+            let span = prelude_at.unwrap_or(module.body_span);
+            scope.bind(
+                "$",
+                module.definition.exports["$"],
+                module.symbol(Spanned::new("$", span)),
+            );
+        }
+
+        // Literal syntax uses bundled constructors independently of imports.
+        for (id, (key, name)) in BundledId::literal_constructors() {
+            let module = self.load_bundled(sources, id, prelude_at)?;
+            let span = prelude_at.unwrap_or(module.body_span);
+            scope
+                .env
+                .insert_mut(key, module.symbol(Spanned::new(name, span)));
         }
         // Primitive constructors and methods work even without a public prelude.
         let module = self.load_bundled(sources, BundledId::Prim, prelude_at)?;
@@ -230,7 +242,7 @@ impl<'src> Imports<'src> {
     pub fn io_constructors(&self) -> IoConstructors<'src> {
         self.io_constructors
             .clone()
-            .expect("the standard prelude loads the IO constructors")
+            .expect("the runner sets up the IO constructors")
     }
 
     pub fn install(
@@ -719,25 +731,28 @@ mod tests {
 
         // Load consumers first so the check covers bootstrapping, not only
         // the scopes of modules that were already loaded by the prelude.
-        for (id, core, arrays, strings, tuples) in [
-            (BundledId::Res, true, true, true, true),
-            (BundledId::Array, true, false, false, true),
-            (BundledId::Str, true, false, false, true),
-            (BundledId::Tuple, true, false, false, false),
-            (BundledId::Opt, true, false, false, false),
-            (BundledId::Io, false, false, false, false),
-            (BundledId::Ops, false, false, false, false),
-            (BundledId::Prim, false, false, false, false),
+        for (id, operators, formatting) in [
+            (BundledId::Res, true, true),
+            (BundledId::Array, true, false),
+            (BundledId::Str, true, false),
+            (BundledId::Tuple, true, false),
+            (BundledId::Opt, true, false),
+            (BundledId::Io, false, false),
+            (BundledId::Ops, false, false),
+            (BundledId::Prim, false, false),
         ] {
             let module = imports.load_bundled(&mut sources, id, None).unwrap();
             imports.finish_link(&mut sources, Ok(())).unwrap();
             let env = &module.definition.structure().applied_env;
             let path = id.module().path;
-            assert_eq!(env.get("io").is_some(), core, "{path}: io");
-            assert_eq!(env.get("+").is_some(), core, "{path}: +");
-            assert_eq!(env.get("array").is_some(), arrays, "{path}: array");
-            assert_eq!(env.get("str").is_some(), strings, "{path}: str");
-            assert_eq!(env.get("tuple").is_some(), tuples, "{path}: tuple");
+            assert_eq!(env.get("+").is_some(), operators, "{path}: +");
+            assert_eq!(env.get("$").is_some(), formatting, "{path}: $");
+            for (_, (key, _)) in BundledId::literal_constructors() {
+                assert!(
+                    matches!(env[key].as_ref(), Value::Import(_)),
+                    "{path}: {key}"
+                );
+            }
             for (_, key, _) in builtin::prim::METHOD_FACTORIES {
                 assert!(
                     matches!(env[key].as_ref(), Value::Import(_)),

@@ -4,41 +4,17 @@ use crate::lang::{
 };
 
 #[derive(Clone, Copy)]
-pub enum PreludeBinding {
-    Namespace(&'static str),
-    Symbol(&'static str),
-    Exports,
-}
-
-#[derive(Clone, Copy)]
 pub enum PreludeScope {
     Full,
-    Only(&'static [BundledId]),
-}
-
-impl PreludeScope {
-    const NONE: Self = Self::Only(&[]);
-    const CORE: Self = Self::Only(&[BundledId::Io, BundledId::Ops]);
-    const CORE_WITH_TUPLE: Self = Self::Only(&[BundledId::Io, BundledId::Ops, BundledId::Tuple]);
-
-    pub fn imports(self) -> impl Iterator<Item = (BundledId, PreludeBinding)> {
-        let modules = match self {
-            Self::Full => BundledId::ALL,
-            Self::Only(modules) => modules,
-        };
-
-        modules
-            .iter()
-            .filter_map(|&id| id.module().prelude_binding.map(|binding| (id, binding)))
-    }
+    Operators,
+    None,
 }
 
 pub struct BundledModule {
     pub path: &'static str,
     pub text: &'static str,
-    prelude_binding: Option<PreludeBinding>,
     pub prelude_scope: PreludeScope,
-    pub literal_constructor: Option<(&'static str, &'static str)>,
+    literal_constructor: Option<(&'static str, &'static str)>,
     pub install_intrinsics: Option<fn(&mut Env<'_>)>,
     pub prepare_body: Option<fn(&mut Expr<'_>)>,
 }
@@ -48,7 +24,6 @@ impl BundledModule {
         Self {
             path,
             text,
-            prelude_binding: None,
             prelude_scope: PreludeScope::Full,
             literal_constructor: None,
             install_intrinsics: None,
@@ -88,8 +63,7 @@ macro_rules! bundled_modules {
 bundled_modules! {
     Root: "mod.eel";
     Array: "array.eel" {
-        prelude_binding: Some(PreludeBinding::Namespace("array")),
-        prelude_scope: PreludeScope::CORE_WITH_TUPLE,
+        prelude_scope: PreludeScope::Operators,
         literal_constructor: Some((builtin::array::literal::CTOR, "Array")),
         install_intrinsics: Some(builtin::array::install),
     };
@@ -97,50 +71,48 @@ bundled_modules! {
         install_intrinsics: Some(builtin::collections::install),
     };
     Fmt: "fmt.eel" {
-        prelude_binding: Some(PreludeBinding::Symbol("$")),
-        prelude_scope: PreludeScope::Only(&[
-            BundledId::Io, BundledId::Ops, BundledId::Tuple, BundledId::Str,
-        ]),
+        prelude_scope: PreludeScope::Operators,
     };
     Fs: "fs.eel";
     Io: "io.eel" {
-        prelude_binding: Some(PreludeBinding::Namespace("io")),
-        prelude_scope: PreludeScope::NONE,
+        prelude_scope: PreludeScope::None,
     };
     Iter: "iter.eel" {
-        prelude_scope: PreludeScope::Only(&[
-            BundledId::Io, BundledId::Ops, BundledId::Tuple, BundledId::Array,
-        ]),
+        prelude_scope: PreludeScope::Operators,
     };
     Ops: "ops.eel" {
-        prelude_binding: Some(PreludeBinding::Exports),
-        prelude_scope: PreludeScope::NONE,
+        prelude_scope: PreludeScope::None,
         prepare_body: Some(builtin::mark_operator_forwarders),
     };
-    Opt: "opt.eel" { prelude_scope: PreludeScope::CORE };
+    Opt: "opt.eel" { prelude_scope: PreludeScope::Operators };
     Prim: "prim.eel" {
-        prelude_scope: PreludeScope::NONE,
+        prelude_scope: PreludeScope::None,
         install_intrinsics: Some(builtin::prim::install_intrinsics),
         prepare_body: Some(builtin::mark_primitive_method_bodies),
     };
     Res: "res.eel";
     Rng: "rng.eel";
     Str: "str.eel" {
-        prelude_binding: Some(PreludeBinding::Namespace("str")),
-        prelude_scope: PreludeScope::CORE_WITH_TUPLE,
+        prelude_scope: PreludeScope::Operators,
         literal_constructor: Some((builtin::str::literal::CTOR, "Str")),
         install_intrinsics: Some(builtin::str::install),
     };
-    Templates: "templates.eel" { prelude_scope: PreludeScope::NONE };
+    Templates: "templates.eel" { prelude_scope: PreludeScope::None };
     Tuple: "tuple.eel" {
-        prelude_binding: Some(PreludeBinding::Namespace("tuple")),
-        prelude_scope: PreludeScope::CORE,
+        prelude_scope: PreludeScope::Operators,
         literal_constructor: Some((builtin::tuple::literal::CTOR, "Tuple")),
         install_intrinsics: Some(builtin::tuple::install),
     };
 }
 
 impl BundledId {
+    pub fn literal_constructors() -> impl Iterator<Item = (Self, (&'static str, &'static str))> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter_map(|id| id.module().literal_constructor.map(|ctor| (id, ctor)))
+    }
+
     pub fn find(directory: &str, name: &str) -> Option<Self> {
         let file = format!("{directory}/{name}.eel");
         let index = format!("{directory}/{name}/mod.eel");

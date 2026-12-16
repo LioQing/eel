@@ -1,3 +1,4 @@
+import array.Array
 import iter.Iter
 import opt.Option
 import templates.Integral
@@ -18,7 +19,7 @@ let {
 
     Map = mod {
         let new = fn() Map();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__map_data, cursor.collect(array.Array)., Map()).;
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__map_data, cursor.collect(Array)., Map()).;
     }
 }
 
@@ -35,7 +36,7 @@ let {
 
     Set = mod {
         let new = fn() Set();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__set_data, cursor.collect(array.Array)., Set()).;
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__set_data, cursor.collect(Array)., Set()).;
     }
 }
 
@@ -57,7 +58,7 @@ let {
 
     TreeMap = mod {
         let new = fn() TreeMap();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_map_data, cursor.collect(array.Array)., TreeMap()).;
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_map_data, cursor.collect(Array)., TreeMap()).;
     }
 }
 
@@ -76,7 +77,7 @@ let {
 
     TreeSet = mod {
         let new = fn() TreeSet();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_set_data, cursor.collect(array.Array)., TreeSet()).;
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_set_data, cursor.collect(Array)., TreeSet()).;
     }
 }
 
@@ -93,7 +94,7 @@ let {
 
     Heap = mod {
         let new = fn() Heap();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__heap_data, cursor.collect(array.Array)., Heap()).;
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__heap_data, cursor.collect(Array)., Heap()).;
     }
 }
 
@@ -114,6 +115,6 @@ let {
 
     Deque = mod {
         let new = fn() Deque();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__deque_data, cursor.collect(array.Array)., Deque()).;
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__deque_data, cursor.collect(Array)., Deque()).;
     }
 }

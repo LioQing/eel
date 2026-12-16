@@ -6,7 +6,7 @@ use common::{SourceFile, assert_exit, assert_failure};
 fn arrays_share_constructor_identity_and_preserve_old_versions() {
     let source = SourceFile::new(
         "
-        import std.array.Array
+        import std.array.{ ., Array }
         import std.opt.{ Option, Some, None }
 
         let empty = Array.new().;
@@ -68,6 +68,7 @@ fn array_reads_and_slices_with_clamped_counts() {
 fn array_checks_emptiness_and_contains_uses_element_eq() {
     let source = SourceFile::new(
         r#"
+        import std.array
         let Tag = fn(value) {
             let eq = fn(other) { value == other };
         };
@@ -106,6 +107,7 @@ fn array_contains_propagates_equality_errors() {
 fn array_concat_preserves_order_and_the_original_arrays() {
     let source = SourceFile::new(
         r#"
+        import std.array
         let left = [unit, 42];
         let right = array.Array.new()..push_back(true).;
         let joined = left.concat(right).;
@@ -158,11 +160,11 @@ fn array_repeat_rejects_non_integer_counts_and_oversized_results() {
 fn array_constructors_reject_the_old_tag_argument() {
     for (program, diagnostic) in [
         (
-            "array.Array(Int)",
+            "import std.array.Array\nArray(Int)",
             "Expected 0 arguments for function `Array`, but got 1",
         ),
         (
-            "array.Array.new(#{Int()})",
+            "import std.array.Array\nArray.new(#{Int()})",
             "Expected 0 arguments for function `new`, but got 1",
         ),
     ] {
@@ -180,7 +182,7 @@ fn array_helpers_and_storage_are_private() {
         ("Array", "Variable `Array` not found"),
         ("new", "Variable `new` not found"),
         (
-            "let items = array.Array().push_back(42).;\nitems.__array_data",
+            "import std.array.Array\nlet items = Array().push_back(42).;\nitems.__array_data",
             "Struct `Array` has no field `__array_data`",
         ),
     ] {
@@ -192,6 +194,7 @@ fn array_helpers_and_storage_are_private() {
 fn template_comparison_includes_captured_array_contents() {
     let source = SourceFile::new(
         "
+        import std.array
         let nonempty = fn(values) { values.len(). > 0u };
         let Tag = fn(values) #(x) x if { nonempty(values). };
         let first = [1];
@@ -211,7 +214,7 @@ fn template_comparison_includes_captured_array_contents() {
 }
 
 #[test]
-fn literals_use_the_prelude_constructor_even_when_shadowed() {
+fn literals_use_the_bundled_constructor_even_when_shadowed() {
     let source = SourceFile::new(
         "
         import std.array.Array

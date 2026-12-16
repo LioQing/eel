@@ -7,7 +7,7 @@ fn literals_use_the_bundled_tuple_constructor_even_when_shadowed() {
     let source = SourceFile::new(
         "
         import std.tuple.Tuple
-        let TupleCtor = tuple.Tuple;
+        let TupleCtor = Tuple;
         let tuple = unit;
         let Tuple = fn() unit;
         case (20, (22,)) {
@@ -20,7 +20,7 @@ fn literals_use_the_bundled_tuple_constructor_even_when_shadowed() {
 
     let source = SourceFile::new(
         "
-        import std.tuple.Tuple
+        import std.tuple.{ ., Tuple }
         let Tuple() as t = (42,);
         case () {
             Tuple() => 1,
@@ -36,6 +36,7 @@ fn get_returns_an_option_without_forcing_elements() {
     let source = SourceFile::new(
         "
         import std.opt.{ Option, Some, None }
+        import std.tuple
         let Delayed = fn(value) error(\"tuple element was forced\").;
         let t = (Delayed(20), unit, 22);
         let tuple.Tuple() as empty = tuple.Tuple();

@@ -202,7 +202,7 @@ of standard values:
 
 - `Integral` matches `Int()` or `Uint()`.
 - `Number` matches `Integral(..)` or `Float()`.
-- `Text` matches `Char()` or `str.Str()`.
+- `Text` matches `Char()` or `Str()` from `std.str`.
 
 ```eel
 import std.templates.Integral
@@ -489,15 +489,14 @@ Prefer importing standard-library constructors directly. For example,
 at each call. Import any variant constructors you need for patterns separately
 or in the same group.
 
-The library is also available through `import std`. Files, user modules,
-and the REPL start with `array`, `io`, `str`, and `tuple` bound to their
-respective `std` namespaces. The prelude also binds `$` from `std.fmt` and
-the operators from `std.ops` by name. To use the `ops` namespace itself,
-import it.
+Files, user modules, and the REPL start with `$` from `std.fmt` and the
+[standard infix operators](#operators) from `std.ops`. These are the only
+names the prelude adds. Import library namespaces and other symbols
+explicitly, including `std.ops.not` and `std.ops.complement`. You can also
+use `import std` to access the library through that namespace.
 
-The modules `std.io` and `std.ops` do not load the prelude themselves.
-`std.array` and `std.str` load only `io`, `tuple`, and the operators.
-`std.opt` and `std.tuple` load only `io` and the operators.
+String, tuple, and array literals and literal patterns work without
+imports. Import their constructors to use them by name.
 
 Put `import` declarations at the top of the file, before any bindings or
 expressions. Each import may end with a semicolon. Import one symbol with
@@ -573,13 +572,14 @@ or when the file contains only imports. A module namespace cannot be called
 or forced with a trailing dot.
 
 Each file is loaded once per run or REPL session, so constructors match
-across imports. `import std.io` and the prelude use the same module. Namespace
-and named imports can form cycles. Import paths and names are checked up front,
-but a module's own imports are resolved to values only when used. This lets
-functions in different modules call each other. Direct named imports in the
-entry file or REPL still load their values up front. If a top-level initializer
-tries to read a value from a module whose declarations are still being
-initialized, evaluation reports a circular initialization error.
+across imports. Explicit imports of literal constructors use the same
+definitions as literal syntax. Namespace and named imports can form cycles.
+Import paths and names are checked up front, but a module's own imports are
+resolved to values only when used. This lets functions in different modules
+call each other. Direct named imports in the entry file or REPL still load
+their values up front. If a top-level initializer tries to read a value
+from a module whose declarations are still being initialized, evaluation
+reports a circular initialization error.
 
 Try `cargo run -- examples/imports/main.eel` for a runnable example.
 
@@ -1310,11 +1310,10 @@ Higher precedence numbers bind more tightly. Function application, the
 trailing dot, and field access bind more tightly than infix operators.
 Use parentheses to override the grouping.
 
-`std.ops` defines the standard operators as functions that call a member on
-the left operand. For example, `a + b` calls `a.add(b).`, and `not(a).`
-calls `a.not().`. Both operands of a binary operator are evaluated before
-the member is called. A missing or non-callable member raises a runtime
-error.
+`std.ops` defines the standard infix operators as functions that call a
+member on the left operand. For example, `a + b` calls `a.add(b).`. Both
+operands are evaluated before the member is called. A missing or
+non-callable member raises a runtime error.
 
 Define a member on a struct to use the corresponding operator:
 
@@ -1395,7 +1394,8 @@ zeros for unsigned integers. For example, `-8 >> 2u` gives `-2`.
 `x.complement().` flips all 64 bits of a signed or unsigned integer and
 keeps its type. For example, `0.complement().` gives `-1`, and
 `0u.complement().` gives `18446744073709551615u`. On booleans, it behaves
-like `not`. The `complement(x).` function from `std.ops` calls this member.
+like `x.not().`. Import `std.ops.complement` to call the same member as
+`complement(x).`.
 
 ### Comparisons and booleans
 
@@ -1418,9 +1418,9 @@ characters by Unicode code point, or two strings lexicographically by Unicode
 code point. A proper prefix sorts before the longer string. String ordering
 does not apply locale rules or Unicode normalization.
 
-Use `a && b`, `a || b`, and `not(a).` with booleans. `&&` binds more tightly
-than `||`. Both binary operators evaluate both operands, even if the left
-operand already determines the result.
+Use `a && b`, `a || b`, and `a.not().` with booleans. Import `std.ops.not`
+to write `not(a).`. `&&` binds more tightly than `||`. Both binary operators
+evaluate both operands, even if the left operand already determines the result.
 
 Use `if` to evaluate only one branch. The condition must evaluate to a
 boolean, and both branches must be enclosed in braces.

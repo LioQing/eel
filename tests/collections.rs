@@ -28,6 +28,7 @@ fn hash_collections_use_structural_keys_and_keep_old_versions() {
 fn trees_iterate_in_key_order_and_maps_keep_the_last_value() {
     let source = SourceFile::new(
         "
+        import std.array
         import std.collections.{ TreeMap, TreeSet }
         let m = [(2, 0), (1, 10), (2, 42)].iter()..collect(TreeMap).;
         let (1, 10) = m.first()..unwrap().;

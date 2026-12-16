@@ -1,0 +1,35 @@
+import std.io.Io;
+import std.opt.{ Option, Some, None };
+import std.res.{ Result, Ok, Err };
+import std.rng;
+
+let lower = 1;
+let upper = 100;
+let n <- rng.range(lower, upper + 1).;
+
+let input = fn(lower, upper) {
+    Io.print($"Make a guess ({lower} - {upper}): ").;
+    let Option(Some(line)) <- Io.getln().;
+    case line.try_parse(Int). {
+        Result(Err(..)) => input(lower, upper).,
+        Result(Ok(x)) if x < lower || x > upper => input(lower, upper).,
+        Result(Ok(x)) => Io.return(x).,
+    }
+};
+
+let loop = fn(lower, upper) {
+    let answer <- input(lower, upper).;
+    case answer {
+        x if x > n => {
+            Io.println($"{x} is too large").;
+            loop(lower, x - 1).
+        }
+        x if x < n => {
+            Io.println($"{x} is too small").;
+            loop(x + 1, upper).
+        }
+        _ => Io.println("You are correct").
+    }
+};
+
+loop(lower, upper).

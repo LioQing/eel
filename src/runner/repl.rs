@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn test_io_actions_write_to_the_repl_writers() {
         let (output, diagnostics) = run_with_input(
-            "io.Io.println(1)..bind(fn(_) { io.Io.eprintln(2). }).\n",
+            "import std.io.Io\nIo.println(1)..bind(fn(_) { Io.eprintln(2). }).\n",
             false,
         );
         assert_eq!(output, "1\nunit\n");
@@ -335,6 +335,7 @@ mod tests {
 
         let arena = Arena::new();
         let mut session = new_session(&arena);
+        submit(&mut session, "import std.io").unwrap();
         for action in [
             "Io.getln",
             "Io.getc",
@@ -399,7 +400,7 @@ mod tests {
     #[test]
     fn getln_reads_from_the_repl_stream_only_when_run() {
         let (output, diagnostics) = run_with_input(
-            "let read = io.Io.getln()..bind(fn(x) io.Io.return(x.unwrap_or(\"EOF\").).).;\nread\n  🦀  \r\nit.len().\nread\n\nread\n",
+            "import std.io.Io\nlet read = Io.getln()..bind(fn(x) Io.return(x.unwrap_or(\"EOF\").).).;\nread\n  🦀  \r\nit.len().\nread\n\nread\n",
             false,
         );
         assert_eq!(output, "\"  🦀  \"\n5u\n\"\"\n\"EOF\"\n");
@@ -409,7 +410,7 @@ mod tests {
     #[test]
     fn stdin_actions_share_the_stream_without_consuming_lookahead() {
         let (output, diagnostics) = run_with_input(
-            "io.stdin.is_eof().\nio.Io.getc()..bind(fn(c) io.Io.return(c.unwrap().).).\n🦀io.stdin.read_all().\na\\b\nc",
+            "import std.io\nio.stdin.is_eof().\nio.Io.getc()..bind(fn(c) io.Io.return(c.unwrap().).).\n🦀io.stdin.read_all().\na\\b\nc",
             false,
         );
         assert_eq!(output, "false\n'🦀'\n\"a\\\\b\\nc\"\n");
@@ -461,6 +462,9 @@ case 1 { Text(..) => false, _ => true }
         let mut session = new_session(&arena);
         submit(&mut session, "import std.opt.Option").unwrap();
         submit(&mut session, "import std.res.Result").unwrap();
+        for name in ["array", "str", "tuple"] {
+            submit(&mut session, &format!("import std.{name}")).unwrap();
+        }
         submit(
             &mut session,
             "let Tag = fn(value) { let eq = fn(Tag(other)) { value == other }; };",
@@ -834,9 +838,9 @@ case 1 { Text(..) => false, _ => true }
     }
 
     #[test]
-    fn case_matches_strings_using_the_prelude_namespace() {
+    fn case_matches_strings_using_the_imported_constructor() {
         let (output, diagnostics) = run_with_input(
-            "case \"Alice\" { str.Str() as a => a.len()., x => x }\n",
+            "import std.str.Str\ncase \"Alice\" { Str() as a => a.len()., x => x }\n",
             false,
         );
         assert!(diagnostics.is_empty(), "{diagnostics}");

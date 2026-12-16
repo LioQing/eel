@@ -26,6 +26,7 @@ fn str_splits_unicode_scalars_without_mutating() {
         r#"
         import std.str.Str
         import std.opt.{ Option, Some, None }
+        import std.tuple
 
         let empty = Str.new().;
         let single = empty.push_back('🦀').;
@@ -67,6 +68,7 @@ fn str_reads_and_slices_by_unicode_scalar_with_clamped_counts() {
 fn str_checks_emptiness_and_searches_for_chars_and_substrings() {
     let source = SourceFile::new(
         r#"
+        import std.str
         let text = "é🦀z";
         let (true, false) = (str.Str.new()..is_empty()., text.is_empty().);
         let (true, true, false, false) =
@@ -87,6 +89,7 @@ fn str_checks_emptiness_and_searches_for_chars_and_substrings() {
 fn str_concat_returns_a_new_string() {
     let source = SourceFile::new(
         r#"
+        import std.str
         let left = "é";
         let right = str.Str.new()..push_back('🦀').;
         let joined = left.concat(right).;
@@ -143,6 +146,7 @@ fn str_repeat_rejects_non_integer_counts_and_oversized_results() {
 fn split_and_join_preserve_empty_fields_and_unicode() {
     let source = SourceFile::new(
         r#"
+        import std.array
         let words = " \té  🦀\n".split().;
         let "é/🦀" = "/".join(words).;
         let ["é", "🦀"] = words.collect(array.Array).;
@@ -166,6 +170,7 @@ fn split_and_join_preserve_empty_fields_and_unicode() {
 fn str_lines_yields_unicode_text_without_line_endings() {
     let source = SourceFile::new(
         r#"
+        import std.array
         let lines = "\r\n é \n\n🦀\r\n".lines().;
         let ["", " é ", "", "🦀"] = lines.collect(array.Array).;
         let ["a\rb", "c\r"] = "a\rb\nc\r".lines()..collect(array.Array).;
@@ -222,6 +227,7 @@ fn primitive_parsers_accept_display_text_and_report_invalid_input() {
     let source = SourceFile::new(
         r#"
         import std.res.{ Result, Ok, Err }
+        import std.str
         let Signed = Int;
         let Int = unit;
         let _ { .. } = Signed;
@@ -269,6 +275,8 @@ fn str_iter_yields_unicode_scalars_in_order_and_replays() {
         r#"
         import std.iter.Iter
         import std.opt.{ Option, Some, None }
+        import std.array
+        import std.str
 
         let cursor = "é🦀a\r\n".iter().;
         let Option(Some(('é', tail))) = cursor.next().;
@@ -287,7 +295,7 @@ fn str_from_iter_collects_characters_in_order() {
     let source = SourceFile::new(
         r#"
         import std
-        import std.str.Str
+        import std.str.{ ., Str }
 
         let "" = std.str.Str.new().;
         let "é🦀a\n" = "é🦀a\n".iter()..collect(str.Str).;
@@ -305,6 +313,7 @@ fn str_from_iter_stops_at_a_non_char() {
         r#"
         import std.iter.Iter
         import std.opt.Option
+        import std.str
 
         let tail = Iter(fn() { error("pulled past the invalid item"). });
         let cursor = Iter(fn() Option.some((unit, tail)).);
@@ -324,12 +333,12 @@ fn str_try_from_iter_returns_results_without_pulling_past_invalid_input() {
         import std.str.Str
 
         let Result(Ok("🦀é")) = Str.try_from_iter(['🦀', 'é'].iter().).;
-        let Result(Ok("")) = [].iter()..try_collect(str.Str).;
+        let Result(Ok("")) = [].iter()..try_collect(Str).;
 
         let poison = Iter(fn() { error("pulled past the invalid item"). });
         let bad = Iter(fn() Option.some((unit, poison)).);
         let cursor = Iter(fn() Option.some(('a', bad)).);
-        let Result(Err("Expected a char from the iterator")) = cursor.try_collect(str.Str).;
+        let Result(Err("Expected a char from the iterator")) = cursor.try_collect(Str).;
         42
         "#,
     );
@@ -341,19 +350,20 @@ fn str_try_from_iter_does_not_catch_runtime_errors() {
     let source = SourceFile::new(
         r#"
         import std.iter.Iter
+        import std.str.Str
 
         let poison = Iter(fn() { error("iterator step failed"). });
-        str.Str.try_from_iter(poison).
+        Str.try_from_iter(poison).
         "#,
     );
     assert_failure(&source.run(), "iterator step failed");
 }
 
 #[test]
-fn prelude_binds_only_the_str_namespace_and_shares_the_bundled_constructor() {
+fn qualified_and_direct_imports_share_the_str_constructor() {
     let source = SourceFile::new(
         "
-        import std.str.Str
+        import std.str.{ ., Str }
 
         let text = str.Str.new()..push_back('a').;
         case (text, text, text.len().) { (Str(), _(..), 1u) => 42 }

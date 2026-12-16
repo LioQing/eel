@@ -42,13 +42,17 @@ impl Project {
 }
 
 #[test]
-fn bundled_io_is_available_by_default_without_global_exports() {
+fn bundled_io_requires_an_explicit_import() {
     let project = Project::new();
-    project.write("main.eel", "io.Io.println(42).");
+    project.write("main.eel", "import std.io\nio.Io.println(42).");
     assert_success(&project.run("main.eel"), "42\n", "");
-    assert_success(&project.repl("io.Io.println(42).\n"), "42\nunit\n", "");
+    assert_success(
+        &project.repl("import std.io\nio.Io.println(42).\n"),
+        "42\nunit\n",
+        "",
+    );
 
-    for name in ["print", "Io", "bind", "Return"] {
+    for name in ["io", "print", "Io", "bind", "Return"] {
         project.write("main.eel", name);
         assert_failure(
             &project.run("main.eel"),
@@ -58,14 +62,22 @@ fn bundled_io_is_available_by_default_without_global_exports() {
 }
 
 #[test]
-fn prelude_imports_operators_but_not_the_ops_namespace() {
+fn prelude_imports_only_infix_operators_and_formatting() {
     let project = Project::new();
-    project.write("main.eel", "2 + 4 * 10");
+    project.write(
+        "main.eel",
+        r#"case [($"eel {2 + 4 * 10}", 42)] { [("eel 42", n)] => n }"#,
+    );
     assert_exit(&project.run("main.eel"), 42, "", "");
-    assert_success(&project.repl("2 + 4 * 10\n"), "42\n", "");
+    assert_success(&project.repl("$\"eel {2 + 4 * 10}\"\n"), "\"eel 42\"\n", "");
 
-    project.write("main.eel", "ops");
-    assert_failure(&project.run("main.eel"), "Variable `ops` not found");
+    for name in ["array", "fmt", "ops", "str", "tuple", "not", "complement"] {
+        project.write("main.eel", name);
+        assert_failure(
+            &project.run("main.eel"),
+            &format!("Variable `{name}` not found"),
+        );
+    }
 
     project.write(
         "main.eel",
@@ -78,33 +90,31 @@ fn prelude_imports_operators_but_not_the_ops_namespace() {
 fn imported_modules_have_their_own_private_prelude() {
     let project = Project::new();
     project.write("library/mod.eel", "import producer\nunit");
-    project.write(
-        "library/producer.eel",
-        "let plan = io.Io.println(2 + 4 * 10).;",
-    );
-    project.write("main.eel", "import library.producer.plan\nplan");
-    assert_success(&project.run("main.eel"), "42\n", "");
+    project.write("library/producer.eel", "let answer = 2 + 4 * 10;");
+    project.write("main.eel", "import library.producer.answer\nanswer");
+    assert_exit(&project.run("main.eel"), 42, "", "");
     assert_success(
-        &project.repl("let io = 0\nimport library.producer.plan\nplan\n"),
-        "42\nunit\n",
+        &project
+            .repl("let { opl 90 + = fn(a, b) 0 }\n2 + 3\nimport library.producer.answer\nanswer\n"),
+        "0\n42\n",
         "",
     );
 
-    project.write("main.eel", "import library.producer.io\nunit");
+    project.write("main.eel", "import library.producer.+\nunit");
     assert_failure(
         &project.run("main.eel"),
-        "producer.eel` does not export `io`",
+        "producer.eel` does not export `+`",
     );
-    project.write("main.eel", "import library.producer\nproducer.io");
+    project.write("main.eel", "import library.producer\nproducer.+");
     let output = project.run("main.eel");
-    assert_failure(&output, "producer.eel` has no field `io`");
+    assert_failure(&output, "producer.eel` has no field `+`");
     let diagnostics = String::from_utf8_lossy(&output.stderr);
     assert!(diagnostics.contains("producer.eel:1:1"), "{diagnostics}");
     assert!(diagnostics.contains("Module defined here"), "{diagnostics}");
 }
 
 #[test]
-fn explicit_imports_shadow_prelude_bindings_and_fixity_in_modules() {
+fn explicit_operator_imports_shadow_prelude_bindings_and_fixity_in_modules() {
     let project = Project::new();
     project.write("io.eel", "let two = 2;");
     project.write("custom.eel", "let { opl 90 + = fn(a, b) a.add(b). }");
@@ -122,8 +132,10 @@ fn operators_can_be_imported_explicitly() {
     project.write("main.eel", "import std.ops.{ +, * }\n2 + 4 * 10");
     assert_exit(&project.run("main.eel"), 42, "", "");
     assert_success(
-        &project.repl("import std.ops.{ +, *, not }\n2 + 4 * 10\nnot(false).\n"),
-        "42\ntrue\n",
+        &project.repl(
+            "import std.ops.{ +, *, not, complement }\n2 + 4 * 10\nnot(false).\ncomplement(0).\n",
+        ),
+        "42\ntrue\n-1\n",
         "",
     );
 
@@ -132,13 +144,13 @@ fn operators_can_be_imported_explicitly() {
 }
 
 #[test]
-fn explicit_std_imports_and_the_prelude_share_constructor_identity() {
+fn explicit_std_imports_share_io_constructor_identity() {
     let project = Project::new();
     project.write(
         "producer.eel",
         "import std.io.Io\nlet plan = Io.return(42).;",
     );
-    let source = "import producer.plan\nlet (Io, Return) = (io.Io, io.Return);\ncase plan { Io(Return(x)) => x }";
+    let source = "import producer.plan\nimport std.io\ncase plan { io.Io(io.Return(x)) => x }";
     project.write("main.eel", source);
     assert_exit(&project.run("main.eel"), 42, "", "");
 
@@ -164,7 +176,10 @@ fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
     let project = Project::new();
     project.write("local/mod.eel", "import io\nunit");
     project.write("local/io.eel", include_str!("../src/std/io.eel"));
-    project.write("main.eel", "import local.io.Return\nio.Io(Return(42))");
+    project.write(
+        "main.eel",
+        "import local.io.Return\nimport std.io.Io\nIo(Return(42))",
+    );
     assert_failure(&project.run("main.eel"), "did not match value Return(");
 }
 
@@ -208,7 +223,7 @@ fn imported_modules_require_unit_tails_and_cannot_be_called_or_forced() {
         assert_failure(&project.run("main.eel"), "m.eel` must end with `unit`");
     }
     for (expr, expected) in [("io()", "a function"), ("io.", "a struct")] {
-        project.write("main.eel", expr);
+        project.write("main.eel", &format!("import std.io\n{expr}"));
         assert_failure(
             &project.run("main.eel"),
             &format!("Expected {expected}, but got module `std/io.eel`"),
@@ -695,6 +710,7 @@ fn repl_keeps_imports_for_later_submissions_and_io_actions() {
     project.write("second.eel", "let value = 22;\nunit");
     let output = project.repl(
         "import first\n\
+         import std.io\n\
          let xs = first.nil()\n\
          import second.value;\n\
          let x <- io.Io.return(first.value(xs).).; io.Io.return(x + value).\n\

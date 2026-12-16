@@ -3,22 +3,29 @@ import opt.{ Option, Some, None }
 import res.Result
 
 let {
-    OpenOptions = fn(Bool() as app, Bool() as make, Bool() as exclusive,
-                     Bool() as rd, Bool() as trunc, Bool() as wr) {
-        let append = fn(flag) OpenOptions(flag, make, exclusive, rd, trunc, wr);
-        let create = fn(flag) OpenOptions(app, flag, exclusive, rd, trunc, wr);
-        let create_new = fn(flag) OpenOptions(app, make, flag, rd, trunc, wr);
-        let read = fn(flag) OpenOptions(app, make, exclusive, flag, trunc, wr);
-        let truncate = fn(flag) OpenOptions(app, make, exclusive, rd, flag, wr);
-        let write = fn(flag) OpenOptions(app, make, exclusive, rd, trunc, flag);
+    OpenOptions = fn(Bool() as curr_append, Bool() as curr_create, Bool() as curr_create_new,
+                     Bool() as curr_read, Bool() as curr_truncate, Bool() as curr_write) {
+        let append = fn(append)
+            OpenOptions(append, curr_create, curr_create_new, curr_read, curr_truncate, curr_write);
+        let create = fn(create)
+            OpenOptions(curr_append, create, curr_create_new, curr_read, curr_truncate, curr_write);
+        let create_new = fn(create_new)
+            OpenOptions(curr_append, curr_create, create_new, curr_read, curr_truncate, curr_write);
+        let read = fn(read)
+            OpenOptions(curr_append, curr_create, curr_create_new, read, curr_truncate, curr_write);
+        let truncate = fn(truncate)
+            OpenOptions(curr_append, curr_create, curr_create_new, curr_read, truncate, curr_write);
+        let write = fn(write)
+            OpenOptions(curr_append, curr_create, curr_create_new, curr_read, curr_truncate, write);
 
         let open = fn(path) {
             let opened = fn(handle) {
-                let reader = if rd { Option.some(Reader(handle)). } else { Option.none(). };
-                let writer = if wr || app { Option.some(Writer(handle)). } else { Option.none(). };
+                let reader = if curr_read { Option.some(Reader(handle)). } else { Option.none(). };
+                let writer = if curr_write || curr_append { Option.some(Writer(handle)). } else { Option.none(). };
                 Result.ok(File(reader, writer)).
             };
-            Io(Open(path, app, make, exclusive, rd, trunc, wr, opened, Result.err))
+            Io(Open(path, curr_append, curr_create, curr_create_new,
+                    curr_read, curr_truncate, curr_write, opened, Result.err))
         };
     };
 

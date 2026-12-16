@@ -211,7 +211,7 @@ mod patt {
         Rest,
         TemplateTag(TemplateTag<'src>),
         FnName(PattPath<'src>),
-        FnSignature(Vec<Spanned<Self>>),
+        FnSignature(Params<'src>, Option<MemberPatts<'src>>),
         Lit(Value<'src>),
         Str(Rc<String>),
         Tuple(Vec<Spanned<Self>>),
@@ -270,7 +270,7 @@ mod patt {
                     return;
                 }
                 Self::Tuple(elements) | Self::Array(elements) => elements.as_slice(),
-                Self::Members(_, members) => {
+                Self::Members(_, members) | Self::FnSignature(_, Some(members)) => {
                     for (_, patt) in &members.fields {
                         patt.value.visit_binders(visit);
                     }
@@ -294,7 +294,7 @@ mod patt {
                 | Self::TemplateTag(_)
                 | Self::FnName(_)
                 | Self::ModName(_)
-                | Self::FnSignature(_) => return,
+                | Self::FnSignature(_, None) => return,
             };
             for child in children {
                 child.value.visit_binders(visit);
@@ -310,6 +310,26 @@ mod patt {
 
     impl<'src> fmt::Display for Patt<'src> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            fn fmt_fields(
+                f: &mut fmt::Formatter<'_>,
+                args: &Params<'_>,
+                members: &Option<MemberPatts<'_>>,
+            ) -> fmt::Result {
+                write!(
+                    f,
+                    "({})",
+                    args.value
+                        .iter()
+                        .map(|p| p.value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )?;
+                if let Some(members) = members {
+                    write!(f, "{members}")?;
+                }
+                Ok(())
+            }
+
             match self {
                 Patt::Var(ident) => write!(f, "{ident}"),
                 Patt::Wildcard => write!(f, "_"),
@@ -319,21 +339,14 @@ mod patt {
                 Patt::ModName(name) => write!(f, "mod {name}"),
                 Patt::Members(MemberTarget::Module, members) => write!(f, "mod{members}"),
                 Patt::Members(MemberTarget::Any, members) => write!(f, "_{members}"),
-                Patt::FnSignature(params) => {
-                    write!(
-                        f,
-                        "fn({})",
-                        params
-                            .iter()
-                            .map(|p| p.value.to_string())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )
-                }
                 Patt::Lit(value) => write!(f, "{value}"),
                 Patt::Str(text) => write!(f, "{text:?}"),
                 Patt::Tuple(elements) => fmt_tuple(f, elements.iter().map(|e| &e.value)),
                 Patt::Array(elements) => fmt_array(f, elements.iter().map(|e| &e.value)),
+                Patt::FnSignature(args, members) => {
+                    write!(f, "fn")?;
+                    fmt_fields(f, args, members)
+                }
                 Patt::Struct(StructPatt {
                     path,
                     args,
@@ -344,19 +357,7 @@ mod patt {
                     } else {
                         write!(f, "_")?;
                     }
-                    write!(
-                        f,
-                        "({})",
-                        args.value
-                            .iter()
-                            .map(|p| p.value.to_string())
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    )?;
-                    if let Some(members) = members {
-                        write!(f, "{members}")?;
-                    }
-                    Ok(())
+                    fmt_fields(f, args, members)
                 }
                 Patt::Or(alternatives) | Patt::Union(alternatives) => {
                     let separator = if matches!(self, Patt::Or(_)) {
@@ -407,7 +408,9 @@ mod patt {
                 (Patt::FnName(l), Patt::FnName(r)) => l == r,
                 (Patt::ModName(l), Patt::ModName(r)) => l == r,
                 (Patt::Members(a, l), Patt::Members(b, r)) => a == b && l.spanless_eq(r),
-                (Patt::FnSignature(l), Patt::FnSignature(r)) => l.spanless_eq(r),
+                (Patt::FnSignature(l, a), Patt::FnSignature(r, b)) => {
+                    l.spanless_eq(r) && a.spanless_eq(b)
+                }
                 (Patt::Lit(l), Patt::Lit(r)) => l.spanless_eq(r),
                 (Patt::Str(l), Patt::Str(r)) => l == r,
                 (Patt::Tuple(l), Patt::Tuple(r)) | (Patt::Array(l), Patt::Array(r)) => {

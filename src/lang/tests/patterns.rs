@@ -264,6 +264,41 @@ fn test_signature_patterns() {
 }
 
 #[test]
+fn test_signature_member_patterns() {
+    assert_returned(
+        "let fn(..) { from_str, .. } = Int;
+         case from_str { fn(_) => 42 }",
+        42,
+    );
+    assert_returned(
+        "let plain = fn(x) x;
+         let Empty = fn() unit; let Empty = mod {};
+         case (plain, Empty) {
+             (fn(..) { .. }, _) | (fn(_) {}, _) => 0,
+             (fn(..), fn(..) { .. }) => 42
+         }",
+        42,
+    );
+    assert_returned(
+        "let A = fn(x) x; let A = mod { let answer = 42; let other = 0; };
+         case A {
+             fn() { .. } | fn(_) { answer = _ } | fn(_) { answer = 0, .. } => 0,
+             fn(_) { answer, .. } as f => f(answer).
+         }",
+        42,
+    );
+    assert_returned(
+        "let plain = fn(fn(..)) unit;
+         let constrained = fn(fn(..) { answer, .. }) answer;
+         case (plain, constrained) {
+             (fn(fn(..) { .. }), _) => 0,
+             (fn(fn(..)), fn(fn(..) { answer = _, .. })) => 42
+         }",
+        42,
+    );
+}
+
+#[test]
 fn test_signature_patterns_do_not_resolve_shadowed_constructors() {
     assert_returned(
         "let T = fn(value) unit;

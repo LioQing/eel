@@ -390,7 +390,7 @@ fn template_constructible(patt: &Patt<'_>) -> bool {
         | Patt::Members(..)
         | Patt::Rest
         | Patt::TemplateTag(_)
-        | Patt::FnSignature(_)
+        | Patt::FnSignature(..)
         | Patt::Or(_)
         | Patt::Union(_) => false,
     }
@@ -549,9 +549,8 @@ pub fn expr_and_item_parsers<
                     "Cannot bind to parameter inside a function signature pattern",
                 ));
             }
-            Ok(Patt::FnSignature(params.value))
+            Ok(params)
         });
-        let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
         let inline_tag = template_pattern(case_patt.clone()).try_map(|(params, pattern), _| {
             let template = build_template(params, pattern, None)?;
             Ok(TemplateTag::Inline(template.into()))
@@ -593,6 +592,10 @@ pub fn expr_and_item_parsers<
                 Ok(MemberPatts { fields, rest })
             })
             .boxed();
+        let signature = signature
+            .then(members.clone().or_not())
+            .map(|(params, members)| Patt::FnSignature(params, members));
+        let fn_pattern = just(Token::Fn).ignore_then(path.clone().map(Patt::FnName).or(signature));
         let member_pattern = just(Token::Ident("mod"))
             .ignore_then(
                 path.clone().map(Patt::ModName).or(members

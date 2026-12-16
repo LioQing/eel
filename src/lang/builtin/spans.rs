@@ -120,8 +120,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
             Patt::Tuple(elements)
             | Patt::Array(elements)
             | Patt::Or(elements)
-            | Patt::Union(elements)
-            | Patt::FnSignature(elements) => {
+            | Patt::Union(elements) => {
                 for element in elements {
                     set_patt_span(element, span);
                 }
@@ -131,7 +130,7 @@ pub fn with_span<'src>(mut body: Rc<Spanned<Expr<'src>>>, span: Span) -> Rc<Span
                     set_patt_span(patt, span);
                 }
             }
-            Patt::Struct(StructPatt { args, members, .. }) => {
+            Patt::FnSignature(args, members) | Patt::Struct(StructPatt { args, members, .. }) => {
                 set_param_spans(args, span);
                 if let Some(members) = members {
                     for (_, patt) in &mut members.fields {

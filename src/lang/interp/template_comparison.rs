@@ -384,6 +384,12 @@ impl<'src> TemplateComparison<'_, 'src> {
     ) -> Result<bool, Diagnostic> {
         let spans = (a.span, b.span);
         let child = |a: &Spanned<Patt<'src>>, b: &Spanned<Patt<'src>>| self.pattern(a, b, holes);
+        let members = |a: &MemberPatts<'src>, b: &MemberPatts<'src>| {
+            Ok(a.rest == b.rest
+                && compare_pairs(&a.fields, &b.fields, |(n, a), (m, b)| {
+                    Ok(n == m && child(a, b)?)
+                })?)
+        };
 
         Ok(match (&a.value, &b.value) {
             (Patt::Var(a), Patt::Var(b)) => same_template_binder(*a, *b, holes),
@@ -396,8 +402,10 @@ impl<'src> TemplateComparison<'_, 'src> {
             }
             (Patt::Tuple(a), Patt::Tuple(b))
             | (Patt::Array(a), Patt::Array(b))
-            | (Patt::Or(a), Patt::Or(b))
-            | (Patt::FnSignature(a), Patt::FnSignature(b)) => compare_pairs(a, b, child)?,
+            | (Patt::Or(a), Patt::Or(b)) => compare_pairs(a, b, child)?,
+            (Patt::FnSignature(a, am), Patt::FnSignature(b, bm)) => {
+                compare_pairs(&a.value, &b.value, child)? && compare_optional(am, bm, members)?
+            }
             (Patt::Union(a), Patt::Union(b)) => compare_unions(
                 a,
                 b,
@@ -411,13 +419,7 @@ impl<'src> TemplateComparison<'_, 'src> {
             (Patt::ModName(a), Patt::ModName(b)) => {
                 self.paths(a, b, spans, |a, b| Ok(same_module(a, b)))?
             }
-            (Patt::Members(x, a), Patt::Members(y, b)) => {
-                x == y
-                    && a.rest == b.rest
-                    && compare_pairs(&a.fields, &b.fields, |(n, a), (m, b)| {
-                        Ok(n == m && child(a, b)?)
-                    })?
-            }
+            (Patt::Members(x, a), Patt::Members(y, b)) => x == y && members(a, b)?,
             (Patt::TemplateTag(a), Patt::TemplateTag(b)) => self.tags(a, b, spans)?,
             (Patt::Struct(a), Patt::Struct(b)) => {
                 (constructor_checked
@@ -430,12 +432,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                         })
                     })?)
                     && compare_pairs(&a.args.value, &b.args.value, child)?
-                    && compare_optional(&a.members, &b.members, |a, b| {
-                        Ok(a.rest == b.rest
-                            && compare_pairs(&a.fields, &b.fields, |(n, a), (m, b)| {
-                                Ok(n == m && child(a, b)?)
-                            })?)
-                    })?
+                    && compare_optional(&a.members, &b.members, members)?
             }
             _ => false,
         })

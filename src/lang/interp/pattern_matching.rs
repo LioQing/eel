@@ -180,6 +180,9 @@ fn match_members<'src>(
     };
 
     if members.fields.is_empty() && members.rest {
+        if let Value::Definition(def) = value {
+            def.members()?;
+        }
         return Some(Ok(vec![]));
     }
 
@@ -368,9 +371,17 @@ fn match_signature_branch<'src>(
         (Patt::Members(MemberTarget::Any, q), Patt::Struct(d)) => {
             members_match(Some(q), d.members.as_ref())?
         }
-        (Patt::FnSignature(q), Patt::FnSignature(d))
-        | (Patt::Tuple(q), Patt::Tuple(d))
-        | (Patt::Array(q), Patt::Array(d)) => match_signature_fields(q, d, env, scope)?,
+        (Patt::Members(MemberTarget::Any, q), Patt::FnSignature(_, Some(d))) => {
+            members_match(Some(q), Some(d))?
+        }
+        (Patt::FnSignature(q, qm), Patt::FnSignature(d, dm)) => {
+            (qm.is_none() || dm.is_some())
+                && match_signature_fields(&q.value, &d.value, env, scope)?
+                && members_match(qm.as_ref(), dm.as_ref())?
+        }
+        (Patt::Tuple(q), Patt::Tuple(d)) | (Patt::Array(q), Patt::Array(d)) => {
+            match_signature_fields(q, d, env, scope)?
+        }
         (Patt::Struct(q), Patt::Struct(d)) => {
             let same_ctor = constructor_checked
                 || match (&q.path, &d.path) {
@@ -422,7 +433,7 @@ fn match_patt_branch<'src>(
         (Patt::Members(target, members), v) => {
             match (target, v) {
                 (_, Value::Definition(Definition::Module(_))) => {}
-                (MemberTarget::Any, Value::Definition(def)) if def.members().is_some() => {}
+                (MemberTarget::Any, Value::Definition(_)) => {}
                 (MemberTarget::Any, Value::Struct(s)) if builtin::tuple::contents(s).is_none() => {}
                 (MemberTarget::Any, Value::Prim(_)) => {}
                 _ => return None,
@@ -443,8 +454,8 @@ fn match_patt_branch<'src>(
                 Err(err) => Err(err),
             })
         }
-        (Patt::FnSignature(query), Value::Template(value)) => {
-            let fields = align_fields(query, value.template.params.len())?;
+        (Patt::FnSignature(query, None), Value::Template(value)) => {
+            let fields = align_fields(&query.value, value.template.params.len())?;
             let scope = value.definition_scope();
             for (q, _) in fields {
                 match match_signature(&q.value, &Patt::Wildcard, env, &scope, q.span) {
@@ -455,9 +466,9 @@ fn match_patt_branch<'src>(
             }
             Some(Ok(vec![]))
         }
-        (Patt::FnSignature(query), Value::Definition(Definition::Function(closure))) => {
-            match match_closure_signature(query, closure, env) {
-                Ok(true) => Some(Ok(vec![])),
+        (Patt::FnSignature(query, members), Value::Definition(Definition::Function(closure))) => {
+            match match_closure_signature(&query.value, closure, env) {
+                Ok(true) => match_members(members.as_ref(), value, env, patt.span),
                 Ok(false) => None,
                 Err(err) => Some(Err(err)),
             }

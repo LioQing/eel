@@ -429,16 +429,16 @@ mod tests {
     #[test]
     fn standard_templates_match_and_check_their_value_groups() {
         let (output, diagnostics) = run_with_input(
-            r#"import std.templates.{ Integral, Scalar, Text }
+            r#"import std.templates.{ Integral, Number, Text }
 Integral(-1)
 Integral(1u)
-Scalar(-1)
-Scalar(1u)
-case 1.5 { Scalar(x) => x, _ => unit }
+Number(-1)
+Number(1u)
+case 1.5 { Number(x) => x, _ => unit }
 Text('x')
 Text("eel")
 case 1.5 { Integral(..) => false, _ => true }
-case true { Scalar(..) => false, _ => true }
+case true { Number(..) => false, _ => true }
 case 1 { Text(..) => false, _ => true }
 "#,
             false,

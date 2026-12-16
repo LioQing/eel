@@ -197,11 +197,11 @@ arrays do not carry element templates.
 
 #### Standard templates
 
-Import `Integral`, `Scalar`, and `Text` from `std.templates` to match groups
+Import `Integral`, `Number`, and `Text` from `std.templates` to match groups
 of standard values:
 
 - `Integral` matches `Int()` or `Uint()`.
-- `Scalar` matches `Integral(..)` or `Float()`.
+- `Number` matches `Integral(..)` or `Float()`.
 - `Text` matches `Char()` or `str.Str()`.
 
 ```eel

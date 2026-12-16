@@ -6,6 +6,7 @@ use crate::lang::{
 #[derive(Clone, Copy)]
 pub enum PreludeBinding {
     Namespace(&'static str),
+    Symbol(&'static str),
     Exports,
 }
 
@@ -95,7 +96,12 @@ bundled_modules! {
     Collections: "collections.eel" {
         install_intrinsics: Some(builtin::collections::install),
     };
-    Fmt: "fmt.eel";
+    Fmt: "fmt.eel" {
+        prelude_binding: Some(PreludeBinding::Symbol("$")),
+        prelude_scope: PreludeScope::Only(&[
+            BundledId::Io, BundledId::Ops, BundledId::Tuple, BundledId::Str,
+        ]),
+    };
     Fs: "fs.eel";
     Io: "io.eel" {
         prelude_binding: Some(PreludeBinding::Namespace("io")),

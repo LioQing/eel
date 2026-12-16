@@ -491,8 +491,9 @@ or in the same group.
 
 The library is also available through `import std`. Files, user modules,
 and the REPL start with `array`, `io`, `str`, and `tuple` bound to their
-respective `std` namespaces. The prelude also binds the operators from
-`std.ops` by name. To use the `ops` namespace itself, import it.
+respective `std` namespaces. The prelude also binds `$` from `std.fmt` and
+the operators from `std.ops` by name. To use the `ops` namespace itself,
+import it.
 
 The modules `std.io` and `std.ops` do not load the prelude themselves.
 `std.array` and `std.str` load only `io`, `tuple`, and the operators.
@@ -851,6 +852,33 @@ count.to_float(). * scale
 ```
 
 ### Formatting
+
+Use `$"..."` to insert expressions into a string. Write `{{` and `}}` for
+literal braces. Braces in ordinary strings need no escaping.
+
+```eel
+let name = "Eel";
+$"Hello {name} {{count: {120 + 3, *<#10x}}}"
+// "Hello Eel {count: 0x7b******}"
+```
+
+Any path immediately followed by a double quote can replace `$`. The
+parser turns `custom.show"Hi {name}{n, #x}!"` into this call:
+
+```eel
+custom.show(["Hi ", "", "!"].iter()., [(name, ""), (n, "#x")].iter().).
+```
+
+The first iterator includes empty strings between adjacent expressions
+and at either end. The second pairs each value with the text after the
+comma, trimmed on both ends, or `""` if omitted. Custom functions can
+interpret that text however they like.
+
+`std.fmt.$` parses each specifier with `FormatOptions.from_str(text).`.
+The order is `[[fill]align][sign][#][0][width][.precision][type]`. Width
+and precision are decimal counts. The type is a style character listed
+below. An empty specifier uses the defaults. Invalid specifiers raise an
+error. Use `FormatOptions.try_from_str(text).` to get a `Result` instead.
 
 `std.fmt.FormatOptions.new().` returns the default display options. Each
 builder method returns a new set of options. `options.format(value).` calls

@@ -30,6 +30,27 @@ fn apply_postfix<'src>(
     Spanned::new(expr, span)
 }
 
+fn interpolation<'src>(
+    callee: Spanned<SyntaxExpr<'src>>,
+    fields: Vec<(Spanned<SyntaxExpr<'src>>, Spanned<SyntaxExpr<'src>>)>,
+    last: Spanned<SyntaxExpr<'src>>,
+    span: Span,
+) -> Spanned<SyntaxExpr<'src>> {
+    let (mut parts, values): (Vec<_>, Vec<_>) = fields.into_iter().unzip();
+    parts.push(last);
+
+    // prefix(parts.iter()., values.iter().).
+    let iter = |items| {
+        let array = Spanned::new(SyntaxExpr::Array(items), span);
+        let method = apply_postfix(array, Postfix::Eval(Some(Spanned::new("iter", span))), span);
+        let call = apply_postfix(method, Postfix::Call(Spanned::new(vec![], span)), span);
+        apply_postfix(call, Postfix::Eval(None), span)
+    };
+    let args = Spanned::new(vec![iter(parts), iter(values)], span);
+    let call = apply_postfix(callee, Postfix::Call(args), span);
+    apply_postfix(call, Postfix::Eval(None), span)
+}
+
 fn sorted_binders<'src>(patt: &Patt<'src>) -> Vec<Binder<'src>> {
     let mut binders = Vec::new();
     patt.visit_binders(&mut |binder| binders.push(binder));
@@ -506,6 +527,32 @@ pub fn expr_and_item_parsers<
         )
         .map(|(root, fields)| PattPath { root, fields });
 
+    let prefix = var
+        .map_with(|expr, e| Spanned::new(expr, e.span()))
+        .foldl_with(dot_field.clone().repeated(), |base, field, e| {
+            apply_postfix(base, Postfix::Eval(Some(field)), e.span())
+        });
+    let part = select! { Token::InterpPart(text) => text }
+        .map_with(|text, e| Spanned::new(SyntaxExpr::Atom(Expr::Str(text)), e.span()));
+    let last = select! { Token::InterpEnd(text) => text }
+        .map_with(|text, e| Spanned::new(SyntaxExpr::Atom(Expr::Str(text)), e.span()));
+    let spec = select! { Token::InterpSpec(spec) => spec }.map_with(|spec, e| {
+        Spanned::new(
+            SyntaxExpr::Atom(Expr::Str(spec.to_owned().into())),
+            e.span(),
+        )
+    });
+    let entry = expr
+        .clone()
+        .then(spec)
+        .map_with(|(value, spec), e| Spanned::new(SyntaxExpr::Tuple(vec![value, spec]), e.span()));
+    let interpolated = prefix
+        .then(part.then(entry).repeated().collect())
+        .then(last)
+        .map_with(|((prefix, fields), last), e| interpolation(prefix, fields, last, e.span()))
+        .labelled("interpolated string")
+        .boxed();
+
     let patt_lit = value.map(Patt::Lit).or(string.map(Patt::Str));
 
     let patt = recursive(|case_patt| {
@@ -782,12 +829,15 @@ pub fn expr_and_item_parsers<
             Spanned::new(SyntaxExpr::Mod(Box::new(body)), e.span())
         })
         .boxed();
-    let unbraced_atom = module
-        .clone()
-        .or(lit.or(var).map_with(|expr, e| Spanned::new(expr, e.span())))
-        .or(template.clone())
-        .or(paren)
-        .or(array);
+    let unbraced_atom = choice((
+        module.clone(),
+        interpolated,
+        lit.or(var).map_with(|expr, e| Spanned::new(expr, e.span())),
+        template.clone(),
+        paren,
+        array,
+    ))
+    .boxed();
 
     let atom = unbraced_atom.clone().or(block.clone());
 
@@ -1289,6 +1339,18 @@ mod tests {
                 "AST does not match expected:\nExpected: {expected:?}\nGot: {ast:?}\nTokens: {toks:?}"
             );
         };
+    }
+
+    #[test]
+    fn interpolation_lowers_to_an_ordinary_call() {
+        use crate::lang::tests::parse_expr;
+
+        let expected = parse_expr(
+            r##"custom.show(["Hi ", "", "!"].iter()., [(name, ""), (n, "#x")].iter().)."##,
+        )
+        .unwrap();
+        assert_parse!(r#"custom.show"Hi {name}{n, #x}!""#, expected);
+        assert!(parse_expr(r#"$"{}""#).is_err());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import iter.Iter
 import opt.{ Option, Some, None }
+import res.Result
 import str.Str
 
 let {
@@ -53,6 +54,53 @@ let {
 
     FormatOptions = mod {
         let new = fn() FormatOptions(unit, ' ', unit, 0u, '-', false, false, unit);
+        let try_from_str = fn(Str() as text) if text.is_empty(). { Result.ok(new().). } else {
+            let invalid = fn() Result.err("Cannot parse \"" + text + "\" as FormatOptions").;
+            let digits = fn(rest, n) case rest.split_first(). {
+                Option(Some((c, tail))) if c.is_ascii_digit(). => {
+                    let value = n * 10u + c.to_digit(10)..unwrap().;
+                    if value > 65535u { invalid(). } else { digits(tail, value). }
+                }
+                _ => Result.ok((n, rest)).
+            };
+
+            // A second alignment character makes the first character the fill.
+            let (fill, align, rest) = case (text.first()., text.get(1).) {
+                (Option(Some(fill)), Option(Some(('<' | '^' | '>') as align))) =>
+                    (fill, align, text.drop(2).),
+                (Option(Some(('<' | '^' | '>') as align)), _) => (' ', align, text.drop(1).),
+                _ => (' ', unit, text)
+            };
+
+            let (sign, rest) = case rest.split_first(). {
+                Option(Some((('+' | '-') as sign, tail))) => (sign, tail),
+                _ => ('-', rest)
+            };
+
+            let alternate = rest.starts_with('#').;
+            let rest = rest.trim_prefix('#').;
+
+            // Skip leading zeros before recursion so even a long count takes at most six steps.
+            let zero_pad = rest.starts_with('0').;
+            let (width, rest) <- digits(rest.trim_start_with('0')., 0u).;
+
+            let (precision, rest) <- case rest.split_first(). {
+                Option(Some(('.', tail))) => case tail.first(). {
+                    Option(Some(c)) if c.is_ascii_digit(). => digits(tail.trim_start_with('0')., 0u).,
+                    _ => invalid().
+                },
+                _ => Result.ok((unit, rest)).
+            };
+
+            let style <- case rest.split_first(). {
+                Option(None()) => Result.ok(unit).,
+                Option(Some((('b' | 'o' | 'x' | 'X' | 'e' | 'E') as style, ""))) => Result.ok(style).,
+                _ => invalid().
+            };
+
+            Result.ok(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)).
+        };
+        let from_str = fn(Str() as text) try_from_str(text)..unwrap_or_else(error).;
     }
 }
 
@@ -70,4 +118,9 @@ let format = fn(Iter(_) as parts, Iter(_) as values) {
         }
     }).;
     "".join(Iter.once(first)..chain(chunks).).
+};
+
+let $ = fn(Iter(_) as parts, Iter(_) as values) {
+    let entries = values.map(fn((value, spec)) (value, FormatOptions.from_str(spec).)).;
+    format(parts, entries).
 };

@@ -3,6 +3,65 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn interpolation_formats_expressions_and_nested_strings() {
+    let source = SourceFile::new(
+        r#"
+        import std
+        let name = "Eel";
+        let "Hello Eel {x} 0x7b******" = $"Hello {name} {{x}} {123, *<#10x }";
+        let add = fn(a, b) { a + b };
+        let "5:🦀éa🦀🦀" = std.fmt.$"{add(1, 2). + 2}:{"éab", 🦀^5.2}";
+        let "{a3}" = $"{{{$"a{ { let n = 3; n } }"}}}";
+        let "" = $"";
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn custom_prefix_receives_literal_parts_and_unparsed_specifiers() {
+    let source = SourceFile::new(
+        r#"
+        let custom = mod {
+            let check = fn(parts, values) {
+                let ("{", rest) = parts.next()..unwrap().;
+                let ("", rest) = rest.next()..unwrap().;
+                let ("", _) = rest.next()..unwrap().;
+                let (((1, 2), "custom, spec"), rest) = values.next()..unwrap().;
+                let ((42, ""), _) = rest.next()..unwrap().;
+                42
+            };
+        };
+        custom.check"{{{(1, 2), custom, spec  }{42}"
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn format_options_parse_in_rust_order_and_reject_invalid_counts() {
+    let source = SourceFile::new(
+        r##"
+        import std.fmt.FormatOptions
+        let "+0x00002A" = FormatOptions.from_str("+#09X")..format(42u).;
+        let "1.23e2" = FormatOptions.try_from_str(".2e")..unwrap()..format(123).;
+        let "00042" = FormatOptions.from_str("00005")..format(42).;
+        let "ab" = FormatOptions.from_str(".0002")..format("abc").;
+        let ">>>a" = FormatOptions.from_str(">>4")..format("a").;
+        let true = FormatOptions.try_from_str("65535.65535")..is_ok().;
+        let true = FormatOptions.try_from_str("65536")..is_err().;
+        let true = FormatOptions.try_from_str(".65536")..is_err().;
+        let true = FormatOptions.try_from_str(".")..is_err().;
+        let true = FormatOptions.try_from_str("*<10#x")..is_err().;
+        42
+        "##,
+    );
+    assert_exit(&source.run(), 42, "", "");
+    assert_failure(&SourceFile::new(r#"$"{1, bad}""#).run(), "as FormatOptions");
+}
+
+#[test]
 fn format_passes_each_values_options_to_its_formatter() {
     let source = SourceFile::new(
         r#"

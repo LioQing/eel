@@ -200,6 +200,11 @@ impl<'src> Imports<'src> {
 
             match binding {
                 PreludeBinding::Namespace(name) => scope.bind(name, None, module.value()),
+                PreludeBinding::Symbol(name) => scope.bind(
+                    name,
+                    module.definition.exports[name],
+                    module.symbol(Spanned::new(name, span)),
+                ),
                 PreludeBinding::Exports => {
                     for (&name, &fixity) in &module.definition.exports {
                         scope.bind(name, fixity, module.symbol(Spanned::new(name, span)));

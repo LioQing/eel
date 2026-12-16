@@ -159,23 +159,92 @@ pub fn lexer<'src>()
         .then(any().and_is(just('\n').not()).repeated())
         .padded();
 
-    tok.map_with(|tok, e| Spanned::new(tok, e.span()))
-        .padded_by(comment.repeated())
-        .padded()
-        .recover_with(skip_then_retry_until(any().ignored(), end()))
-        .repeated()
-        .collect::<Vec<_>>()
-        // Validate after tokenization so invalid integers cannot fall back to identifiers
-        // or recover into executable fragments of the original literal.
-        .try_map(|toks, _| {
-            toks.into_iter()
-                .map(|Spanned { value, span }| {
-                    value
-                        .map(|tok| Spanned::new(tok, span))
-                        .map_err(|err| Rich::custom(span, err))
-                })
-                .collect()
-        })
+    let trivia = comment.repeated().padded();
+    let token = tok
+        .map_with(|tok, e| Spanned::new(tok, e.span()))
+        .recover_with(skip_then_retry_until(any().ignored(), end()));
+    let part = choice((
+        just("{{").to('{'),
+        just("}}").to('}'),
+        escape,
+        none_of("\"\\{}"),
+    ))
+    .repeated()
+    .collect::<String>()
+    .then(one_of("\"{"))
+    .map(|(text, end)| match end {
+        '{' => Token::InterpPart(text.into()),
+        _ => Token::InterpEnd(text.into()),
+    })
+    .labelled("interpolated string");
+    let spec = just(',')
+        .ignore_then(none_of('}').repeated().to_slice())
+        .or_not()
+        .then_ignore(just('}'))
+        .map(|s: Option<&str>| Token::InterpSpec(s.unwrap_or_default().trim()));
+
+    custom(move |input| {
+        let mut tokens = Vec::new();
+        // Each open interpolation tracks its own delimiter depth. Inside a
+        // call, tuple, array or block, commas and braces are ordinary tokens.
+        let mut holes = Vec::new();
+        loop {
+            input.parse(&trivia)?;
+            let start = input.cursor();
+            if matches!(holes.last(), Some(0)) && matches!(input.peek(), Some(',' | '}')) {
+                let spec = input.parse(&spec)?;
+                tokens.push(Spanned::new(Ok(spec), input.span_since(&start)));
+                holes.pop();
+            } else {
+                if input.peek().is_none() {
+                    if !holes.is_empty() {
+                        return Err(Rich::custom(
+                            input.span_since(&start),
+                            "Unclosed interpolation",
+                        ));
+                    }
+                    break;
+                }
+                let Spanned { value, span } = input.parse(&token)?;
+                if let (Some(depth), Ok(tok)) = (holes.last_mut(), &value) {
+                    match tok {
+                        Token::OpenParen | Token::OpenBracket | Token::OpenBrace => *depth += 1,
+                        Token::CloseParen | Token::CloseBracket | Token::CloseBrace
+                            if *depth > 0 =>
+                        {
+                            *depth -= 1
+                        }
+                        _ => {}
+                    }
+                }
+                let prefix = matches!(value, Ok(Token::Ident(_))) && input.peek() == Some('"');
+                tokens.push(Spanned::new(value, span));
+                if !prefix {
+                    continue;
+                }
+                input.next();
+            }
+
+            let start = input.cursor();
+            let text = input.parse(&part)?;
+            if matches!(text, Token::InterpPart(_)) {
+                holes.push(0);
+            }
+            tokens.push(Spanned::new(Ok(text), input.span_since(&start)));
+        }
+        Ok(tokens)
+    })
+    // Validate after tokenization so invalid integers cannot fall back to identifiers
+    // or recover into executable fragments of the original literal.
+    .try_map(|toks, _| {
+        toks.into_iter()
+            .map(|Spanned { value, span }| {
+                value
+                    .map(|tok| Spanned::new(tok, span))
+                    .map_err(|err| Rich::custom(span, err))
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]
@@ -474,6 +543,20 @@ mod tests {
     }
 
     #[test]
+    fn interpolation_requires_an_adjacent_prefix_and_balanced_braces() {
+        assert_lex!(
+            r#"$ "{x}" tag"{{\n}}""#,
+            Token::Ident("$"),
+            Token::Str("{x}".to_owned().into()),
+            Token::Ident("tag"),
+            Token::InterpEnd("{\n}".to_owned().into()),
+        );
+        for src in [r#"$"}""#, r#"$"{x""#, r#"$"{x, #x""#, r#"tag"{{"#] {
+            assert!(lexer().parse(src).has_errors(), "{src}");
+        }
+    }
+
+    #[test]
     fn test_ident() {
         assert_lex!(
             r#"foo bar _baz abc123 🦀 ::<> a+b @ @T a@b foo"bar"foo"#,
@@ -488,7 +571,7 @@ mod tests {
             Token::Ident("@T"),
             Token::Ident("a@b"),
             Token::Ident("foo"),
-            Token::Str(String::from("bar").into()),
+            Token::InterpEnd(String::from("bar").into()),
             Token::Ident("foo"),
         );
     }

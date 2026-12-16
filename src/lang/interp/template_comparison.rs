@@ -177,6 +177,9 @@ fn compare_captured_values<'src>(
                 compare_captured_values(a, b, active)
             })?
         }
+        (Value::Native(NativeValue::Collection(a)), Value::Native(NativeValue::Collection(b))) => {
+            a == b
+        }
         (Value::Native(NativeValue::FileHandle(a)), Value::Native(NativeValue::FileHandle(b))) => {
             a == b
         }

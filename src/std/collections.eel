@@ -1,0 +1,119 @@
+import iter.Iter
+import opt.Option
+import templates.Integral
+
+let {
+    Map = fn() {
+        let len = fn() __collection_len(__map_data).;
+        let is_empty = fn() { len(). == 0u };
+        let insert = fn(key, value) __collection_insert(__map_data, (key, value), Map()).;
+        let remove = fn(key) __collection_remove(__map_data, key, Map()).;
+        let contains_key = fn(key) __collection_contains(__map_data, key).;
+        let get = fn(key) __map_get(__map_data, key, Option.some, Option.none).;
+        let to_array = fn() __collection_array(__map_data).;
+        let iter = fn() to_array()..iter().;
+        let keys = fn() iter()..map(fn((key, _)) key).;
+        let values = fn() iter()..map(fn((_, value)) value).;
+    };
+
+    Map = mod {
+        let new = fn() Map();
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__map_data, cursor.collect(array.Array)., Map()).;
+    }
+}
+
+let {
+    Set = fn() {
+        let len = fn() __collection_len(__set_data).;
+        let is_empty = fn() { len(). == 0u };
+        let insert = fn(value) __collection_insert(__set_data, value, Set()).;
+        let remove = fn(value) __collection_remove(__set_data, value, Set()).;
+        let contains = fn(value) __collection_contains(__set_data, value).;
+        let to_array = fn() __collection_array(__set_data).;
+        let iter = fn() to_array()..iter().;
+    };
+
+    Set = mod {
+        let new = fn() Set();
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__set_data, cursor.collect(array.Array)., Set()).;
+    }
+}
+
+let {
+    TreeMap = fn() {
+        let len = fn() __collection_len(__tree_map_data).;
+        let is_empty = fn() { len(). == 0u };
+        let insert = fn(key, value) __collection_insert(__tree_map_data, (key, value), TreeMap()).;
+        let remove = fn(key) __collection_remove(__tree_map_data, key, TreeMap()).;
+        let contains_key = fn(key) __collection_contains(__tree_map_data, key).;
+        let get = fn(key) __map_get(__tree_map_data, key, Option.some, Option.none).;
+        let first = fn() __collection_peek(__tree_map_data, true, Option.some, Option.none).;
+        let last = fn() __collection_peek(__tree_map_data, false, Option.some, Option.none).;
+        let to_array = fn() __collection_array(__tree_map_data).;
+        let iter = fn() to_array()..iter().;
+        let keys = fn() iter()..map(fn((key, _)) key).;
+        let values = fn() iter()..map(fn((_, value)) value).;
+    };
+
+    TreeMap = mod {
+        let new = fn() TreeMap();
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_map_data, cursor.collect(array.Array)., TreeMap()).;
+    }
+}
+
+let {
+    TreeSet = fn() {
+        let len = fn() __collection_len(__tree_set_data).;
+        let is_empty = fn() { len(). == 0u };
+        let insert = fn(value) __collection_insert(__tree_set_data, value, TreeSet()).;
+        let remove = fn(value) __collection_remove(__tree_set_data, value, TreeSet()).;
+        let contains = fn(value) __collection_contains(__tree_set_data, value).;
+        let first = fn() __collection_peek(__tree_set_data, true, Option.some, Option.none).;
+        let last = fn() __collection_peek(__tree_set_data, false, Option.some, Option.none).;
+        let to_array = fn() __collection_array(__tree_set_data).;
+        let iter = fn() to_array()..iter().;
+    };
+
+    TreeSet = mod {
+        let new = fn() TreeSet();
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_set_data, cursor.collect(array.Array)., TreeSet()).;
+    }
+}
+
+let {
+    Heap = fn() {
+        let len = fn() __collection_len(__heap_data).;
+        let is_empty = fn() { len(). == 0u };
+        let push = fn(value) __collection_insert(__heap_data, value, Heap()).;
+        let peek = fn() __collection_peek(__heap_data, true, Option.some, Option.none).;
+        let pop = fn() __collection_pop(__heap_data, true, Heap(), Option.some, Option.none).;
+        let to_array = fn() __collection_array(__heap_data).;
+        let iter = fn() to_array()..iter().;
+    };
+
+    Heap = mod {
+        let new = fn() Heap();
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__heap_data, cursor.collect(array.Array)., Heap()).;
+    }
+}
+
+let {
+    Deque = fn() {
+        let len = fn() __collection_len(__deque_data).;
+        let is_empty = fn() { len(). == 0u };
+        let push_front = fn(value) __deque_push_front(__deque_data, value, Deque()).;
+        let push_back = fn(value) __collection_insert(__deque_data, value, Deque()).;
+        let front = fn() __collection_peek(__deque_data, true, Option.some, Option.none).;
+        let back = fn() __collection_peek(__deque_data, false, Option.some, Option.none).;
+        let pop_front = fn() __collection_pop(__deque_data, true, Deque(), Option.some, Option.none).;
+        let pop_back = fn() __collection_pop(__deque_data, false, Deque(), Option.some, Option.none).;
+        let get = fn(Integral(..) as index) __deque_get(__deque_data, index, Option.some, Option.none).;
+        let to_array = fn() __collection_array(__deque_data).;
+        let iter = fn() to_array()..iter().;
+    };
+
+    Deque = mod {
+        let new = fn() Deque();
+        let from_iter = fn(Iter(_) as cursor) __collection_from(__deque_data, cursor.collect(array.Array)., Deque()).;
+    }
+}

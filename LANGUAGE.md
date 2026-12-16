@@ -914,6 +914,59 @@ Arrays use a persistent vector:
 `len` is constant time, and `push_back` and `split_last` touch only a
 logarithmic number of nodes rather than copying all elements.
 
+## Collections
+
+Import the constructors you need from `std.collections`. Each constructor
+creates an empty collection with `Map()` or `Map.new().`, for example.
+`Map()` as a pattern matches any map, including a nonempty one.
+
+```eel
+import std.collections.{ Map, Heap }
+
+let prices = Map().insert("apple", 3)..insert("pear", 5).;
+let queue = prices.values()..collect(Heap).;
+let (largest, rest) = queue.pop()..unwrap().;
+{ (largest, rest.len()., queue.len().) }
+// (5, 1u, 2u)
+```
+
+All six collections provide `len().`, `is_empty().`, `to_array().` and
+`iter().`. Iteration takes an array snapshot in the same order as `to_array`.
+Updates use persistent data structures. Earlier versions remain usable and
+share unchanged nodes with newer versions. For bulk construction, use
+`cursor.collect(Map).` or `Map.from_iter(cursor).` to fill one container
+from the collected items.
+
+- `Map` and `TreeMap` take `(key, value)` pairs from an iterator.
+  `insert(key, value).` replaces any previous value, so the last duplicate
+  wins. Use `get(key).` for an option, `contains_key(key).` for a boolean
+  and `remove(key).` for a map without that key. `iter().` yields pairs,
+  while `keys().` and `values().` return iterators over each part.
+- `Set` and `TreeSet` keep one copy of each key. Use `insert(key).`,
+  `remove(key).` and `contains(key).`. Removing a missing key from a
+  map or set leaves the contents unchanged.
+- `Map` and `Set` use hash tries with unspecified iteration order.
+  `TreeMap` and `TreeSet` use red-black trees and iterate in ascending key
+  order. `first().` and `last().` return an optional pair for a tree map or
+  key for a tree set.
+- `Heap` is a max-priority queue. `push(item).` keeps duplicates, `peek().`
+  returns the optional maximum and `pop().` removes one maximum. Iteration goes
+  from largest to smallest. A cached maximum makes `peek` constant time.
+  A red-black tree stores the remaining items, grouped by priority.
+- `Deque` iterates front to back. Use `push_front(item).`, `push_back(item).`,
+  `pop_front().` and `pop_back().` at either end. `front().`, `back().` and
+  `get(index).` return options. Indices start at zero, and negative or
+  out-of-range indices return `None`. Two persistent vectors store the ends.
+  Popping from an empty side rebuilds the halves in linear time.
+
+All pops return `Option(Some((item, rest)))` or `Option(None())` when empty.
+Map values and deque items can be any Eel value. Map keys, set members and
+heap items use the same structural comparison. In ascending type order they
+are `unit`, `Bool`, `Int`, `Uint`, `Float`, `Char`, `Str`, `Tuple` and
+`Array`. Numeric types are distinct keys. Both floating-point zeros compare
+equal and NaN is rejected. Tuples and arrays compare lexicographically and
+must themselves contain only valid keys.
+
 ## Lazy iterators
 
 `import std.iter.Iter` gives you the immutable iterator constructor. A call to

@@ -92,6 +92,9 @@ bundled_modules! {
         literal_constructor: Some((builtin::array::literal::CTOR, "Array")),
         install_intrinsics: Some(builtin::array::install),
     };
+    Collections: "collections.eel" {
+        install_intrinsics: Some(builtin::collections::install),
+    };
     Fmt: "fmt.eel";
     Fs: "fs.eel";
     Io: "io.eel" {

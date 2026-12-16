@@ -185,6 +185,7 @@ impl fmt::Display for Prim {
 #[derive(Debug, Clone, PartialEq)]
 pub enum NativeValue<'src> {
     Array(rpds::Vector<ValueRef<'src>>),
+    Collection(Rc<crate::lang::builtin::collections::Collection<'src>>),
     FileHandle(u64),
     Str(Rc<String>),
     Tuple(Rc<[ValueRef<'src>]>),

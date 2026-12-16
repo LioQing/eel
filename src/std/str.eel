@@ -12,8 +12,8 @@ let {
         let to_formatted_str = fn(FormatOptions(style, fill, align, width, _, _, _, precision)) {
             __str_format(__str_data, style, fill, align, width, precision, Str()).
         };
-        let parse = fn((fn(..) | _ { .. }) as target) target.from_str(text).;
-        let try_parse = fn((fn(..) | _ { .. }) as target) target.try_from_str(text).;
+        let parse = fn(_ { .. } as target) target.from_str(text).;
+        let try_parse = fn(_ { .. } as target) target.try_from_str(text).;
 
         let eq = fn(Str() as other) __str_eq(__str_data, other).;
         let ne = fn(Str() as other) eq(other)..not().;

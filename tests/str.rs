@@ -224,8 +224,10 @@ fn primitive_parsers_accept_display_text_and_report_invalid_input() {
         import std.res.{ Result, Ok, Err }
         let Signed = Int;
         let Int = unit;
+        let _ { .. } = Signed;
+        let _ { from_str, .. } = Signed;
         let (-42, 42u, 1.25) =
-            (Signed.from_str("-42")., "42".parse(Uint)., "1.25".parse(Float).);
+            (from_str("-42")., "42".parse(Uint)., "1.25".parse(Float).);
         let (unit, true, '🦀') =
             ("unit".parse(Unit)., Bool.from_str("true")., "🦀".parse(Char).);
         let Result(Ok(-42)) = "-42".try_parse(Signed).;

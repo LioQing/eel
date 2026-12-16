@@ -186,8 +186,8 @@ fn match_members<'src>(
     let fields = match value {
         Value::Struct(applied) => field_scope(applied),
         Value::Prim(receiver) => primitive_fields(receiver, env, span),
-        Value::Definition(Definition::Module(module)) => {
-            let module = module.definition();
+        Value::Definition(def) => {
+            let module = def.members()?.definition();
             module_bindings(&module, span).map(|env| {
                 let names = module
                     .exports
@@ -422,6 +422,7 @@ fn match_patt_branch<'src>(
         (Patt::Members(target, members), v) => {
             match (target, v) {
                 (_, Value::Definition(Definition::Module(_))) => {}
+                (MemberTarget::Any, Value::Definition(def)) if def.members().is_some() => {}
                 (MemberTarget::Any, Value::Struct(s)) if builtin::tuple::contents(s).is_none() => {}
                 (MemberTarget::Any, Value::Prim(_)) => {}
                 _ => return None,

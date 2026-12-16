@@ -19,10 +19,10 @@ fn member_patterns_distinguish_modules_structs_and_functions() {
         "let M = mod { let x = 40; };
          let A = fn(x) { let y = x; };
          let A = mod { let x = 0; };
-         case (M, A, A(2)) {
-            (_(..) { .. }, _, _) | (fn(..), _, _) => 0,
-            (_, mod { .. }, _) | (_, _ { .. }, _) | (_, _, mod { .. }) => 0,
-            (mod { x }, fn A, _(2) { y, .. }) => x + y
+         case (M, A, A(2), fn() unit) {
+            (_(..) { .. }, _, _, _) | (fn(..), _, _, _) => 0,
+            (_, mod { .. }, _, _) | (_, _, mod { .. }, _) | (_, _, _, _ { .. }) => 0,
+            (mod { x }, _ { x = 0 }, _(2) { y, .. }, fn()) => x + y
          }",
         42,
     );

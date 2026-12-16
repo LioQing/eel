@@ -371,7 +371,9 @@ as an argument and uses `f(x).` to compute each new element.
   fields as `.x` and `.y`. Without `..`, the list must cover every visible
   field. End it with `..` to ignore other fields. You can also match arguments
   and members together (`A(first, ..) { x, .. }`), or omit the constructor
-  name (`_ { x, .. }` or `_(..) { x, .. }`).
+  name (`_ { x, .. }` or `_(..) { x, .. }`). `_ { x, .. }` also matches
+  associated fields on constructors, including primitive constructors such as
+  `Int`. `mod { x, .. }` matches only modules.
 - `_(..)` matches any struct or primitive without naming a constructor or
   evaluating a body. It does not match functions or nonempty tuples. A wildcard
   constructor takes the same argument patterns as a named one: `_(A(x), ..)`

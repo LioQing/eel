@@ -13,7 +13,10 @@ fn test_instance_alias() {
         42,
     );
     assert_returned("let Box = fn(x) as this this; Box(42)..x", 42);
-    assert_error("let f = fn() as me me; f().me", "Struct has no field `me`");
+    assert_error(
+        "let f = fn() as me me; f().me",
+        "Struct `f` has no field `me`",
+    );
 }
 
 #[test]
@@ -50,12 +53,12 @@ fn test_instance_alias_reports_reentry_during_initialization() {
     let source = "let f = fn() as this { let a = this.b; let b = 42; a }; f().a";
     let error = assert_error(
         source,
-        "Field `b` is not available during struct initialization",
+        "Struct `f` cannot provide field `b` during initialization",
     );
     assert_eq!(&source[error.primary_span.into_range()], "b");
     assert_error(
         "let f = fn() as this { let a = this.; a }; f().",
-        "Cannot force a struct during its initialization",
+        "Struct `f` cannot be forced during initialization",
     );
 }
 
@@ -254,7 +257,7 @@ fn test_field_access_excludes_captures_and_nested_bindings() {
             "n",
         ),
     ] {
-        assert_error(source, &format!("Struct has no field `{field}`"));
+        assert_error(source, &format!("Struct `f` has no field `{field}`"));
     }
     assert_returned("let f = fn() { { let n = 42; n } }; f().", 42);
     assert_returned(
@@ -280,7 +283,7 @@ fn test_field_access_stops_before_a_let_bind() {
     for field in ["x", "after"] {
         assert_error(
             &format!("{source} f().{field}"),
-            &format!("Struct has no field `{field}`"),
+            &format!("Struct `f` has no field `{field}`"),
         );
     }
     assert_returned(&format!("{source} f()."), 42);

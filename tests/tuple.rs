@@ -53,10 +53,13 @@ fn get_returns_an_option_without_forcing_elements() {
 fn get_requires_an_integer_at_application_and_keeps_backing_private() {
     for (program, diagnostic) in [
         ("(42,).get('a')", "did not match value 'a'"),
-        ("(42,).__tuple_data", "Struct has no field `__tuple_data`"),
+        (
+            "(42,).__tuple_data",
+            "Struct `Tuple` has no field `__tuple_data`",
+        ),
         (
             "import std.tuple.__tuple_get\nunit",
-            "Module does not export `__tuple_get`",
+            "Module `std/tuple.eel` does not export `__tuple_get`",
         ),
         ("Tuple", "Variable `Tuple` not found"),
     ] {

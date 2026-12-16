@@ -224,7 +224,9 @@ fn test_repl_reports_a_missing_field_at_its_name() {
     assert_eq!(std::str::from_utf8(&output.stdout).unwrap(), "42\n");
     let stderr = std::str::from_utf8(&output.stderr).unwrap();
     assert!(stderr.contains("<repl:3>:1:7"), "{stderr}");
-    assert!(stderr.contains("Struct has no field `β`"), "{stderr}");
+    assert!(stderr.contains("Struct `α` has no field `β`"), "{stderr}");
+    assert!(stderr.contains("<repl:1>:1:11"), "{stderr}");
+    assert!(stderr.contains("Constructor defined here"), "{stderr}");
 }
 
 #[test]

@@ -381,23 +381,23 @@ fn str_backing_and_intrinsics_are_private() {
     for (program, diagnostic) in [
         (
             "import std.str.__str_push\nunit",
-            "Module does not export `__str_push`",
+            "Module `std/str.eel` does not export `__str_push`",
         ),
         (
             "import std.str.__str_iter_next\nunit",
-            "Module does not export `__str_iter_next`",
+            "Module `std/str.eel` does not export `__str_iter_next`",
         ),
         (
             "import std.str.__str_from_iter\nunit",
-            "Module does not export `__str_from_iter`",
+            "Module `std/str.eel` does not export `__str_from_iter`",
         ),
         (
             "import std.str\nstr.__str_data",
-            "Struct has no field `__str_data`",
+            "Module `std/str.eel` has no field `__str_data`",
         ),
         (
             "import std.str.Str\nlet text = Str().push_back('a').;\ntext.__str_data",
-            "Struct has no field `__str_data`",
+            "Struct `Str` has no field `__str_data`",
         ),
         (
             "import std.str.Str\n__str_len",

@@ -50,14 +50,29 @@ fn modules_are_lazy_and_keep_member_scopes_separate() {
     );
     assert!(parse_expr("mod { (fn() unit)(). }").is_err());
     let bindings = "let A = fn(x) { let field = x; }; let A = mod { let new = 42; };";
-    assert_error(&format!("{bindings} A(0).new"), "no field");
-    assert_error(&format!("{bindings} A.field"), "no field");
+    assert_error(
+        &format!("{bindings} A(0).new"),
+        "Struct `A` has no field `new`",
+    );
+    let source = format!("{bindings} let Alias = A; Alias.field");
+    let error = assert_error(&source, "Module `A` has no field `field`");
+    let module_start = source.find("A = mod").unwrap();
+    assert_eq!(
+        error.related_labels[0].span.into_range(),
+        module_start..module_start + 1
+    );
     assert_error(
         "let A = fn(x) x; let A = mod { let bad = x; }; A.bad",
         "not found",
     );
     assert_error(
         "let A = fn(x) x; let old = A; let A = mod {}; A(42)",
-        "Expected a function",
+        "Expected a function, but got module `A`",
     );
+    let source = "let ABC = mod {}; let alias = ABC; alias.missing";
+    let error = assert_error(source, "Module `ABC` has no field `missing`");
+    assert_eq!(&source[error.primary_span.into_range()], "missing");
+    let definition = &error.related_labels[0];
+    assert_eq!(definition.span.into_range(), 4..7);
+    assert_eq!(definition.text, "Module defined here");
 }

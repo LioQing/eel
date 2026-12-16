@@ -10,7 +10,7 @@ fn test_let_bind_requires_a_bind_field() {
             "let bind = fn(value, next) next(value).;
              let Box = fn(value) unit;
              let x <- Box(42); x",
-            "Struct has no field `bind`",
+            "Struct `Box` has no field `bind`",
         ),
     ] {
         let file = SourceFile::new(source);
@@ -329,7 +329,10 @@ fn print_actions_only_call_to_str_when_run() {
 #[test]
 fn print_actions_require_to_str_to_return_a_string() {
     for (source, message) in [
-        ("io.Io.println([1]).", "Struct has no field `to_str`"),
+        (
+            "io.Io.println([1]).",
+            "Struct `Array` has no field `to_str`",
+        ),
         (
             "let Bad = fn() { let to_str = fn() 42; }; io.Io.println(Bad()).",
             "Expected a Str",

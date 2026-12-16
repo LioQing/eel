@@ -91,9 +91,16 @@ fn imported_modules_have_their_own_private_prelude() {
     );
 
     project.write("main.eel", "import library.producer.io\nunit");
-    assert_failure(&project.run("main.eel"), "Module does not export `io`");
+    assert_failure(
+        &project.run("main.eel"),
+        "producer.eel` does not export `io`",
+    );
     project.write("main.eel", "import library.producer\nproducer.io");
-    assert_failure(&project.run("main.eel"), "Struct has no field `io`");
+    let output = project.run("main.eel");
+    assert_failure(&output, "producer.eel` has no field `io`");
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("producer.eel:1:1"), "{diagnostics}");
+    assert!(diagnostics.contains("Module defined here"), "{diagnostics}");
 }
 
 #[test]
@@ -148,7 +155,7 @@ fn a_factory_must_be_accessed_through_its_constructor() {
     project.write("main.eel", "import std.str.from_iter\nunit");
     assert_failure(
         &project.run("main.eel"),
-        "Module does not export `from_iter`",
+        "Module `std/str.eel` does not export `from_iter`",
     );
 }
 
@@ -167,7 +174,10 @@ fn unknown_bundled_module_does_not_fall_back_to_the_filesystem() {
     project.write("std/mod.eel", "import unknown\nunit");
     project.write("std/unknown.eel", "42");
     project.write("main.eel", "import std.unknown\nunit");
-    assert_failure(&project.run("main.eel"), "Module does not export `unknown`");
+    assert_failure(
+        &project.run("main.eel"),
+        "Module `std/mod.eel` does not export `unknown`",
+    );
 }
 
 impl Drop for Project {
@@ -195,11 +205,14 @@ fn imported_modules_require_unit_tails_and_cannot_be_called_or_forced() {
     assert_exit(&project.run("main.eel"), 42, "", "");
     for tail in ["42", "1.div(0).", "(fn() unit)()."] {
         project.write("m.eel", &format!("let value = 42; {tail}"));
-        assert_failure(&project.run("main.eel"), "Module must end");
+        assert_failure(&project.run("main.eel"), "m.eel` must end with `unit`");
     }
-    for expr in ["io()", "io."] {
+    for (expr, expected) in [("io()", "a function"), ("io.", "a struct")] {
         project.write("main.eel", expr);
-        assert_failure(&project.run("main.eel"), "Expected");
+        assert_failure(
+            &project.run("main.eel"),
+            &format!("Expected {expected}, but got module `std/io.eel`"),
+        );
     }
 }
 
@@ -238,10 +251,10 @@ fn dotted_imports_traverse_only_exposed_submodules() {
     project.write("main.eel", "import outer.inner.private.answer\nanswer");
     assert_failure(
         &project.run("main.eel"),
-        "Module has no submodule `private`",
+        "mod.eel` has no submodule `private`",
     );
     project.write("main.eel", "import outer\nouter.inner.private.answer");
-    assert_failure(&project.run("main.eel"), "Struct has no field `private`");
+    assert_failure(&project.run("main.eel"), "mod.eel` has no field `private`");
 
     project.write("main.eel", "import outer.inner.public\nouter");
     assert_failure(&project.run("main.eel"), "Variable `outer` not found");
@@ -253,7 +266,7 @@ fn dotted_imports_traverse_only_exposed_submodules() {
     project.write("main.eel", "import consumer.public.answer\nanswer");
     assert_exit(&project.run("main.eel"), 44, "", "");
     project.write("main.eel", "import consumer.outer\nunit");
-    assert_failure(&project.run("main.eel"), "Module does not export `outer`");
+    assert_failure(&project.run("main.eel"), "mod.eel` does not export `outer`");
 }
 
 #[test]
@@ -313,7 +326,10 @@ fn nested_import_groups_only_follow_exposed_submodules() {
     project.write("library/mod.eel", "let child = 42;\nunit");
     project.write("library/child.eel", "let f = 42;\nunit");
     project.write("main.eel", "import library.{ child.{ f } }\nf");
-    assert_failure(&project.run("main.eel"), "Module has no submodule `child`");
+    assert_failure(
+        &project.run("main.eel"),
+        "mod.eel` has no submodule `child`",
+    );
 }
 
 #[test]
@@ -334,8 +350,8 @@ fn grouped_namespace_aliases_are_exposed_and_follow_import_order() {
     );
 
     for (path, message) in [
-        ("public.child.f", "Module has no submodule `child`"),
-        ("public.value", "Module does not export `value`"),
+        ("public.child.f", "mod.eel` has no submodule `child`"),
+        ("public.value", "mod.eel` does not export `value`"),
     ] {
         project.write("main.eel", &format!("import {path}\nunit"));
         assert_failure(&project.run("main.eel"), message);
@@ -346,7 +362,10 @@ fn grouped_namespace_aliases_are_exposed_and_follow_import_order() {
         "public/mod.eel",
         "import library.{ child.{ . as submod }, child.{ f as submod } }\nunit",
     );
-    assert_failure(&project.run("main.eel"), "Module has no submodule `submod`");
+    assert_failure(
+        &project.run("main.eel"),
+        "mod.eel` has no submodule `submod`",
+    );
     project.write(
         "public/mod.eel",
         "import library.{ child.{ f as submod }, child.{ . as submod } }\nunit",
@@ -454,10 +473,10 @@ fn only_top_level_let_bindings_can_be_imported_as_symbols() {
     assert_exit(&project.run("main.eel"), 42, "1\n", "");
 
     for (path, message) in [
-        ("m.io_print.bind", "Module has no submodule `io_print`"),
-        ("m.io_print.{ bind }", "Module has no submodule `io_print`"),
-        ("m.hidden", "Module does not export `hidden`"),
-        ("m.Io", "Module does not export `Io`"),
+        ("m.io_print.bind", "m.eel` has no submodule `io_print`"),
+        ("m.io_print.{ bind }", "m.eel` has no submodule `io_print`"),
+        ("m.hidden", "m.eel` does not export `hidden`"),
+        ("m.Io", "m.eel` does not export `Io`"),
     ] {
         project.write("main.eel", &format!("import {path}\nunit"));
         assert_failure(&project.run("main.eel"), message);
@@ -506,7 +525,7 @@ fn imports_are_checked_statically_and_only_allowed_before_the_body() {
         "main.eel",
         "import m.{ value, missing as alias }\nio.Io.print(value).",
     );
-    assert_failure(&project.run("main.eel"), "Module does not export `missing`");
+    assert_failure(&project.run("main.eel"), "m.eel` does not export `missing`");
 }
 
 #[test]
@@ -642,13 +661,13 @@ fn imports_in_a_cycle_are_still_checked_before_evaluation() {
     project.write("b.eel", "import a.missing\nunit");
     project.write("main.eel", "import a\nio.Io.print(42).");
     let output = project.run("main.eel");
-    assert_failure(&output, "Module does not export `missing`");
+    assert_failure(&output, "a.eel` does not export `missing`");
     assert!(output.stdout.is_empty());
 
     // A failed link must not make a half-linked namespace usable in the REPL.
     let output = project.repl("import a\nimport a\n42\n");
     let diagnostics = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostics.contains("Module does not export `missing`"));
+    assert!(diagnostics.contains("a.eel` does not export `missing`"));
     assert!(diagnostics.contains("<repl:1>"));
     assert!(diagnostics.contains("<repl:2>"));
     assert_eq!(output.stdout, b"42\n");

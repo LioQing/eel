@@ -106,9 +106,12 @@ fn format_rejects_invalid_options_and_unpaired_values() {
         ),
         (
             "opts.format([1]).",
-            "Struct has no field `to_formatted_str`",
+            "Struct `Array` has no field `to_formatted_str`",
         ),
-        ("opts.to_str().", "Struct has no field `to_str`"),
+        (
+            "opts.to_str().",
+            "Struct `FormatOptions` has no field `to_str`",
+        ),
         (
             "format([\"\", \"\"].iter()., [1].iter().).",
             "FormatOptions",

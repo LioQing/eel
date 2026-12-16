@@ -103,7 +103,7 @@ fn from_reports_a_missing_iter_field() {
         iter.Iter.from(Single(42)).
         ",
     );
-    assert_failure(&source.run(), "Struct has no field `iter`");
+    assert_failure(&source.run(), "Struct `Single` has no field `iter`");
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn collect_reports_a_missing_from_iter_field_without_pulling() {
         poison.collect(Target()).
         "#,
     );
-    assert_failure(&source.run(), "Struct has no field `from_iter`");
+    assert_failure(&source.run(), "Struct `Target` has no field `from_iter`");
 }
 
 #[test]
@@ -170,7 +170,10 @@ fn try_collect_reports_a_missing_try_from_iter_field_without_pulling() {
         poison.try_collect(Target()).
         "#,
     );
-    assert_failure(&source.run(), "Struct has no field `try_from_iter`");
+    assert_failure(
+        &source.run(),
+        "Struct `Target` has no field `try_from_iter`",
+    );
 }
 
 #[test]

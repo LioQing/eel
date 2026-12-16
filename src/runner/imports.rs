@@ -281,9 +281,12 @@ impl<'src> Imports<'src> {
 
         for &part in parents {
             module = self.child(sources, &module, part, active)?.ok_or_else(|| {
-                Diagnostic::new(
+                module.definition.diagnostic(
                     part.span,
-                    format!("Module has no submodule `{}`", part.value),
+                    format!(
+                        "Module `{}` has no submodule `{}`",
+                        module.definition.path, part.value
+                    ),
                 )
             })?;
         }
@@ -309,9 +312,12 @@ impl<'src> Imports<'src> {
             .get(name.value)
             .copied()
             .ok_or_else(|| {
-                Diagnostic::new(
+                module.definition.diagnostic(
                     name.span,
-                    format!("Module does not export `{}`", name.value),
+                    format!(
+                        "Module `{}` does not export `{}`",
+                        module.definition.path, name.value
+                    ),
                 )
             })?;
         Ok(ResolvedImport::Symbol {
@@ -355,9 +361,12 @@ impl<'src> Imports<'src> {
         }
         let key = (module.body_span.start, name.value);
         if !active.insert(key) {
-            return Err(Diagnostic::new(
+            return Err(module.definition.diagnostic(
                 name.span,
-                format!("Circular submodule path for `{}`", name.value),
+                format!(
+                    "Circular submodule path for `{}` in module `{}`",
+                    name.value, module.definition.path
+                ),
             ));
         }
         let result = self.resolve_import(sources, import, active);
@@ -485,10 +494,15 @@ impl<'src> Imports<'src> {
         unit: WithImports<'src, Spanned<SyntaxExpr<'src>>>,
         imported_at: Option<Span>,
     ) -> Rc<Module<'src>> {
+        let start = unit
+            .imports
+            .first()
+            .map_or(unit.body.span.start, |import| import.span.start);
         let module = Rc::new(Module {
             definition: Rc::new(ModuleDef {
                 group: Weak::new(),
                 path: name,
+                definition_span: (start..start).into(),
                 exports: exported_bindings(&unit.body),
                 structure: OnceCell::new(),
                 bindings: OnceCell::new(),
@@ -585,9 +599,12 @@ impl<'src> Imports<'src> {
                 SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit)))
             )
         {
-            return Err(Diagnostic::new(
+            return Err(module.definition.diagnostic(
                 tail.span,
-                "Module must end with `unit` or an omitted tail",
+                format!(
+                    "Module `{}` must end with `unit` or an omitted tail",
+                    module.definition.path
+                ),
             ));
         }
         let mut body = fixity::resolve(syntax, &scope.specs);

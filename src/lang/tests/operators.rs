@@ -52,8 +52,11 @@ fn test_standard_operators_dispatch_to_user_defined_fields() {
 #[test]
 fn test_operator_dispatch_requires_a_callable_left_member() {
     let source = "let Box = fn() unit; Box() + 2";
-    let error = assert_error(source, "Struct has no field `add`");
+    let error = assert_error(source, "Struct `Box` has no field `add`");
     assert_eq!(&source[error.primary_span.into_range()], "+");
+    let definition = &error.related_labels[0];
+    assert_eq!(definition.span.into_range(), 12..14);
+    assert_eq!(definition.text, "Constructor defined here");
     assert_error("let Box = fn(add) unit; Box(1) + 2", "Expected a function");
     assert_error(
         "let Box = fn(add) unit; Box(fn() 1) + 2",

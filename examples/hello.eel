@@ -1,0 +1,6 @@
+import std.io.Io;
+import std.opt.{ Option, Some };
+
+Io.print("Enter your name: ").;
+let Option(Some(name)) <- Io.getln().;
+Io.println($"Hello {name}!").

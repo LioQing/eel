@@ -48,6 +48,7 @@ impl PartialEq for SelfAlias<'_> {
 pub struct ModuleDef<'src> {
     pub group: Weak<RecursionGroup<'src>>,
     pub path: String,
+    pub definition_span: Span,
     pub exports: HashMap<&'src str, Option<Fixity>>,
     pub structure: OnceCell<Struct<'src>>,
     pub bindings: OnceCell<Env<'src>>,
@@ -84,6 +85,10 @@ impl<'src> ModuleRef<'src> {
 }
 
 impl<'src> ModuleDef<'src> {
+    pub fn diagnostic(&self, span: Span, message: impl Into<String>) -> Diagnostic {
+        Diagnostic::new(span, message).with_related(self.definition_span, "Module defined here")
+    }
+
     pub fn structure(&self) -> &Struct<'src> {
         self.structure
             .get()

@@ -676,7 +676,10 @@ case 1 { Text(..) => false, _ => true }
             assert_eq!(errors[0].message, format!("Variable `{name}` not found"));
         }
         let errors = expect_diagnostics(&mut session, "import std.prim");
-        assert_eq!(errors[0].message, "Module does not export `prim`");
+        assert_eq!(
+            errors[0].message,
+            "Module `std/mod.eel` does not export `prim`"
+        );
     }
 
     #[test]

@@ -87,7 +87,7 @@ fn array_contains_propagates_equality_errors() {
     for (program, diagnostic) in [
         (
             "let NoEq = fn() unit; [NoEq()].contains(NoEq()).",
-            "Struct has no field `eq`",
+            "Struct `NoEq` has no field `eq`",
         ),
         (
             "[42].contains(42u).",
@@ -175,13 +175,13 @@ fn array_helpers_and_storage_are_private() {
     for (program, diagnostic) in [
         (
             "import std.array.__array_push\nunit",
-            "Module does not export `__array_push`",
+            "Module `std/array.eel` does not export `__array_push`",
         ),
         ("Array", "Variable `Array` not found"),
         ("new", "Variable `new` not found"),
         (
             "let items = array.Array().push_back(42).;\nitems.__array_data",
-            "Struct has no field `__array_data`",
+            "Struct `Array` has no field `__array_data`",
         ),
     ] {
         assert_failure(&SourceFile::new(program).run(), diagnostic);

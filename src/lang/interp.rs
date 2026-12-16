@@ -73,7 +73,7 @@ where
     } = closure.definition();
 
     if params.len() != args.len() {
-        return Err(Diagnostic::new(
+        return Err(id.with_constructor_definition(Diagnostic::new(
             call_span,
             format!(
                 "Expected {} arguments for function {}, but got {}",
@@ -82,7 +82,7 @@ where
                     .unwrap_or_else(|| "<anonymous>".to_string()),
                 args.len(),
             ),
-        ));
+        )));
     }
 
     let body = match code {
@@ -129,6 +129,13 @@ where
 }
 
 impl<'src> Struct<'src> {
+    fn diagnostic_name(&self) -> String {
+        match self.name {
+            Some(name) => format!("Struct `{name}`"),
+            None => "Struct".to_owned(),
+        }
+    }
+
     fn active_fields(&self) -> Option<Rc<RefCell<FieldScope<'src>>>> {
         self.self_alias
             .as_deref()
@@ -143,6 +150,17 @@ impl<'src> Struct<'src> {
             env.insert_mut(alias.name, ValueRef::new(Value::Struct(self.clone())));
         }
         env
+    }
+}
+
+impl DefinitionId<'_> {
+    fn with_constructor_definition(self, error: Diagnostic) -> Diagnostic {
+        match self {
+            Self::Source(span) if span.start < span.end => {
+                error.with_related(span, "Constructor defined here")
+            }
+            _ => error,
+        }
     }
 }
 
@@ -188,7 +206,7 @@ async fn module_bindings_frame<'a, 'src>(
         return Ok(env);
     }
     if module.initializing.replace(true) {
-        return Err(Diagnostic::new(
+        return Err(module.diagnostic(
             span,
             format!("Circular module initialization of `{}`", module.path),
         ));
@@ -436,7 +454,22 @@ enum ForceTarget<'src> {
 }
 
 fn expected_struct(value: &Value<'_>, span: Span) -> Diagnostic {
-    Diagnostic::new(span, format!("Expected a struct, but got {value}"))
+    if let Value::Definition(Definition::Module(module)) = value {
+        let module = module.definition();
+        return module.diagnostic(
+            span,
+            format!("Expected a struct, but got module `{}`", module.path),
+        );
+    }
+
+    let error = Diagnostic::new(span, format!("Expected a struct, but got {value}"));
+    match value {
+        Value::Struct(applied) => applied.ctor.with_constructor_definition(error),
+        Value::Definition(Definition::Function(closure)) => {
+            closure.definition().id.with_constructor_definition(error)
+        }
+        _ => error,
+    }
 }
 
 fn force_target<'src>(value: Value<'src>, span: Span) -> Result<ForceTarget<'src>, Diagnostic> {
@@ -593,11 +626,23 @@ where
 
             Ok(value)
         }
-        Value::Struct(applied) if builtin::tuple::contents(applied).is_none() => {
-            Err(Diagnostic::new(
+        Value::Definition(Definition::Module(module)) => {
+            let module = module.definition();
+            Err(module.diagnostic(
                 call_span,
-                format!("Expected a function, but got {callee}. Use `.` to evaluate it"),
+                format!("Expected a function, but got module `{}`", module.path),
             ))
+        }
+        Value::Struct(applied) => {
+            let hint = if builtin::tuple::contents(applied).is_none() {
+                ". Use `.` to evaluate it"
+            } else {
+                ""
+            };
+            Err(applied.ctor.with_constructor_definition(Diagnostic::new(
+                call_span,
+                format!("Expected a function, but got {callee}{hint}"),
+            )))
         }
         _ => Err(Diagnostic::new(
             call_span,
@@ -653,6 +698,13 @@ async fn bind_frame<'src>(
             }),
             closure_index: 0,
         })),
+        Expr::Mod(body) => Value::Definition(Definition::Module(inline_module(
+            binder.name,
+            patt.span,
+            body,
+            env.clone(),
+            Default::default(),
+        ))),
         _ => {
             let mut v = eval_child(expr, env.clone()).await?;
             // An alias changes the display and struct name, not the scope.
@@ -672,6 +724,7 @@ async fn bind_frame<'src>(
 
 fn inline_module<'src>(
     name: &str,
+    definition_span: Span,
     body: &Rc<Spanned<Expr<'src>>>,
     env: Env<'src>,
     group: std::rc::Weak<RecursionGroup<'src>>,
@@ -699,6 +752,7 @@ fn inline_module<'src>(
     ModuleRef::Inline(Rc::new(ModuleDef {
         group,
         path: name.to_owned(),
+        definition_span,
         exports,
         initializing: Default::default(),
         bindings: Default::default(),
@@ -726,7 +780,7 @@ pub fn bind_rec_group<'src>(
     for binding in bindings {
         let Binder { name, fixity } = binding.binder.value;
         match &binding.init.value {
-            Expr::Mod(body) => modules.push((name, body)),
+            Expr::Mod(body) => modules.push((name, binding.binder.span, body)),
             Expr::Fn(FnExpr {
                 params,
                 body,
@@ -759,7 +813,12 @@ pub fn bind_rec_group<'src>(
     let group = Rc::new_cyclic(|group| RecursionGroup {
         modules: modules
             .into_iter()
-            .map(|(name, body)| (name, inline_module(name, body, env.clone(), group.clone())))
+            .map(|(name, span, body)| {
+                (
+                    name,
+                    inline_module(name, span, body, env.clone(), group.clone()),
+                )
+            })
             .collect(),
         outer_env: env.clone(),
         closures: closures.into_boxed_slice(),
@@ -831,10 +890,13 @@ async fn struct_body_frame<'a, 'src>(
     }
 
     if applied.active_fields().is_some() {
-        return Err(Diagnostic::new(
+        return Err(applied.ctor.with_constructor_definition(Diagnostic::new(
             span,
-            "Cannot force a struct during its initialization",
-        ));
+            format!(
+                "{} cannot be forced during initialization",
+                applied.diagnostic_name()
+            ),
+        )));
     }
 
     let ((env, _), body) = initialize_fields(applied, body).await?;
@@ -851,10 +913,13 @@ async fn lookup_field_frame<'src>(
             .cloned()
             .map(Some)
             .ok_or_else(|| {
-                Diagnostic::new(
+                applied.ctor.with_constructor_definition(Diagnostic::new(
                     span,
-                    format!("Field `{field}` is not available during struct initialization"),
-                )
+                    format!(
+                        "{} cannot provide field `{field}` during initialization",
+                        applied.diagnostic_name()
+                    ),
+                ))
             });
     }
     let (scope, _) = initialize_fields(applied, &applied.body).await?;
@@ -882,15 +947,24 @@ async fn lookup_member_frame<'src>(
 
 fn missing_member(value: &Value<'_>, field: Spanned<&str>, span: Span) -> Diagnostic {
     let name = field.value;
-    let message = match value {
-        Value::Prim(p) => format!("Primitive type `{}` has no field `{name}`", p.prim_type()),
-        Value::Struct(_) => format!("Struct has no field `{name}`"),
-        Value::Definition(def) if def.members().is_some() => {
-            format!("Struct has no field `{name}`")
+    match value {
+        Value::Prim(p) => Diagnostic::new(
+            field.span,
+            format!("Primitive type `{}` has no field `{name}`", p.prim_type()),
+        ),
+        Value::Struct(applied) => applied.ctor.with_constructor_definition(Diagnostic::new(
+            field.span,
+            format!("{} has no field `{name}`", applied.diagnostic_name()),
+        )),
+        Value::Definition(def) if let Some(module) = def.members() => {
+            let module = module.definition();
+            module.diagnostic(
+                field.span,
+                format!("Module `{}` has no field `{name}`", module.path),
+            )
         }
-        _ => return expected_struct(value, span),
-    };
-    Diagnostic::new(field.span, message)
+        _ => expected_struct(value, span),
+    }
 }
 
 fn primitive_fields<'src>(
@@ -1034,7 +1108,8 @@ async fn eval_frame<'src>(
                 }
             }
             Expr::Mod(body) => Value::Definition(Definition::Module(inline_module(
-                "mod",
+                "<anonymous>",
+                expr.span,
                 body,
                 env,
                 Default::default(),

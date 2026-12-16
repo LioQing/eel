@@ -198,7 +198,7 @@ fn test_primitive_patterns_expose_public_members_but_no_positional_fields() {
         42,
     );
     assert_returned(
-        "let Unit() { eq, ne, to_str } = unit;
+        "let Unit() { eq, ne, to_formatted_str, to_str } = unit;
          if eq(unit). { 42 } else { 0 }",
         42,
     );

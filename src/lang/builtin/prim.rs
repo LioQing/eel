@@ -277,13 +277,11 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     method!("to_int" [span, a] => convert(span, a, PrimType::Int));
     method!("to_uint" [span, a] => convert(span, a, PrimType::Uint));
     method!("to_char" [span, a] => convert(span, a, PrimType::Char));
-    method!("to_str" [span, a, template] => {
-        let text = match a {
-            Uint(a) => a.to_string(),
-            Char(a) => a.to_string(),
-            _ => a.to_string(),
-        };
-        str::with_backing(Some(template), text, span)
+    method!("format" [span, value] [
+        env, "style", "fill", "align", "width", "sign", "alternate", "zero_pad", "precision", "template"
+    ] => {
+        let text = super::fmt::format_primitive(value, env, span)?;
+        str::with_backing(Some(&env["template"]), text, span)
     });
     method!("abs" [span, a] => match a {
         Int(a) => a.checked_abs()

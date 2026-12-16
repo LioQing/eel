@@ -1,16 +1,23 @@
 // A more advanced and checked version of cons.eel, using more features of the language.
 
+import std.fmt.format_methods
 import std.io.Io
 
 let {
     List = fn(Nil(..) + Cons(..) as xs) {
-        let to_str = fn() case xs {
-            Nil() => "List(Nil())",
-            Cons(x, rest) => "List(Cons(x=" + x.to_str(). + ", " + rest.to_str(). + "))"
-        };
+        let to_formatted_str = fn(options) options.format("List(" + xs.to_str(). + ")").;
+        let _ { to_str } = format_methods(to_formatted_str).;
     };
-    Cons = fn(x, List(xs)) unit;
-    Nil = fn() unit
+    Cons = fn(x, List(_) as rest) {
+        let to_formatted_str = fn(options) {
+            options.format("Cons(x=" + x.to_str(). + ", " + rest.to_str(). + ")").
+        };
+        let _ { to_str } = format_methods(to_formatted_str).;
+    };
+    Nil = fn() {
+        let to_formatted_str = fn(options) options.format("Nil()").;
+        let _ { to_str } = format_methods(to_formatted_str).;
+    }
 }
 let empty = List(Nil());
 let opr 0 : = fn(x, xs) List(Cons(x, xs));

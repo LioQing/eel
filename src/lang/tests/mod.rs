@@ -24,26 +24,33 @@ pub fn parse_expr(src: &str) -> Result<Spanned<SyntaxExpr<'_>>, Vec<String>> {
     .map_err(|errors| errors.iter().map(ToString::to_string).collect())
 }
 
-pub fn primitive_env<'src>() -> Env<'src> {
-    let src: &'src str = include_str!("../../std/prim.eel");
+fn bundled_expr(src: &str, offset: usize) -> Spanned<Expr<'_>> {
     // Keep the bundled signature spans separate from test input spans.
-    const OFFSET: usize = 1_000_000;
     let mut tokens = lex::lexer().parse(src).unwrap();
     for token in &mut tokens {
-        token.span = (token.span.start + OFFSET..token.span.end + OFFSET).into();
+        token.span = (token.span.start + offset..token.span.end + offset).into();
     }
 
     let (expr, _) = parse::expr_and_item_parsers();
-    let end = src.len() + OFFSET;
+    let end = src.len() + offset;
     let syntax = parse::with_imports(expr)
         .parse(tokens.as_slice().map((end..end).into(), Spanned::as_parts))
         .unwrap();
-    let mut expr = fixity::resolve(syntax.body, &[]);
+    fixity::resolve(syntax.body, &[])
+}
+
+pub fn primitive_env<'src>() -> Env<'src> {
+    let mut expr = bundled_expr(include_str!("../../std/prim.eel"), 1_000_000);
     builtin::mark_primitive_method_bodies(&mut expr.value);
 
-    // These tests don't load modules. Supply Integral for the shift counts;
-    // methods that need Str and Option are tested through the runner.
+    // These tests don't load imports. Primitive field lookup evaluates
+    // format_methods even when the requested method isn't to_str.
     let mut private = builtin::env();
+    let fmt = bundled_expr(include_str!("../../std/fmt.eel"), 2_000_000);
+    let Expr::LetRec(group) = &fmt.value else {
+        panic!("Expected the format_methods group");
+    };
+    interp::bind_rec_group(&group.bindings, &mut private).unwrap();
     builtin::prim::install_intrinsics(&mut private);
     let mut tail = &expr;
     while let Expr::Let(binding) = &tail.value {

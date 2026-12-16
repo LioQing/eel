@@ -2,12 +2,67 @@ import iter.Iter
 import opt.{ Option, Some, None }
 import str.Str
 
+let {
+    format_methods = fn(fn(_) as to_formatted_str) mod {
+        let to_str = fn() {
+            let Str() as rendered = to_formatted_str(FormatOptions.new().).;
+            rendered
+        };
+    };
+
+    validate_count = fn(n) case n {
+        Int() if (n >= 0) && (n <= 65535) => n.to_uint().,
+        Uint() if n <= 65535u => n,
+        _ => error("Format width and precision must be in 0..=65535").
+    };
+
+    FormatOptions = fn((unit | 'b' | 'o' | 'x' | 'X' | 'e' | 'E') as curr_style,
+                       Char() as curr_fill, (unit | '<' | '^' | '>') as curr_align,
+                       Uint() as curr_width, ('+' | '-') as curr_sign, Bool() as curr_alternate,
+                       Bool() as curr_zero_pad, (unit | Uint()) as curr_precision) as options {
+        let style = fn(Char() as style)
+            FormatOptions(style, curr_fill, curr_align, curr_width,
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+        let fill = fn(fill)
+            FormatOptions(curr_style, fill, curr_align, curr_width,
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+        let align = fn(Char() as align)
+            FormatOptions(curr_style, curr_fill, align, curr_width,
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+        let width = fn(width)
+            FormatOptions(curr_style, curr_fill, curr_align, validate_count(width).,
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+        let sign = fn(sign)
+            FormatOptions(curr_style, curr_fill, curr_align, curr_width,
+                          sign, curr_alternate, curr_zero_pad, curr_precision);
+        let alternate = fn(alternate)
+            FormatOptions(curr_style, curr_fill, curr_align, curr_width,
+                          curr_sign, alternate, curr_zero_pad, curr_precision);
+        let zero_pad = fn(zero_pad)
+            FormatOptions(curr_style, curr_fill, curr_align, curr_width,
+                          curr_sign, curr_alternate, zero_pad, curr_precision);
+        let precision = fn(precision)
+            FormatOptions(curr_style, curr_fill, curr_align, curr_width,
+                          curr_sign, curr_alternate, curr_zero_pad, validate_count(precision).);
+
+        let format = fn(value) {
+            let Str() as rendered = value.to_formatted_str(options).;
+            rendered
+        };
+    };
+
+    FormatOptions = mod {
+        let new = fn() FormatOptions(unit, ' ', unit, 0u, '-', false, false, unit);
+    }
+}
+
 let format = fn(Iter(_) as parts, Iter(_) as values) {
     let (first, rest) = parts.next()..unwrap_or(("", Iter.empty().)).;
     let chunks = Iter.unfold((rest, values), fn((parts, values)) {
         case (parts.next()., values.next().) {
-            (Option(Some((Str() as part, tail))), Option(Some((value, remaining)))) => {
-                let Str() as rendered = value.to_str().;
+            (Option(Some((Str() as part, tail))), Option(Some((entry, remaining)))) => {
+                let (value, FormatOptions(..) as options) = entry;
+                let rendered = options.format(value).;
                 Option.some((rendered + part, (tail, remaining))).
             }
             (Option(None()), Option(None())) => Option.none().,

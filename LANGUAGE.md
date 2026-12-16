@@ -843,16 +843,60 @@ count.to_float(). * scale
 // 63
 ```
 
-`std.fmt.format(parts, values).` takes two iterators and inserts one value
-between each pair of consecutive strings in `parts`. It calls `to_str().` on
-each value. Strings return themselves. Missing or extra values raise an
-error, and two empty iterators produce `""`.
+### Formatting
+
+`std.fmt.FormatOptions.new().` returns the default display options. Each
+builder method returns a new set of options. `options.format(value).` calls
+`value.to_formatted_str(options).` and requires a `Str` result. Only
+primitives (including `unit`) and strings provide both formatting methods
+in the standard library. `to_str().` uses the default options for primitives
+and returns the original string for `Str`.
 
 ```eel
-import std.fmt.format
+import std.fmt.{ FormatOptions, format }
 
-format(["Found ", " items in ", "."].iter()., [3u, "src"].iter().).
-// "Found 3 items in src."
+let plain = FormatOptions.new().;
+let hex = plain.style('X')..alternate(true)..width(6)..zero_pad(true).;
+let "0x002A" = hex.format(42).;
+let "**abc**" = plain.fill('*')..align('^')..width(7)..format("abc").;
+
+format(["Found ", " at ", "."].iter()., [("src", plain), (42, hex)].iter().).
+// "Found src at 0x002A."
+```
+
+`format(parts, values).` takes two iterators. Each `(value, options)` pair
+fills one gap between consecutive strings in `parts`. Missing or extra
+pairs raise an error. Two empty iterators produce `""`.
+
+- `style(c)` selects binary (`'b'`), octal (`'o'`), hexadecimal (`'x'` or
+  `'X'`), or exponential notation (`'e'` or `'E'`). The last style wins.
+  Exponential notation accepts integers and floats. The other styles require
+  integers and display negative values in 64-bit two's complement.
+- `width(n)` sets a minimum character count. `fill(c)` sets the padding
+  character (default space). `align('<')`, `align('^')`, and `align('>')`
+  align left, center, and right. Numbers default to right alignment and text
+  to left alignment.
+- `sign('+')` shows a plus sign on nonnegative numbers. `sign('-')` restores
+  the default. `alternate(true)` adds `0b`, `0o`, or `0x`. `zero_pad(true)`
+  pads numbers after the sign and base prefix, overriding fill and alignment.
+- `precision(n)` sets the number of digits after the decimal point for
+  floats and exponential notation. It limits text to `n` characters and
+  has no effect on other integers. Width and precision accept `int` or
+  `uint` from 0 through 65535.
+
+Custom structs can forward the options to a value of their choice.
+`format_methods(to_formatted_str).` returns a module with one field,
+`to_str`, which calls the supplied formatter with default options.
+
+```eel
+import std.fmt.{ FormatOptions, format_methods }
+
+let Label = fn(name) {
+    let to_formatted_str = fn(options) options.format(name).;
+    let _ { to_str } = format_methods(to_formatted_str).;
+};
+FormatOptions.new()..width(5)..format(Label("eel")).
+// "eel  "
 ```
 
 ## Arrays

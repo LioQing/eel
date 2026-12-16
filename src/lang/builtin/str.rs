@@ -253,6 +253,27 @@ fn collect_text(
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(DATA, native(Rc::default()));
+    env.insert_mut(
+        "__str_format",
+        intrinsic(
+            "__str_format",
+            Env::new(),
+            &[
+                "data",
+                "style",
+                "fill",
+                "align",
+                "width",
+                "precision",
+                "template",
+            ],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let formatted = super::fmt::format_text(text, env, expr.span)?;
+                with_backing(Some(&env["template"]), formatted, expr.span)
+            }),
+        ),
+    );
 
     // Lexicographic order of valid UTF-8 also orders Unicode scalar values.
     for (name, body) in [

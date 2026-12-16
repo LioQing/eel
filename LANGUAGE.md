@@ -220,8 +220,14 @@ checks the argument and returns it unchanged.
 
 ## Primitive literals
 
-Unsigned integers use a `u` suffix, as in `42u`, and range from `0u` to
-`18446744073709551615u`. Characters use single quotes around one Unicode
+Integers are decimal by default. Use `0b` for binary, `0o` for octal, or
+`0x` for hexadecimal. For example, `0b101010`, `0o52`, and `0x2A` all equal
+`42`. A minus sign goes before the prefix, as in `-0x2A`.
+
+Unsigned integers use a `u` suffix in any base, as in `42u` or `0x2Au`,
+and range from `0u` to `18446744073709551615u`.
+
+Characters use single quotes around one Unicode
 character, as in `'a'` or `'🦀'`. Character escapes are `\'`, `\\`, `\n`,
 `\r`, `\t`, and `\0`. The boolean literals are `true` and `false`.
 

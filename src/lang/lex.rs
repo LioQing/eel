@@ -34,10 +34,30 @@ pub fn lexer<'src>()
             )
     });
 
-    let int = just('-')
+    let prefixed = just('-')
+        .or_not()
+        .then(choice((
+            just("0b").to(2),
+            just("0o").to(8),
+            just("0x").to(16),
+        )))
+        // Keep invalid digits in the literal so the radix check reports the full span.
+        .then(
+            any()
+                .filter(|c: &char| *c != 'u' && (c.is_ascii_alphanumeric() || *c == '_'))
+                .repeated()
+                .to_slice(),
+        )
+        .map(|((sign, radix), digits)| (sign, radix, digits));
+
+    let decimal = just('-')
         .or_not()
         .then(text::int(10))
         .to_slice()
+        .map(|digits| (None, 10, digits));
+
+    let int = prefixed
+        .or(decimal)
         .then(
             just('u')
                 .then_ignore(choice((
@@ -46,15 +66,20 @@ pub fn lexer<'src>()
                 )))
                 .or_not(),
         )
-        .map(|(digits, suffix): (&str, _)| {
-            if suffix.is_some() {
+        .map(|((sign, radix, digits), suffix)| {
+            let signed;
+            let digits = if sign.is_some() {
+                signed = format!("-{digits}");
+                signed.as_str()
+            } else {
                 digits
-                    .parse::<u64>()
+            };
+            if suffix.is_some() {
+                u64::from_str_radix(digits, radix)
                     .map(Token::Uint)
                     .map_err(|err| format!("Invalid unsigned integer literal: {err}"))
             } else {
-                digits
-                    .parse::<i64>()
+                i64::from_str_radix(digits, radix)
                     .map(Token::Int)
                     .map_err(|err| format!("Invalid integer literal: {err}"))
             }
@@ -243,8 +268,30 @@ mod tests {
     }
 
     #[test]
+    fn test_prefixed_integers() {
+        assert_lex!(
+            "0b001010 -0o12 0xDeAd 0b1010u 0o12u 0xffffffffffffffffu// comment\n-0x8000000000000000",
+            Token::Int(10),
+            Token::Int(-10),
+            Token::Int(0xdead),
+            Token::Uint(10),
+            Token::Uint(10),
+            Token::Uint(u64::MAX),
+            Token::Int(i64::MIN),
+        );
+    }
+
+    #[test]
     fn test_invalid_uint_literals() {
-        for literal in ["-1u", "-0u", "18446744073709551616u"] {
+        for literal in [
+            "-1u",
+            "-0u",
+            "18446744073709551616u",
+            "-0b1u",
+            "0o8u",
+            "0xu",
+            "0x10000000000000000u",
+        ] {
             let src = format!("f({literal}).");
             let (toks, errs) = lexer().parse(&src).into_output_errors();
             assert!(toks.is_none(), "{src}");
@@ -379,8 +426,14 @@ mod tests {
     }
 
     #[test]
-    fn test_int_out_of_range() {
+    fn test_invalid_int_literals() {
         for literal in [
+            "0b",
+            "0b102",
+            "0o78",
+            "0xfg",
+            "0x8000000000000000",
+            "-0x8000000000000001",
             "9223372036854775808",
             "-9223372036854775809",
             "18446744073709551615",

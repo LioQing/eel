@@ -91,8 +91,13 @@ header. It counts valid rows or reports the first malformed row with its
 line number on standard error and exits with status `1`.
 
 ```sh
+eel examples/tsv_validator.eel data.tsv
 printf 'Ada\t36\nGrace\t85\n' | cargo run -- examples/tsv_validator.eel
 ```
+
+The validator reads `let args <- Io.args;` and matches the array against
+`[path]` or `[]`. With a path it opens the file using `File.new(path).`;
+without one it reads standard input. An unreadable file also exits with status `1`.
 
 To enter rows by hand, run `cargo run -- examples/tsv_validator.eel`, then
 end input with Ctrl+D on Unix or Ctrl+Z followed by Enter on Windows.

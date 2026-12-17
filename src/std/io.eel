@@ -1,5 +1,6 @@
 let {
     Return = fn(value) unit;
+    Args = fn() unit;
     RandomRange = fn(Int() + Uint() as low, Int() + Uint() as high) unit;
     RandomFloat = fn() unit;
     ReadChar = fn(source) unit;
@@ -15,7 +16,7 @@ let {
     Close = fn(handle) unit;
     Bind = fn(Io(first), fn(_) as next) unit;
 
-    Io = fn(Return(..) + ReadChar(..) + ReadLine(..) + ReadAll(..)
+    Io = fn(Return(..) + Args() + ReadChar(..) + ReadLine(..) + ReadAll(..)
             + IsEof(..) + IsTerminal(..) + Write(..) + Flush(..) + Open(..) + Close(..)
             + RandomRange(..) + RandomFloat() + Bind(..) as plan) {
         let bind = fn(fn(_) as next) Io(Bind(Io(plan), next));
@@ -41,6 +42,7 @@ let {
     };
 
     Io = mod {
+        let args = Io(Args());
         let stdin = Reader(Stdin());
         let stdout = Writer(Stdout());
         let stderr = Writer(Stderr());

@@ -112,7 +112,7 @@ enum SubmitError {
 struct Session<'src> {
     sources: SourceMap<'src>,
     imports: Imports<'src>,
-    files: io_action::Files,
+    io: io_action::State<'src>,
     next_input: usize,
     env: Env<'src>,
     specs: Vec<OpSpec<'src>>,
@@ -132,7 +132,7 @@ impl<'src> Session<'src> {
         Ok(Self {
             sources,
             imports,
-            files: io_action::Files::default(),
+            io: io_action::State::new(&[]),
             next_input: 1,
             env,
             specs,
@@ -180,7 +180,7 @@ impl<'src> Session<'src> {
                     &expr,
                     env.clone(),
                     self.imports.io_constructors(),
-                    &mut self.files,
+                    &mut self.io,
                     input,
                     output,
                     diagnostics,

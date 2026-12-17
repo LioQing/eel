@@ -1,4 +1,5 @@
 import std.array.Array
+import std.fs.File
 import std.io.Io
 import std.res.{ Result, Ok, Err }
 import std.str.Str
@@ -6,7 +7,7 @@ import std.str.Str
 let Row = fn(Str() as name, Uint() as age) unit;
 
 let parse_row = fn((index, line)) {
-    let invalid = fn(reason) Result.err("line " + (index + 1u).to_str(). + ": " + reason).;
+    let invalid = fn(reason) Result.err($"line {index + 1u}: {reason}").;
 
     case line.split_with('\t')..collect(Array). {
         [name, _] if name.trim()..is_empty(). => invalid("name is empty").,
@@ -24,14 +25,35 @@ let validate = fn(Str() as text) text
     .map(parse_row).
     .sequence(Result.ok).;
 
-let text <- Io.get_all().;
-case validate(text). {
+let fail = fn(message) {
+    Io.eprintln(message).;
+    Io.return(1).
+};
+
+let report = fn(text) case validate(text). {
     Result(Ok(rows)) => {
-        Io.println("Valid rows: " + rows.len()..to_str().).;
+        Io.println($"Valid rows: {rows.len().}").;
         Io.return(0).
     },
-    Result(Err(message)) => {
-        Io.eprintln(message).;
-        Io.return(1).
+    Result(Err(message)) => fail(message).,
+};
+
+let args <- Io.args;
+case args {
+    [] => {
+        let text <- Io.get_all().;
+        report(text).
     }
+    [path] => {
+        let opened <- File.new(path).;
+        case opened {
+            Result(Ok(file)) => {
+                let text <- file.read_all().;
+                file.close().;
+                report(text).
+            }
+            Result(Err(reason)) => fail($"Cannot open {path}: {reason}").,
+        }
+    }
+    _ => fail("Usage: eel examples/tsv_validator.eel [file]").,
 }

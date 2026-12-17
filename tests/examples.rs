@@ -2,7 +2,7 @@ use std::{io::Write, path::Path, process::Stdio};
 
 mod common;
 
-use common::{assert_exit, assert_failure, assert_source_diagnostic, cli, run_file};
+use common::{SourceFile, assert_exit, assert_failure, assert_source_diagnostic, cli, run_file};
 
 const CONS_STDOUT: &str = concat!(
     "cons(x=1, xs=cons(x=2, xs=cons(x=3, xs=nil())))\n",
@@ -56,6 +56,26 @@ fn test_option_example_prints_found_and_default_scores() {
 #[test]
 fn test_result_example_prints_a_quotient_and_a_short_circuited_error() {
     assert_example("examples/result.eel", 0, "42\nCannot divide by zero\n");
+}
+
+#[test]
+fn test_tsv_validator_reads_named_files() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/tsv_validator.eel");
+    let run = |path: &Path| cli().arg(&script).arg(path).output().unwrap();
+    let valid = SourceFile::new("Ada\t36\n");
+    assert_exit(&run(&valid.0), 0, "Valid rows: 1\n", "");
+    let invalid = SourceFile::new("Ada\t36\nmissing-tab\n");
+    assert_exit(
+        &run(&invalid.0),
+        1,
+        "",
+        "line 2: expected two tab-separated fields\n",
+    );
+    let missing = valid.0.with_extension("missing");
+    assert_failure(
+        &run(&missing),
+        &format!("Cannot open {}", missing.display()),
+    );
 }
 
 #[test]

@@ -220,7 +220,7 @@ fn test_io_constructor_declares_a_union_of_bundled_plans() {
     let source = io_source(
         "
         case io.Io {
-            fn(io.Bind(..) + io.Return(..)
+            fn(io.Bind(..) + io.Return(..) + io.Args()
                + io.RandomRange(..) + io.RandomFloat()
                + io.ReadChar(..) + io.ReadLine(..) + io.ReadAll(..) + io.IsEof(..)
                + io.IsTerminal(..)

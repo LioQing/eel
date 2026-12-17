@@ -16,15 +16,25 @@ fn test_removed_standard_library_flags_are_rejected() {
         let output = cli().arg(flag).output().unwrap();
         assert_failure(&output, &format!("Unknown option `{flag}`"));
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("Usage: eel [--] [<path-to-file>]"));
+        assert!(stderr.contains("Usage: eel [--] [<path-to-file> [<arg>...]]"));
     }
 }
 
 #[test]
-fn test_extra_file_argument_fails_before_evaluation() {
-    let file = SourceFile::new("import std.io.Io\nIo.print(99).");
-    let output = cli().arg(&file.0).arg("unexpected").output().unwrap();
-    assert_failure(&output, "Expected exactly one file argument");
+fn test_options_after_the_script_are_arguments() {
+    let file = SourceFile::new(
+        r#"import std.io.Io
+        let args <- Io.args;
+        let [a, b, c] = args;
+        Io.print(a + b + c)."#,
+    );
+    let output = cli()
+        .arg("--")
+        .arg(&file.0)
+        .args(["--flag", "--", "two words"])
+        .output()
+        .unwrap();
+    assert_success(&output, "--flag--two words", "");
 }
 
 #[test]

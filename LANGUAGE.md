@@ -10,7 +10,9 @@ For a first program, start with the [README](README.md).
 ## Files and the REPL
 
 From the repository root, run `cargo run` for the REPL or pass a file path
-after `--`, as in `cargo run -- examples/cons.eel`.
+after `--`, as in `cargo run -- examples/cons.eel`. Pass arguments after
+the path, as in `cargo run -- examples/tsv_validator.eel data.tsv`.
+Read them with [`Io.args`](#io-actions).
 
 The file runner uses the final value as the exit code. It accepts signed and
 unsigned integers from `0` to `255` and treats `unit` as `0`. For any other
@@ -1183,6 +1185,12 @@ error, respectively, without adding a newline. `Io.println(x).` and
 runs, write the resulting `Str` as-is, and yield `unit`. A missing method
 or a result that isn't a `Str` is an error. This does not change how the
 REPL displays expression results.
+
+`let args <- Io.args;` reads an array of strings. This action is a constant,
+so it needs no `()`. In `eel script.eel data.tsv --verbose`, the array is
+`["data.tsv", "--verbose"]`. Everything after the script path, including
+`--`, is a script argument. Arguments must be valid Unicode. The REPL and
+Rust's `run_file` supply `[]`; `run_file_with_args` accepts an explicit slice.
 
 `std.io` exports `stdin` as a `Reader` and `stdout` and `stderr` as
 `Writer`s. `writer.write(text).` writes a `Str` unchanged, and

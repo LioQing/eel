@@ -10,7 +10,12 @@ pub use runner::RunError;
 
 /// Runs a source file and any returned `Io` action, then returns the exit code.
 pub fn run_file(filename: impl AsRef<Path>) -> Result<u8, RunError> {
-    runner::run_file(filename.as_ref())
+    run_file_with_args(filename, &[])
+}
+
+/// Runs a file with the strings exposed by `Io.args`, excluding the script path.
+pub fn run_file_with_args(filename: impl AsRef<Path>, args: &[String]) -> Result<u8, RunError> {
+    runner::run_file(filename.as_ref(), args)
 }
 
 /// Runs the REPL on standard input, showing prompts only on a terminal.

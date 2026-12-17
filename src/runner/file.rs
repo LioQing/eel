@@ -55,7 +55,7 @@ impl std::error::Error for RunError {
     }
 }
 
-pub fn run(filename: &Path) -> Result<u8, RunError> {
+pub fn run(filename: &Path, args: &[String]) -> Result<u8, RunError> {
     let src = std::fs::read_to_string(filename).map_err(|error| RunError::Source {
         filename: filename.to_path_buf(),
         error,
@@ -110,7 +110,7 @@ pub fn run(filename: &Path) -> Result<u8, RunError> {
         &expr,
         env,
         imports.io_constructors(),
-        &mut io_action::Files::default(),
+        &mut io_action::State::new(args),
         io::stdin().lock(),
         &mut output,
         &mut diagnostics,

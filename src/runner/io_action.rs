@@ -12,8 +12,22 @@ pub enum ActionError {
     Output(io::Error),
 }
 
+pub struct State<'a> {
+    args: &'a [String],
+    files: Files,
+}
+
+impl<'a> State<'a> {
+    pub fn new(args: &'a [String]) -> Self {
+        Self {
+            args,
+            files: Files::default(),
+        }
+    }
+}
+
 #[derive(Default)]
-pub struct Files {
+struct Files {
     next: u64,
     open: HashMap<u64, OpenFile>,
 }
@@ -147,6 +161,7 @@ pub struct IoConstructors<'src> {
     option: Env<'src>,
     wrapper: DefinitionId<'src>,
     r#return: DefinitionId<'src>,
+    args: DefinitionId<'src>,
     random_range: DefinitionId<'src>,
     random_float: DefinitionId<'src>,
     read_char: DefinitionId<'src>,
@@ -186,6 +201,7 @@ impl<'src> IoConstructors<'src> {
             option: interp::module_bindings(&option.definition(), span)?.clone(),
             wrapper: constructor("Io")?,
             r#return: constructor("Return")?,
+            args: constructor("Args")?,
             random_range: constructor("RandomRange")?,
             random_float: constructor("RandomFloat")?,
             read_char: constructor("ReadChar")?,
@@ -225,7 +241,7 @@ pub fn eval_and_run<'src>(
     expr: &Spanned<Expr<'src>>,
     env: Env<'src>,
     constructors: IoConstructors<'src>,
-    files: &mut Files,
+    state: &mut State<'_>,
     input: impl BufRead,
     output: impl Write,
     diagnostics: impl Write,
@@ -235,7 +251,7 @@ pub fn eval_and_run<'src>(
         Spanned::new(value, expr.span),
         &env,
         constructors,
-        files,
+        state,
         input,
         output,
         diagnostics,
@@ -248,7 +264,7 @@ fn run_result<'src>(
     result: Spanned<Value<'src>>,
     env: &Env<'src>,
     constructors: IoConstructors<'src>,
-    files: &mut Files,
+    state: &mut State<'_>,
     mut input: impl BufRead,
     mut output: impl Write,
     mut diagnostics: impl Write,
@@ -258,6 +274,7 @@ fn run_result<'src>(
     }
 
     let mut current = ValueRef::new(result.value);
+    let files = &mut state.files;
     let span = result.span;
     let mut pending = Vec::new();
     loop {
@@ -287,6 +304,21 @@ fn run_result<'src>(
 
         let value = match (plan.ctor, plan.args.as_ref()) {
             (id, [arg]) if id == constructors.r#return => arg.value.clone(),
+            (id, []) if id == constructors.args => {
+                let elements = state
+                    .args
+                    .iter()
+                    .map(|arg| {
+                        builtin::str::literal::create(arg.clone().into(), env, span)
+                            .map(ValueRef::new)
+                    })
+                    .collect::<Result<_, _>>()
+                    .map_err(ActionError::Diagnostic)?;
+                ValueRef::new(
+                    builtin::array::literal::create(elements, env, span)
+                        .map_err(ActionError::Diagnostic)?,
+                )
+            }
             (id, []) if id == constructors.random_float => {
                 ValueRef::new(Value::Prim(Prim::Float(fastrand::f64())))
             }

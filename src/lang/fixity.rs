@@ -97,6 +97,14 @@ pub fn resolve_let_rec<'src>(
 
 /// Resolves the syntax expression into an expression with operator fixities applied.
 pub fn resolve<'src>(
+    syntax: Spanned<SyntaxExpr<'src>>,
+    specs: &[OpSpec<'src>],
+) -> Spanned<Expr<'src>> {
+    // Each method in a struct adds another nested let to its body.
+    stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || resolve_inner(syntax, specs))
+}
+
+fn resolve_inner<'src>(
     Spanned { value: expr, span }: Spanned<SyntaxExpr<'src>>,
     specs: &[OpSpec<'src>],
 ) -> Spanned<Expr<'src>> {

@@ -471,11 +471,11 @@ case 1 { Text(..) => false, _ => true }
         )
         .unwrap();
         for (input, expected) in [
-            (r#"str.Str.new(). == """#, true),
+            (r#"str.Str() == """#, true),
             (r#""🦀a".eq("🦀".concat("a").)."#, true),
             ("\"é\".ne(\"e\u{301}\").", true),
             (r#"["x"].contains("x")."#, true),
-            ("[] == array.Array.new().", true),
+            ("[] == array.Array()", true),
             ("[1, 2] != [2, 1]", true),
             ("[1, 2] == [1, 3]", false),
             ("[Tag(1)] != [Tag(1)]", false),
@@ -572,9 +572,9 @@ case 1 { Text(..) => false, _ => true }
             "Option.some(Result.err(1).). < Option.some(Result.err(2).).",
             "[(1, 2)] < [(1, 2, 0)]",
             "[2, fn() unit].iter(). > [1, fn() unit].iter().",
-            "TreeMap.new()..insert(1, 2). < TreeMap.new()..insert(1, 3).",
-            "TreeSet.new()..insert(2)..insert(1). <= TreeSet.new()..insert(1)..insert(2).",
-            "Deque.new(). < Deque.new()..push_back(0).",
+            "TreeMap().insert(1, 2). < TreeMap().insert(1, 3).",
+            "TreeSet().insert(2)..insert(1). <= TreeSet().insert(1)..insert(2).",
+            "Deque() < Deque().push_back(0).",
         ] {
             let result =
                 submit(&mut session, input).unwrap_or_else(|err| panic!("{input}: {err:?}"));

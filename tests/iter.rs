@@ -3,6 +3,28 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn scan_stops_at_none_and_combinatorics_preserve_input_order() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.array.Array
+
+        let xs = Iter.range_inclusive(1u, 3u).;
+        let [1u, 3u] = xs.scan(0u, fn(s, x) { (x < 3u).then_some((s + x, s + x)). })..collect(Array).;
+        let [[1u, 2u], [1u, 3u], [2u, 3u]] = xs.combinations(2)..collect(Array).;
+        let 6u = xs.permutations(2)..count().;
+        let [[]] = Iter.empty()..combinations(0)..collect(Array).;
+        let [[1u, 2u], [3u]] = xs.chunks(2)..collect(Array).;
+        let [1, 2] = [1, 1, 2, 1].iter()..unique()..collect(Array).;
+        let 2u = Iter.repeat_n(1, 2)..counts()..get(1)..unwrap().;
+        let [1, 3] = [1, 2, 3].iter()..group_by(fn(x) { x % 2 })..get(1)..unwrap().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn pulls_are_lazy_replayable_and_short_circuit() {
     let source = SourceFile::new(
         r#"
@@ -38,7 +60,7 @@ fn finite_sources_preserve_order_and_exhaustion() {
         let [] = Iter.range(3, -1)..collect(std.array.Array).;
         let [-1, 0, 1] = std.array.Array.from_iter(std.iter.Iter.range(-1, 2).).;
         let Option(None()) = Iter.empty()..find(fn(_) { true }).;
-        Iter.from([4, 2])..fold(0, fn(acc, x) { acc * 10 + x }).
+        [4, 2].iter()..fold(0, fn(acc, x) { acc * 10 + x }).
         ",
     );
     assert_exit(&source.run(), 42, "", "");
@@ -80,7 +102,7 @@ fn array_iterators_are_replayable() {
 }
 
 #[test]
-fn from_calls_iter_on_custom_structs() {
+fn custom_structs_can_provide_iter() {
     let source = SourceFile::new(
         "
         import std.array
@@ -89,24 +111,11 @@ fn from_calls_iter_on_custom_structs() {
         let Single = fn(value) {
             let iter = fn() Iter.once(value).;
         };
-        let [42] = Iter.from(Single(42))..collect(array.Array).;
+        let [42] = Single(42).iter()..collect(array.Array).;
         42
         ",
     );
     assert_exit(&source.run(), 42, "", "");
-}
-
-#[test]
-fn from_reports_a_missing_iter_field() {
-    let source = SourceFile::new(
-        "
-        import std.iter
-
-        let Single = fn(value) unit;
-        iter.Iter.from(Single(42)).
-        ",
-    );
-    assert_failure(&source.run(), "Struct `Single` has no field `iter`");
 }
 
 #[test]
@@ -118,7 +127,7 @@ fn collect_calls_from_iter_on_custom_structs() {
         let Digits = fn(base) {
             let from_iter = fn(iter.Iter(_) as cursor) cursor.fold(0, fn(acc, x) { acc * base + x }).;
         };
-        iter.Iter.from([4, 2])..collect(Digits(10)).
+        [4, 2].iter()..collect(Digits(10)).
         ",
     );
     assert_exit(&source.run(), 42, "", "");
@@ -250,7 +259,7 @@ fn flatten_drains_inner_iterators_in_order_and_on_demand() {
         import std.opt.{ Option, Some }
 
         let empty = iter.Iter.empty().;
-        let xs = iter.Iter.from([empty, iter.Iter.range(1, 3)., empty, iter.Iter.once(3)., empty])..flatten().;
+        let xs = [empty, iter.Iter.range(1, 3)., empty, iter.Iter.once(3)., empty].iter()..flatten().;
         let Option(Some((1, tail))) = xs.next().;
         let [2, 3] = tail.collect(array.Array).;
         let [1, 2, 3] = xs.collect(array.Array).;

@@ -1,4 +1,5 @@
 import cmp.{ Ordering, cmp as compare, cmp_methods }
+import opt.Option
 
 let {
     Ok = fn(value) unit;
@@ -78,6 +79,29 @@ let {
                 result
             }
         };
+
+        let ok = fn() case variant {
+            Ok(x) => Option.some(x).,
+            Err(_) => Option.none().
+        };
+        let err = fn() case variant {
+            Err(e) => Option.some(e).,
+            Ok(_) => Option.none().
+        };
+        let is_ok_and = fn(fn(_) as f) ok()..is_some_and(f).;
+        let is_err_and = fn(fn(_) as f) err()..is_some_and(f).;
+        let map_or = fn(default, fn(_) as f) map(f)..unwrap_or(default).;
+        let map_or_else = fn(fn(_) as default, fn(_) as f) map(f)..unwrap_or_else(default).;
+        let expect = fn(msg) ok()..expect(msg).;
+        let expect_err = fn(msg) err()..expect(msg).;
+        let and = fn(Result(_) as other) and_then(fn(_) other).;
+        let or = fn(Result(_) as other) or_else(fn(_) other).;
+        let flatten = fn() and_then(fn(inner) inner).;
+        let transpose = fn() case variant {
+            Ok(Option(_) as inner) => inner.map(Result.ok).,
+            Err(_) => Option.some(result).
+        };
+        let iter = fn() ok()..iter().;
 
         variant
     };

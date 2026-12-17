@@ -367,6 +367,60 @@ pub fn install(env: &mut Env<'_>) {
     operation!("__collection_array", [], |data, env, span| data
         .snapshot(env, span));
     operation!(
+        "__tree_bound",
+        ["key", "strict", "some", "none"],
+        |data, env, span| {
+            use std::ops::Bound::*;
+            let key = Keyed::new(&env["key"], span)?;
+            let start = if flag(env, "strict") {
+                Excluded(key)
+            } else {
+                Included(key)
+            };
+            let item = match data {
+                TreeSet(xs) => xs.range((start, Unbounded)).next().map(|k| k.value.clone()),
+                TreeMap(xs) => xs
+                    .range((start, Unbounded))
+                    .next()
+                    .map(|(k, v)| pair(k.value.clone(), v.clone(), env, span))
+                    .transpose()?,
+                _ => unreachable!(),
+            };
+            wrap_option(item, env, span)
+        }
+    );
+    operation!(
+        "__tree_range",
+        ["start", "end", "before", "after"],
+        |data, env, span| {
+            use std::ops::Bound::*;
+            let start = Keyed::new(&env["start"], span)?;
+            let end = Keyed::new(&env["end"], span)?;
+            if start > end {
+                return array::literal::create(Vector::new(), env, span);
+            }
+            let lo = if flag(env, "before") {
+                Unbounded
+            } else {
+                Included(start)
+            };
+            let hi = if flag(env, "after") {
+                Unbounded
+            } else {
+                Excluded(end)
+            };
+            let items = match data {
+                TreeSet(xs) => xs.range((lo, hi)).map(|k| k.value.clone()).collect(),
+                TreeMap(xs) => xs
+                    .range((lo, hi))
+                    .map(|(k, v)| pair(k.value.clone(), v.clone(), env, span))
+                    .collect::<Result<_, _>>()?,
+                _ => unreachable!(),
+            };
+            array::literal::create(items, env, span)
+        }
+    );
+    operation!(
         "__collection_from",
         ["items", "result"],
         |data, env, span| {
@@ -418,6 +472,32 @@ pub fn install(env: &mut Env<'_>) {
     operation!("__map_get", ["key", "some", "none"], |data, env, span| {
         let key = Keyed::new(&env["key"], span)?;
         wrap_option(data.lookup(&key).cloned(), env, span)
+    });
+    operation!(
+        "__deque_set",
+        ["index", "item", "result", "some", "none"],
+        |data, env, span| {
+            let Deque(mut xs) = data.clone() else {
+                unreachable!()
+            };
+            let Some(i) = index_arg(env, span)?.filter(|&i| i < xs.len()) else {
+                return wrap_option(None, env, span);
+            };
+            let front = xs.front.len();
+            if i < front {
+                xs.front.set_mut(front - 1 - i, env["item"].clone());
+            } else {
+                xs.back.set_mut(i - front, env["item"].clone());
+            }
+            wrap_option(Some(ValueRef::new(Deque(xs).finish(env))), env, span)
+        }
+    );
+    operation!("__deque_reverse", ["result"], |data, env, span| {
+        let Deque(mut xs) = data.clone() else {
+            unreachable!()
+        };
+        std::mem::swap(&mut xs.front, &mut xs.back);
+        Ok(Deque(xs).finish(env))
     });
     operation!(
         "__deque_get",

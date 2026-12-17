@@ -84,6 +84,47 @@ fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static
     })
 }
 
+pub(super) fn compare(a: &Prim, b: &Prim) -> Option<Ordering> {
+    use Prim::*;
+    Some(match (a, b) {
+        (Unit, Unit) => Ordering::Equal,
+        (Bool(a), Bool(b)) => a.cmp(b),
+        (Char(a), Char(b)) => a.cmp(b),
+        (Int(a), Int(b)) => a.cmp(b),
+        (Uint(a), Uint(b)) => a.cmp(b),
+        (Float(a), Float(b)) => a.total_cmp(b),
+        _ => return None,
+    })
+}
+
+fn gcd(mut x: u64, mut y: u64) -> u64 {
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    x
+}
+
+fn lcm(x: u64, y: u64) -> Option<u64> {
+    if x == 0 {
+        Some(0)
+    } else {
+        (x / gcd(x, y)).checked_mul(y)
+    }
+}
+
+// Widen before multiplying so the product fits even for a 64-bit modulus.
+fn mod_pow(mut x: u128, mut exp: u64, modulus: u128) -> u64 {
+    let mut result = 1 % modulus;
+    while exp != 0 {
+        if exp & 1 != 0 {
+            result = result * x % modulus;
+        }
+        x = x * x % modulus;
+        exp >>= 1;
+    }
+    result as u64
+}
+
 /// Adds private operation intrinsics to the bundled primitive module.
 pub fn install_intrinsics(scope: &mut Env<'_>) {
     use Prim::{Bool, Char, Float, Int, Uint};
@@ -284,6 +325,173 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     unary!("is_whitespace", Char, Bool, is_whitespace);
     unary!("is_alphabetic", Char, Bool, is_alphabetic);
     unary!("is_ascii_digit", Char, Bool, is_ascii_digit);
+    unary!("is_alphanumeric", Char, Bool, is_alphanumeric);
+    unary!("is_numeric", Char, Bool, is_numeric);
+    unary!("is_lowercase", Char, Bool, is_lowercase);
+    unary!("is_uppercase", Char, Bool, is_uppercase);
+    unary!("is_ascii", Char, Bool, is_ascii);
+    unary!("is_ascii_alphabetic", Char, Bool, is_ascii_alphabetic);
+    unary!("is_ascii_alphanumeric", Char, Bool, is_ascii_alphanumeric);
+    unary!("is_ascii_lowercase", Char, Bool, is_ascii_lowercase);
+    unary!("is_ascii_uppercase", Char, Bool, is_ascii_uppercase);
+    unary!("is_ascii_whitespace", Char, Bool, is_ascii_whitespace);
+    unary!("is_ascii_hexdigit", Char, Bool, is_ascii_hexdigit);
+    unary!("to_ascii_lowercase", Char, Char, to_ascii_lowercase);
+    unary!("to_ascii_uppercase", Char, Char, to_ascii_uppercase);
+    option_method!("from_digit" [span, digit, radix] => {
+        let Value::Prim(Uint(radix @ 2..=36)) = radix else {
+            return Err(Diagnostic::new(span, "Expected radix for `from_digit` to be in 2..=36"));
+        };
+        match digit {
+            Int(n) => u32::try_from(*n).ok(),
+            Uint(n) => u32::try_from(*n).ok(),
+            _ => return Err(invalid_operands(span)),
+        }.and_then(|n| char::from_digit(n, *radix as u32)).map(Char)
+    });
+    unary!("unsigned_abs", Int, Uint, unsigned_abs);
+    unary!("is_positive", Int, Bool, is_positive);
+    unary!("is_negative", Int, Bool, is_negative);
+    unary!("is_power_of_two", Uint, Bool, is_power_of_two);
+    method!("checked_abs" [span, a] [env, "some", "none"] => {
+        let Int(x) = a else { return Err(invalid_operands(span)) };
+        wrap_option(x.checked_abs().map(|n| ValueRef::new(Value::Prim(Int(n)))), env, span)
+    });
+    method!("next_power_of_two" [span, a] => match a {
+        Uint(x) => x.checked_next_power_of_two().map(|v| Value::Prim(Uint(v)))
+            .ok_or_else(|| Diagnostic::new(span, "Integer overflow in next_power_of_two")),
+        _ => Err(invalid_operands(span)),
+    });
+    macro_rules! bits {
+        ($name:literal, $op:ident) => {
+            method!($name [span, x] => {
+                let n = match x {
+                    Int(n) => n.$op(),
+                    Uint(n) => n.$op(),
+                    _ => return Err(invalid_operands(span)),
+                };
+                Ok(Value::Prim(Uint(u64::from(n))))
+            });
+        }
+    }
+    bits!("count_ones", count_ones);
+    bits!("count_zeros", count_zeros);
+    bits!("leading_ones", leading_ones);
+    bits!("leading_zeros", leading_zeros);
+    bits!("trailing_ones", trailing_ones);
+    bits!("trailing_zeros", trailing_zeros);
+    method!("reverse_bits" [span, x] => match x {
+        Int(n) => Ok(Value::Prim(Int(n.reverse_bits()))),
+        Uint(n) => Ok(Value::Prim(Uint(n.reverse_bits()))),
+        _ => Err(invalid_operands(span)),
+    });
+    macro_rules! rotate {
+        ($name:literal, $op:ident) => {
+            method!($name [span, x, count] => {
+                let Value::Prim(Uint(n)) = count else { return Err(invalid_operands(span)) };
+                match x {
+                    Int(x) => Ok(Value::Prim(Int(x.$op(*n as u32)))),
+                    Uint(x) => Ok(Value::Prim(Uint(x.$op(*n as u32)))),
+                    _ => Err(invalid_operands(span)),
+                }
+            });
+        }
+    }
+    rotate!("rotate_left", rotate_left);
+    rotate!("rotate_right", rotate_right);
+    option_method!("checked_pow" [span, a, exp] => {
+        let Value::Prim(Uint(exp)) = exp else { return Err(invalid_operands(span)) };
+        // Larger exponents can only fit for 0, 1 and -1. Preserve parity.
+        let n = u32::try_from(*exp).unwrap_or(64 + (*exp % 2) as u32);
+        match a {
+            Int(x) => x.checked_pow(n).map(Int),
+            Uint(x) => x.checked_pow(n).map(Uint),
+            _ => return Err(invalid_operands(span)),
+        }
+    });
+    method!("mod_pow" [span, x, exp, m] => {
+        let Value::Prim(Uint(exp)) = exp else { return Err(invalid_operands(span)) };
+        match (x, m) {
+            (Int(x), Value::Prim(Int(m))) if *m > 0 => Ok(Value::Prim(Int(
+                mod_pow(x.rem_euclid(*m) as u128, *exp, *m as u128) as i64))),
+            (Uint(x), Value::Prim(Uint(m))) if *m > 0 => Ok(Value::Prim(Uint(
+                mod_pow(*x as u128, *exp, *m as u128)))),
+            _ => Err(Diagnostic::new(span, "Expected a positive modulus of the same type")),
+        }
+    });
+    method!("isqrt" [span, x] => match x {
+        Int(x) if *x >= 0 => Ok(Value::Prim(Int(x.isqrt()))),
+        Uint(x) => Ok(Value::Prim(Uint(x.isqrt()))),
+        _ => Err(Diagnostic::new(span, "isqrt requires a nonnegative integer")),
+    });
+    macro_rules! arithmetic {
+        ($name:literal, $op:ident) => {
+            method!($name [span, x, y] => match (x, y) {
+                (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int(a.$op(*b)))),
+                (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(a.$op(*b)))),
+                _ => Err(invalid_operands(span)),
+            });
+        };
+    }
+    arithmetic!("saturating_add", saturating_add);
+    arithmetic!("saturating_sub", saturating_sub);
+    arithmetic!("saturating_mul", saturating_mul);
+    arithmetic!("wrapping_add", wrapping_add);
+    arithmetic!("wrapping_sub", wrapping_sub);
+    arithmetic!("wrapping_mul", wrapping_mul);
+    method!("abs_diff" [span, x, y] => match (x, y) {
+        (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Uint(a.abs_diff(*b)))),
+        (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint(a.abs_diff(*b)))),
+        _ => Err(invalid_operands(span)),
+    });
+    method!("ilog" [span, x, y] => {
+        let n = match (x, y) {
+            (Int(a), Value::Prim(Int(b))) => a.checked_ilog(*b),
+            (Uint(a), Value::Prim(Uint(b))) => a.checked_ilog(*b),
+            _ => return Err(invalid_operands(span)),
+        };
+        n.map(|n| Value::Prim(Uint(n.into())))
+            .ok_or_else(|| Diagnostic::new(span, "ilog requires a positive value and base >= 2"))
+    });
+    method!("is_multiple_of" [span, x, y] => {
+        let (a,b) = match (x,y) {
+            (Int(a), Value::Prim(Int(b))) => (a.unsigned_abs(), b.unsigned_abs()),
+            (Uint(a), Value::Prim(Uint(b))) => (*a,*b),
+            _ => return Err(invalid_operands(span)),
+        };
+        Ok(Value::Prim(Bool(a.is_multiple_of(b))))
+    });
+    macro_rules! fallible_binary {
+        ($name:literal, $signed:expr, $unsigned:expr) => {
+            method!($name [span, x, y] => {
+                let out = match (x,y) {
+                    (Int(a), Value::Prim(Int(b))) => $signed(*a,*b).map(Int),
+                    (Uint(a), Value::Prim(Uint(b))) => $unsigned(*a,*b).map(Uint),
+                    _ => return Err(invalid_operands(span)),
+                };
+                out.map(Value::Prim).ok_or_else(|| Diagnostic::new(span,
+                    concat!("Integer overflow or zero divisor in ", $name)))
+            });
+        }
+    }
+    fallible_binary!("div_euclid", i64::checked_div_euclid, u64::checked_div);
+    fallible_binary!(
+        "div_ceil",
+        |a: i64, b: i64| {
+            let q = a.checked_div(b)?;
+            Some(q + i64::from(a % b != 0 && (a < 0) == (b < 0)))
+        },
+        |a: u64, b: u64| (b != 0).then(|| a.div_ceil(b))
+    );
+    fallible_binary!(
+        "gcd",
+        |a: i64, b: i64| i64::try_from(gcd(a.unsigned_abs(), b.unsigned_abs())).ok(),
+        |a, b| Some(gcd(a, b))
+    );
+    fallible_binary!(
+        "lcm",
+        |a: i64, b: i64| i64::try_from(lcm(a.unsigned_abs(), b.unsigned_abs())?).ok(),
+        lcm
+    );
     option_method!("to_digit" [span, a, radix] => {
         let Char(a) = a else {
             return Err(invalid_operands(span));
@@ -372,15 +580,8 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     shift!("shl", <<);
     shift!("shr", >>);
     method!("cmp" [span, a, b] [env, "less", "equal", "greater"] => {
-        let order = match (a, b) {
-            (Prim::Unit, Value::Prim(Prim::Unit)) => Ordering::Equal,
-            (Bool(a), Value::Prim(Bool(b))) => a.cmp(b),
-            (Char(a), Value::Prim(Char(b))) => a.cmp(b),
-            (Int(a), Value::Prim(Int(b))) => a.cmp(b),
-            (Uint(a), Value::Prim(Uint(b))) => a.cmp(b),
-            (Float(a), Value::Prim(Float(b))) => a.total_cmp(b),
-            _ => return Err(invalid_operands(span)),
-        };
+        let Value::Prim(b) = b else { return Err(invalid_operands(span)) };
+        let order = compare(a,b).ok_or_else(|| invalid_operands(span))?;
         super::wrap_ordering(order, env, span)
     });
     // Float operators retain IEEE semantics, independent of total_cmp.

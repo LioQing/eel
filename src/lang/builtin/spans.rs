@@ -24,7 +24,12 @@ pub fn mark_primitive_method_bodies(mut expr: &mut Expr<'_>) {
             let Expr::Fn(factory) = &mut binding.init.value else {
                 continue;
             };
-            mark_methods(&mut Rc::make_mut(&mut factory.body).value);
+            let body = &mut Rc::make_mut(&mut factory.body).value;
+            if let Expr::Mod(methods) = body {
+                mark_methods(&mut Rc::make_mut(methods).value);
+            } else {
+                mark_methods(body);
+            }
         }
     }
 }

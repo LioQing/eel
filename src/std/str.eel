@@ -4,6 +4,7 @@ import iter.Iter
 import opt.Option
 import res.Result
 import templates.{ Integral, Text }
+import array.checked_index
 
 let {
     Str = fn() as text {
@@ -68,6 +69,29 @@ let {
             __str_iter_next(__str_data, offset, Option.some, Option.none).
         }).;
 
+        let char_indices = fn() iter()..enumerate().;
+        let bytes = fn() Iter.unfold(0u, fn(i) {
+            __str_byte(__str_data, i, Option.some, Option.none)..map(fn(b) { (b, i + 1u) }).
+        }).;
+        let reverse = fn() __str_reverse(__str_data, Str()).;
+        let to_lowercase = fn() __str_lower(__str_data, Str()).;
+        let to_uppercase = fn() __str_upper(__str_data, Str()).;
+        let to_ascii_lowercase = fn() __str_ascii_lower(__str_data, Str()).;
+        let to_ascii_uppercase = fn() __str_ascii_upper(__str_data, Str()).;
+        let is_ascii = fn() __str_ascii(__str_data).;
+        let eq_ignore_ascii_case = fn(Str() as other) { to_ascii_lowercase(). == other.to_ascii_lowercase(). };
+        let try_split_at = fn(i) checked_index(i, len().)..map(fn(n) { (take(n)., drop(n).) }).;
+        let split_at = fn(i) try_split_at(i)..expect("Str.split_at index out of bounds").;
+        let try_slice = fn(start, end) {
+            let hi <- checked_index(end, len().).;
+            let lo <- checked_index(start, hi).;
+            Option.some(take(hi)..drop(lo).).
+        };
+        let slice = fn(start, end) try_slice(start, end)..expect("Str.slice range out of bounds").;
+        let find = fn(Text(..) as pat) __str_find(__str_data, pat, false, Option.some, Option.none).;
+        let rfind = fn(Text(..) as pat) __str_find(__str_data, pat, true, Option.some, Option.none).;
+        let split_once = fn(pat) find(pat)..map(fn(i) { (take(i)., drop(i + pat.to_str()..len().).) }).;
+        let rsplit_once = fn(pat) rfind(pat)..map(fn(i) { (take(i)., drop(i + pat.to_str()..len().).) }).;
         let split = fn() Iter.unfold(0u, fn(offset) {
             __str_split_next(__str_data, offset, unit, Str(), Option.some, Option.none).
         }).;
@@ -80,13 +104,32 @@ let {
                 __str_split_next(__str_data, offset, separator, Str(), Option.some, Option.none).
             }).
         };
+        let match_indices = fn(Text(..) as pat) {
+            let s = pat.to_str().;
+            let width = s.len().;
+            if width == 0u { Iter.range_inclusive(0u, len().)..map(fn(i) { (i, s) }). } else {
+                let limit = len().;
+                split_with(s)..scan(0u, fn(offset, part) {
+                    let i = offset + part.len().;
+                    (i < limit).then_some(((i, s), i + width)).
+                }).
+            }
+        };
+        let matches = fn(pat) match_indices(pat)..map(fn((_, s)) s).;
+        let splitn = fn(Integral(..) as n, Text(..) as pat) {
+            let count = n.to_uint().;
+            let width = pat.to_str()..len().;
+            split_with(pat)..take(count)..scan((0u, count), fn((offset, left), part) {
+                let result = if left == 1u { drop(offset). } else { part };
+                Option.some((result, (offset + part.len(). + width, left - 1u))).
+            }).
+        };
         let lines = fn() Iter.unfold(0u, fn(offset) {
             __str_line_next(__str_data, offset, Str(), Option.some, Option.none).
         }).;
     };
 
     Str = mod {
-        let new = fn() Str();
         let (from_iter, try_from_iter) = {
             let advance = fn(xs) xs.next()..unwrap_or(unit).;
             (

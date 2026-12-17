@@ -89,7 +89,7 @@ fn test_repl_displays_arrays_and_escaped_strings() {
          import std.str
          let Str = fn() unit
          array.Array().push_back(42)..push_back(unit).
-         (\"🦀\\\"\".push_back('\\n')., str.Str.new()., Str())\n",
+         (\"🦀\\\"\".push_back('\\n')., str.Str(), Str())\n",
     );
     assert_success(&output, "[42, unit]\n(\"🦀\\\"\\n\", \"\", Str())\n", "");
 }

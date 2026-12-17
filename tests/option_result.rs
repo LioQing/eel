@@ -3,6 +3,29 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn conversions_preserve_nested_absence_and_do_not_force_fallbacks() {
+    let source = SourceFile::new(
+        r#"
+        import std.opt.{ Option, Some, None }
+        import std.res.{ Result, Ok, Err }
+
+        let fail = fn() error("unexpected fallback").;
+        let Option(None()) = false.then(fail).;
+        let Result(Ok(42)) = true.then_some(42)..ok_or_else(fail).;
+        let Result(Err(7)) = Option.none()..ok_or(7).;
+        let Option(Some(7)) = Result.err(7)..err().;
+        let Option(None()) = Result.err(7)..ok().;
+        let Result(Ok(Option(None()))) = Option.none()..transpose().;
+        let Option(Some(Result(Err(7)))) = Result.err(7)..transpose().;
+        let Option(None()) = Result.ok(Option.none().)..transpose().;
+        let (a, b) = Option.some((40, 2))..unzip().;
+        a.zip_with(b, fn(x, y) { x + y })..iter()..sum().
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn option_preserves_absence_and_recovers_lazily() {
     let source = SourceFile::new(
         "

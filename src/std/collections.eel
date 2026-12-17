@@ -4,8 +4,47 @@ import iter.Iter
 import opt.Option
 import templates.Integral
 
+let map_methods = fn(map, target) mod {
+    let get_or = fn(k, default) map.get(k)..unwrap_or(default).;
+    let get_or_else = fn(k, f) map.get(k)..unwrap_or_else(f).;
+    let update = fn(k, fn(_) as f) map.get(k)..map_or(map, fn(x) map.insert(k, f(x).).).;
+    let upsert = fn(k, default, fn(_) as f) map.insert(k, map.get(k)..map_or(default, f).).;
+    let insert_if_absent = fn(k, v) if map.contains_key(k). { map } else { map.insert(k, v). };
+    let filter = fn(fn(_, _) as f) map.iter()..filter(fn((k, v)) f(k, v).)..collect(target).;
+    let map_values = fn(fn(_) as f) map.iter()..map(fn((k, v)) { (k, f(v).) })..collect(target).;
+    let merge = fn(other, fn(_, _) as combine) other.iter()..fold(map, fn(m, (k, v)) {
+        m.upsert(k, v, fn(old) combine(old, v).).
+    }).;
+    let extend = fn(xs) xs.fold(map, fn(m, (k, v)) m.insert(k, v).).;
+};
+
+let set_methods = fn(set, target) mod {
+    let filter = fn(f) set.iter()..filter(f)..collect(target).;
+    let extend = fn(xs) xs.fold(set, fn(s, x) s.insert(x).).;
+    let union = fn(other) extend(other.iter().).;
+    let intersection = fn(other) filter(other.contains).;
+    let difference = fn(other) filter(fn(x) other.contains(x)..not().).;
+    let symmetric_difference = fn(other) difference(other)..union(other.difference(set).).;
+    let is_subset = fn(other) set.iter()..all(other.contains).;
+    let is_superset = fn(other) other.is_subset(set).;
+    let is_disjoint = fn(other) set.iter()..none(other.contains).;
+};
+
+let tree_methods = fn(tree, data, target, key) mod {
+    let lower_bound = fn(k) __tree_bound(data, k, false, Option.some, Option.none).;
+    let upper_bound = fn(k) __tree_bound(data, k, true, Option.some, Option.none).;
+    let range = fn(start, end) __tree_range(data, start, end, false, false)..iter().;
+    let pop_first = fn() tree.first()..map(fn(x) { (x, tree.remove(key(x).).) }).;
+    let pop_last = fn() tree.last()..map(fn(x) { (x, tree.remove(key(x).).) }).;
+    let split_off = fn(k) {
+        let a = __tree_range(data, k, k, true, false).;
+        let b = __tree_range(data, k, k, false, true).;
+        (a.iter()..collect(target)., b.iter()..collect(target).)
+    };
+};
+
 let {
-    Map = fn() {
+    Map = fn() as map {
         let len = fn() __collection_len(__map_data).;
         let is_empty = fn() { len(). == 0u };
         let insert = fn(key, value) __collection_insert(__map_data, (key, value), Map()).;
@@ -16,16 +55,23 @@ let {
         let iter = fn() to_array()..iter().;
         let keys = fn() iter()..map(fn((key, _)) key).;
         let values = fn() iter()..map(fn((_, value)) value).;
+        let _ { get_or, get_or_else, update, upsert, insert_if_absent, filter, map_values, merge, extend } =
+            map_methods(map, Map).;
+        let eq = fn(Map() as other) {
+            if len(). != other.len(). { false } else {
+                iter()..all(fn((k, v)) other.get(k)..is_some_and(fn(x) { x == v }).).
+            }
+        };
+        let ne = fn(other) eq(other)..not().;
     };
 
     Map = mod {
-        let new = fn() Map();
         let from_iter = fn(Iter(_) as cursor) __collection_from(__map_data, cursor.collect(Array)., Map()).;
     }
 }
 
 let {
-    Set = fn() {
+    Set = fn() as set {
         let len = fn() __collection_len(__set_data).;
         let is_empty = fn() { len(). == 0u };
         let insert = fn(value) __collection_insert(__set_data, value, Set()).;
@@ -33,10 +79,13 @@ let {
         let contains = fn(value) __collection_contains(__set_data, value).;
         let to_array = fn() __collection_array(__set_data).;
         let iter = fn() to_array()..iter().;
+        let _ { filter, extend, union, intersection, difference, symmetric_difference,
+            is_subset, is_superset, is_disjoint } = set_methods(set, Set).;
+        let eq = fn(Set() as other) if len(). == other.len(). { is_subset(other). } else { false };
+        let ne = fn(other) eq(other)..not().;
     };
 
     Set = mod {
-        let new = fn() Set();
         let from_iter = fn(Iter(_) as cursor) __collection_from(__set_data, cursor.collect(Array)., Set()).;
     }
 }
@@ -57,10 +106,13 @@ let {
         let iter = fn() to_array()..iter().;
         let keys = fn() iter()..map(fn((key, _)) key).;
         let values = fn() iter()..map(fn((_, value)) value).;
+        let _ { get_or, get_or_else, update, upsert, insert_if_absent, filter, map_values, merge, extend } =
+            map_methods(map, TreeMap).;
+        let _ { lower_bound, upper_bound, range, pop_first, pop_last, split_off } =
+            tree_methods(map, __tree_map_data, TreeMap, fn((k, _)) k).;
     };
 
     TreeMap = mod {
-        let new = fn() TreeMap();
         let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_map_data, cursor.collect(Array)., TreeMap()).;
     }
 }
@@ -78,16 +130,19 @@ let {
         let cmp = fn(TreeSet() as other) to_array()..cmp(other.to_array().).;
         let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(set, cmp).;
         let iter = fn() to_array()..iter().;
+        let _ { filter, extend, union, intersection, difference, symmetric_difference,
+            is_subset, is_superset, is_disjoint } = set_methods(set, TreeSet).;
+        let _ { lower_bound, upper_bound, range, pop_first, pop_last, split_off } =
+            tree_methods(set, __tree_set_data, TreeSet, fn(x) x).;
     };
 
     TreeSet = mod {
-        let new = fn() TreeSet();
         let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_set_data, cursor.collect(Array)., TreeSet()).;
     }
 }
 
 let {
-    Heap = fn() {
+    Heap = fn() as heap {
         let len = fn() __collection_len(__heap_data).;
         let is_empty = fn() { len(). == 0u };
         let push = fn(value) __collection_insert(__heap_data, value, Heap()).;
@@ -95,10 +150,12 @@ let {
         let pop = fn() __collection_pop(__heap_data, true, Heap(), Option.some, Option.none).;
         let to_array = fn() __collection_array(__heap_data).;
         let iter = fn() to_array()..iter().;
+        let to_sorted_array = fn() to_array()..reverse().;
+        let extend = fn(xs) xs.fold(heap, fn(h, x) h.push(x).).;
+        let filter = fn(f) iter()..filter(f)..collect(Heap).;
     };
 
     Heap = mod {
-        let new = fn() Heap();
         let from_iter = fn(Iter(_) as cursor) __collection_from(__heap_data, cursor.collect(Array)., Heap()).;
     }
 }
@@ -118,10 +175,26 @@ let {
         let cmp = fn(Deque() as other) to_array()..cmp(other.to_array().).;
         let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(deque, cmp).;
         let iter = fn() to_array()..iter().;
+        let contains = fn(x) to_array()..contains(x).;
+        let filter = fn(f) iter()..filter(f)..collect(Deque).;
+        let extend = fn(xs) xs.fold(deque, fn(d, x) d.push_back(x).).;
+        let reverse = fn() __deque_reverse(__deque_data, Deque()).;
+        let try_set = fn(Integral(..) as i, x) __deque_set(__deque_data, i, x, Deque(), Option.some, Option.none).;
+        let set = fn(i, x) try_set(i, x)..expect("Deque.set index out of bounds").;
+        let try_swap = fn(i, j) get(i)..zip_with(get(j)., fn(x, y) set(i, y)..set(j, x).).;
+        let swap = fn(i, j) try_swap(i, j)..expect("Deque.swap index out of bounds").;
+        let try_insert = fn(i, x) to_array()..try_insert(i, x)..map(Deque.from_array).;
+        let insert = fn(i, x) try_insert(i, x)..expect("Deque.insert index out of bounds").;
+        let try_remove = fn(i) to_array()..try_remove(i)..map(fn((x, xs)) { (x, Deque.from_array(xs).) }).;
+        let remove = fn(i) try_remove(i)..expect("Deque.remove index out of bounds").;
+        let try_rotate_left = fn(n) to_array()..try_rotate_left(n)..map(Deque.from_array).;
+        let rotate_left = fn(n) try_rotate_left(n)..expect("Deque.rotate_left count out of bounds").;
+        let try_rotate_right = fn(n) to_array()..try_rotate_right(n)..map(Deque.from_array).;
+        let rotate_right = fn(n) try_rotate_right(n)..expect("Deque.rotate_right count out of bounds").;
     };
 
     Deque = mod {
-        let new = fn() Deque();
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__deque_data, cursor.collect(Array)., Deque()).;
+        let from_array = fn(Array() as xs) __collection_from(__deque_data, xs, Deque()).;
+        let from_iter = fn(Iter(_) as cursor) from_array(cursor.collect(Array).).;
     }
 }

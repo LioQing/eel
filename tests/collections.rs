@@ -3,6 +3,37 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn ordered_ranges_share_native_key_order_and_preserve_the_source() {
+    let source = SourceFile::new(
+        r#"
+        import std.collections.{ TreeSet, TreeMap, Deque, Set }
+        import std.array.Array
+
+        let tree = [3, 1, 2, "a"].iter()..collect(TreeSet).;
+        let [2, 3] = tree.range(2, "a")..collect(Array).;
+        let "a" = tree.upper_bound(3)..unwrap().;
+        let (left, right) = tree.split_off(3).;
+        let [1, 2] = left.to_array().;
+        let [3, "a"] = right.to_array().;
+        let 4u = tree.len().;
+        let m = TreeMap().insert(2, 1)..upsert(2, 0, fn(x) { x + 1 }).;
+        let ((2, 2), rest) = m.pop_first()..unwrap().;
+        let true = rest.is_empty().;
+        let a = [1, 2].iter()..collect(Set).;
+        let b = [2, 3].iter()..collect(Set).;
+        let [2] = a.intersection(b)..to_array().;
+        let d = [1, 2].iter()..collect(Deque).;
+        let [3, 2, 1] = d.push_front(0)..swap(0, 2)..set(2, 3)..reverse()..swap(1, 2)..to_array().;
+        let true = d.try_remove(2)..is_none().;
+        let (1, tail) = d.rotate_left(1)..remove(1).;
+        let [2] = tail.to_array().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn hash_collections_use_structural_keys_and_keep_old_versions() {
     let source = SourceFile::new(
         r#"
@@ -10,7 +41,7 @@ fn hash_collections_use_structural_keys_and_keep_old_versions() {
         import std.collections.{ Map, Set }
         import std.opt.{ Option, Some, None }
 
-        let original = std.collections.Map.new()..insert(("a", [1]), unit).;
+        let original = std.collections.Map().insert(("a", [1]), unit).;
         let updated = original.insert(("a", [1]), 42).;
         let Map() as empty = updated.remove(("a", [1])).;
         let Option(Some(unit)) = original.get(("a", [1])).;
@@ -68,6 +99,7 @@ fn heap_and_deque_pop_return_item_and_remainder() {
         let (42, shorter) = rest.pop()..unwrap().;
         let [42, 2, 1] = shorter.to_array().;
         let [42, 42, 42, 2, 1] = heap.to_array().;
+        let [1, 2, 42, 42, 42] = heap.to_sorted_array().;
         let (42, 5u) = (heap.peek()..unwrap()., heap.len().);
         let q = Deque().push_front(unit)..push_back(heap).;
         let (unit, tail) = q.pop_front()..unwrap().;

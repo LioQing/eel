@@ -1,4 +1,6 @@
 import cmp.{ Ordering, cmp as compare, cmp_methods }
+import res.Result
+import iter.Iter
 
 let {
     Some = fn(value) unit;
@@ -74,6 +76,30 @@ let {
             Some(value) => if predicate(value). { Option(variant) } else { Option(None()) },
             None() => Option(variant)
         };
+
+        let is_some_and = fn(fn(_) as f) map(f)..unwrap_or(false).;
+        let is_none_or = fn(fn(_) as f) map(f)..unwrap_or(true).;
+        let map_or = fn(default, fn(_) as f) map(f)..unwrap_or(default).;
+        let map_or_else = fn(fn() as default, fn(_) as f) map(f)..unwrap_or_else(default).;
+        let expect = fn(msg) unwrap_or_else(fn() error(msg).).;
+        let ok_or_else = fn(fn() as f) map_or_else(fn() Result.err(f().)., Result.ok).;
+        let ok_or = fn(reason) ok_or_else(fn() reason).;
+        let and = fn(Option(_) as other) and_then(fn(_) other).;
+        let or = fn(Option(_) as other) or_else(fn() other).;
+        let xor = fn(Option(_) as other) {
+            if is_some(). == other.is_some(). { Option.none(). } else { or(other). }
+        };
+        let zip_with = fn(Option(_) as other, fn(_, _) as f) {
+            and_then(fn(x) other.map(fn(y) f(x, y).).).
+        };
+        let zip = fn(other) zip_with(other, fn(x, y) { (x, y) }).;
+        let unzip = fn() { (map(fn((x, _)) x)., map(fn((_, y)) y).) };
+        let flatten = fn() and_then(fn(inner) inner).;
+        let transpose = fn() case variant {
+            None() => Result.ok(option).,
+            Some(Result(_) as inner) => inner.map(Option.some).
+        };
+        let iter = fn() map_or_else(Iter.empty, Iter.once).;
 
         variant
     };

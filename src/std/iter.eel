@@ -1,9 +1,11 @@
 import cmp.{ Ordering, cmp as compare, max_by as select_max, min_by as select_min }
 import opt.{ Option, Some, None }
 import templates.Integral
+import array.Array
+import collections.{ Map, Set }
 
 let {
-    Iter = fn(fn() as step) {
+    Iter = fn(fn() as step) as cursor {
         let next = fn() {
             let Option(None() + Some((_, Iter(_)))) as result = step().;
             result
@@ -252,6 +254,103 @@ let {
         };
 
         let none = fn(fn(_) as predicate) any(predicate)..not().;
+        let scan = fn(state, fn(_, _) as f) Iter(fn() {
+            let (x, rest) <- next().;
+            f(state, x)..map(fn((out, updated)) { (out, rest.scan(updated, f).) }).
+        });
+        let partition = fn(fn(_) as f) fold(([], []), fn((yes, no), x) {
+            if f(x). { (yes.push_back(x)., no) } else { (yes, no.push_back(x).) }
+        }).;
+        let positions = fn(fn(_) as f) enumerate()..filter_map(fn((i, x)) f(x)..then_some(i).).;
+        let rposition = fn(f) positions(f)..last().;
+        let zip_with = fn(other, fn(_, _) as f) zip(other)..map(fn((x, y)) f(x, y).).;
+        let eq = fn(Iter(_) as other) {
+            let check = fn(a, b) case (a.next()., b.next().) {
+                (Option(None()), Option(None())) => true,
+                (Option(Some((x, xs))), Option(Some((y, ys)))) => {
+                    if x == y { check(xs, ys). } else { false }
+                }
+                _ => false
+            };
+            check(cursor, other).
+        };
+        let ne = fn(other) eq(other)..not().;
+        let is_sorted_by = fn(fn(_, _) as ordered) {
+            let check = fn(x, xs) case xs.next(). {
+                Option(None()) => true,
+                Option(Some((y, rest))) => if ordered(x, y). { check(y, rest). } else { false }
+            };
+            next()..is_none_or(fn((x, xs)) check(x, xs).).
+        };
+        let is_sorted = fn() is_sorted_by(fn(x, y) { x <= y }).;
+        let is_sorted_by_key = fn(key) map(key)..is_sorted().;
+        let sorted = fn() collect(Array)..sort()..iter().;
+        let sorted_by = fn(f) collect(Array)..sort_by(f)..iter().;
+        let sorted_by_key = fn(key) collect(Array)..sort_by_key(key)..iter().;
+        let counts_by = fn(key) fold(Map(), fn(m, x) m.upsert(key(x)., 1u, fn(n) { n + 1u }).).;
+        let counts = fn() counts_by(fn(x) x).;
+        let group_by = fn(key) fold(Map(), fn(m, x) m.upsert(key(x)., [x], fn(xs) xs.push_back(x).).).;
+        let unique_by = fn(key) scan(Set(), fn(seen, x) {
+            let k = key(x).;
+            Option.some((seen.contains(k)..not()..then_some(x)., seen.insert(k).)).
+        })..filter_map(fn(x) x).;
+        let unique = fn() unique_by(fn(x) x).;
+        let all_unique = fn() try_fold(Set(), fn(seen, x) {
+            seen.contains(x)..not()..then(fn() seen.insert(x).).
+        }, Option.some)..is_some().;
+        let dedup = fn() scan(Option.none()., fn(prev, x) {
+            Option.some((prev.is_none_or(fn(y) { x != y })..then_some(x)., Option.some(x).)).
+        })..filter_map(fn(x) x).;
+        let minmax_by_key = fn(key) next()..map(fn((x, rest)) {
+            let k = key(x).;
+            let (lo, hi, _, _) = rest.fold((x, x, k, k), fn((a, b, low, high), y) {
+                let v = key(y).;
+                if v < low { (y, b, v, high) } else {
+                    if v >= high { (a, y, low, v) } else { (a, b, low, high) }
+                }
+            }).;
+            (lo, hi)
+        }).;
+        let minmax = fn() minmax_by_key(fn(x) x).;
+        let cartesian_product = fn(Iter(_) as other) flat_map(fn(x) other.map(fn(y) { (x, y) }).).;
+        let combinations = fn(Integral(..) as n) {
+            let choose = fn(xs, k) {
+                if k == 0u { Iter.once([]). } else {
+                    Iter.range(0u, xs.len()..saturating_sub(k - 1u).)..flat_map(fn(i) {
+                        choose(xs.drop(i + 1u)., k - 1u)..map(fn(ys) ys.push_front(xs.get(i)..unwrap().).).
+                    }).
+                }
+            };
+            choose(collect(Array)., n.to_uint().).
+        };
+        let permutations = fn(Integral(..) as n) {
+            let permute = fn(xs, k) {
+                if k == 0u { Iter.once([]). } else {
+                    if k > xs.len(). { Iter.empty(). } else {
+                        Iter.range(0u, xs.len().)..flat_map(fn(i) {
+                            let (x, rest) = xs.remove(i).;
+                            permute(rest, k - 1u)..map(fn(ys) ys.push_front(x).).
+                        }).
+                    }
+                }
+            };
+            permute(collect(Array)., n.to_uint().).
+        };
+        let join = fn(separator) separator.join(map(fn(x) x.to_str().).).;
+        let chunks = fn(Integral(..) as n) {
+            let width = n.to_uint().;
+            if width == 0u { error("chunks requires a positive size"). } else {
+                let fill = fn(xs, acc) {
+                    if acc.len(). == width { Option.some((acc, xs)). } else {
+                        case xs.next(). {
+                            Option(Some((x, rest))) => fill(rest, acc.push_back(x).).,
+                            Option(None()) => acc.is_empty()..not()..then_some((acc, Iter.empty().)).
+                        }
+                    }
+                };
+                Iter.unfold(cursor, fn(xs) fill(xs, []).).
+            }
+        };
     };
 
     Iter = mod {
@@ -267,10 +366,20 @@ let {
             result.map(fn((x, state)) { (x, unfold(state, advance).) }).
         });
 
-        let from = fn(_(..) as xs) xs.iter().;
-
-        let range = fn(Int() as start, Int() as end) unfold(start, fn(i) {
-            if i < end { Option.some((i, i + 1)). } else { Option.none(). }
+        let once_with = fn(fn() as f) Iter(fn() Option.some((f()., empty().)).);
+        let repeat_with = fn(fn() as f) Iter(fn() Option.some((f()., repeat_with(f).)).);
+        let repeat_n = fn(x, n) repeat(x)..take(n).;
+        let successors = fn(Option(_) as first, fn(_) as f) unfold(first, fn(item) {
+            item.map(fn(x) { (x, f(x).) }).
         }).;
+        let range = fn(Integral(..) as start, Integral(..) as end) unfold(start, fn(i) {
+            if i < end {
+                let one = case i { Int() => 1, Uint() => 1u };
+                Option.some((i, i + one)).
+            } else { Option.none(). }
+        }).;
+        let range_inclusive = fn(start, end) {
+            if start > end { empty(). } else { range(start, end)..chain(once(end).). }
+        };
     }
 }

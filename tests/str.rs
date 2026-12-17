@@ -3,6 +3,28 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn searches_and_slices_count_scalars_while_bytes_exposes_utf8() {
+    let source = SourceFile::new(
+        r#"
+        import std.array.Array
+
+        let s = "é🍐é🍐";
+        let 3u = s.rfind('🍐')..unwrap().;
+        let [(1u, "🍐"), (3u, "🍐")] = s.match_indices("🍐")..collect(Array).;
+        let "🍐é" = s.slice(1, 3).;
+        let true = s.try_split_at(5)..is_none().;
+        let ("é", "é🍐") = s.split_once('🍐')..unwrap().;
+        let ["é", "é🍐"] = s.splitn(2, "🍐")..collect(Array).;
+        let [195u, 169u] = "é".bytes()..collect(Array).;
+        let "STRASSE" = "Straße".to_uppercase().;
+        let 'f' = Char.from_digit(15, 16)..unwrap().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn literals_construct_str_and_match_exact_contents() {
     let source = SourceFile::new(
         r#"
@@ -28,7 +50,7 @@ fn str_splits_unicode_scalars_without_mutating() {
         import std.opt.{ Option, Some, None }
         import std.tuple
 
-        let empty = Str.new().;
+        let empty = Str();
         let single = empty.push_back('🦀').;
         let text = single.push_front('é').;
         let Option(Some(tuple.Tuple() as pair)) = text.split_last().;
@@ -70,7 +92,7 @@ fn str_checks_emptiness_and_searches_for_chars_and_substrings() {
         r#"
         import std.str
         let text = "é🦀z";
-        let (true, false) = (str.Str.new()..is_empty()., text.is_empty().);
+        let (true, false) = (str.Str().is_empty()., text.is_empty().);
         let (true, true, false, false) =
             (text.contains('🦀')., text.contains("🦀z")., text.contains('a')., text.contains("éz").);
         let (true, true, false) =
@@ -91,7 +113,7 @@ fn str_concat_returns_a_new_string() {
         r#"
         import std.str
         let left = "é";
-        let right = str.Str.new()..push_back('🦀').;
+        let right = str.Str().push_back('🦀').;
         let joined = left.concat(right).;
         let ("é🦀", "é", "🦀", "é🦀", "é🦀") =
             (joined, left, right, "".concat(joined)., joined.concat("").);
@@ -273,7 +295,6 @@ fn parse_delegates_to_custom_constructors_and_modules() {
 fn str_iter_yields_unicode_scalars_in_order_and_replays() {
     let source = SourceFile::new(
         r#"
-        import std.iter.Iter
         import std.opt.{ Option, Some, None }
         import std.array
         import std.str
@@ -282,8 +303,8 @@ fn str_iter_yields_unicode_scalars_in_order_and_replays() {
         let Option(Some(('é', tail))) = cursor.next().;
         let ['🦀', 'a', '\r', '\n'] = tail.collect(array.Array).;
         let ['é', '🦀', 'a', '\r', '\n'] = cursor.collect(array.Array).;
-        let Option(None()) = str.Str.new()..iter()..next().;
-        let ['z'] = Iter.from("z")..collect(array.Array).;
+        let Option(None()) = str.Str().iter()..next().;
+        let ['z'] = "z".iter()..collect(array.Array).;
         42
         "#,
     );
@@ -297,7 +318,7 @@ fn str_from_iter_collects_characters_in_order() {
         import std
         import std.str.{ ., Str }
 
-        let "" = std.str.Str.new().;
+        let "" = std.str.Str();
         let "é🦀a\n" = "é🦀a\n".iter()..collect(str.Str).;
         let "🦀é" = Str.from_iter(['🦀', 'é'].iter().).;
         let "" = [].iter()..collect(str.Str).;
@@ -365,7 +386,7 @@ fn qualified_and_direct_imports_share_the_str_constructor() {
         "
         import std.str.{ ., Str }
 
-        let text = str.Str.new()..push_back('a').;
+        let text = str.Str().push_back('a').;
         case (text, text, text.len().) { (Str(), _(..), 1u) => 42 }
         ",
     );

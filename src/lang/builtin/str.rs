@@ -243,6 +243,76 @@ fn collect_text(
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
     env.insert_mut(DATA, native(Rc::default()));
+    macro_rules! transform {
+        ($name:literal, $apply:expr) => {
+            env.insert_mut(
+                $name,
+                intrinsic(
+                    $name,
+                    Env::new(),
+                    &["data", "template"],
+                    Expr::Builtin(|expr, env| {
+                        let text = require_backing(env.get("data"), expr.span)?;
+                        with_backing(Some(&env["template"]), $apply(text), expr.span)
+                    }),
+                ),
+            );
+        };
+    }
+    transform!("__str_lower", str::to_lowercase);
+    transform!("__str_upper", str::to_uppercase);
+    transform!("__str_ascii_lower", str::to_ascii_lowercase);
+    transform!("__str_ascii_upper", str::to_ascii_uppercase);
+    transform!("__str_reverse", |s: &str| s.chars().rev().collect());
+    env.insert_mut(
+        "__str_ascii",
+        intrinsic(
+            "__str_ascii",
+            Env::new(),
+            &["data"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                Ok(Value::Prim(Prim::Bool(text.is_ascii())))
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_find",
+        intrinsic(
+            "__str_find",
+            Env::new(),
+            &["data", "needle", "reverse", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let mut buf = [0; 4];
+                let needle = pattern(&env["needle"], &mut buf, expr.span)?;
+                let found = if flag(env, "reverse") {
+                    text.rfind(needle)
+                } else {
+                    text.find(needle)
+                };
+                let index = found.map(|i| {
+                    ValueRef::new(Value::Prim(Prim::Uint(text[..i].chars().count() as u64)))
+                });
+                wrap_option(index, env, expr.span)
+            }),
+        ),
+    );
+    env.insert_mut(
+        "__str_byte",
+        intrinsic(
+            "__str_byte",
+            Env::new(),
+            &["data", "index", "some", "none"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let byte = index_arg(env, expr.span)?
+                    .and_then(|i| text.as_bytes().get(i))
+                    .map(|b| ValueRef::new(Value::Prim(Prim::Uint(u64::from(*b)))));
+                wrap_option(byte, env, expr.span)
+            }),
+        ),
+    );
     env.insert_mut(
         "__str_format",
         intrinsic(

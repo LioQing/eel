@@ -5,16 +5,22 @@ import res.Result
 import str.{ Str }
 import templates.Integral
 
-let constructor = fn(default) __prim_constructor(default, mod {
+let parse_methods = fn(default) mod {
     let try_from_str = fn(Str() as text) {
         __prim_try_from_str(default, text, Str(), Result.ok, Result.err).
     };
     let from_str = fn(Str() as text) try_from_str(text)..unwrap_or_else(error).;
-}).;
+};
+let constructor = fn(default) __prim_constructor(default, parse_methods(default).).;
 
 let Unit = constructor(unit).;
 let Bool = constructor(false).;
-let Char = constructor('\0').;
+let Char = __prim_constructor('\0', mod {
+    let _ { try_from_str, from_str } = parse_methods('\0').;
+    let from_digit = fn(Integral(..) as n, Integral(..) as radix) {
+        __prim_from_digit(n, __prim_to_uint(radix)., Option.some, Option.none).
+    };
+}).;
 let Float = constructor(0.0).;
 let Int = constructor(0).;
 let Uint = constructor(0u).;
@@ -30,6 +36,8 @@ let {
     };
 
     bool_methods = fn(Bool() as value) {
+        let then = fn(fn() as f) if value { Option.some(f().). } else { Option.none(). };
+        let then_some = fn(x) if value { Option.some(x). } else { Option.none(). };
         let cmp = fn(Bool() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
         let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
         let and = fn(Bool() as b) __prim_and(value, b).;
@@ -51,6 +59,19 @@ let {
         let is_whitespace = fn() __prim_is_whitespace(value).;
         let is_alphabetic = fn() __prim_is_alphabetic(value).;
         let is_ascii_digit = fn() __prim_is_ascii_digit(value).;
+        let is_alphanumeric = fn() __prim_is_alphanumeric(value).;
+        let is_numeric = fn() __prim_is_numeric(value).;
+        let is_lowercase = fn() __prim_is_lowercase(value).;
+        let is_uppercase = fn() __prim_is_uppercase(value).;
+        let is_ascii = fn() __prim_is_ascii(value).;
+        let is_ascii_alphabetic = fn() __prim_is_ascii_alphabetic(value).;
+        let is_ascii_alphanumeric = fn() __prim_is_ascii_alphanumeric(value).;
+        let is_ascii_lowercase = fn() __prim_is_ascii_lowercase(value).;
+        let is_ascii_uppercase = fn() __prim_is_ascii_uppercase(value).;
+        let is_ascii_whitespace = fn() __prim_is_ascii_whitespace(value).;
+        let is_ascii_hexdigit = fn() __prim_is_ascii_hexdigit(value).;
+        let to_ascii_lowercase = fn() __prim_to_ascii_lowercase(value).;
+        let to_ascii_uppercase = fn() __prim_to_ascii_uppercase(value).;
         let to_digit = fn(Integral(..) as radix) __prim_to_digit(value, radix, Option.some, Option.none).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
@@ -96,6 +117,39 @@ let {
         let _ { to_str } = format_methods(to_formatted_str).;
     };
 
+    integer_methods = fn(value) mod {
+        let checked_pow = fn(Integral(..) as n) {
+            __prim_checked_pow(value, __prim_to_uint(n)., Option.some, Option.none).
+        };
+        let pow = fn(Integral(..) as n) checked_pow(n)..expect("Integer overflow in pow").;
+        let mod_pow = fn(Integral(..) as n, m) __prim_mod_pow(value, __prim_to_uint(n)., m).;
+        let abs_diff = fn(b) __prim_abs_diff(value, b).;
+        let div_euclid = fn(b) __prim_div_euclid(value, b).;
+        let div_ceil = fn(b) __prim_div_ceil(value, b).;
+        let is_multiple_of = fn(b) __prim_is_multiple_of(value, b).;
+        let ilog = fn(b) __prim_ilog(value, b).;
+        let ilog2 = fn() ilog(case value { Int() => 2, Uint() => 2u }).;
+        let ilog10 = fn() ilog(case value { Int() => 10, Uint() => 10u }).;
+        let isqrt = fn() __prim_isqrt(value).;
+        let count_ones = fn() __prim_count_ones(value).;
+        let count_zeros = fn() __prim_count_zeros(value).;
+        let leading_ones = fn() __prim_leading_ones(value).;
+        let leading_zeros = fn() __prim_leading_zeros(value).;
+        let trailing_ones = fn() __prim_trailing_ones(value).;
+        let trailing_zeros = fn() __prim_trailing_zeros(value).;
+        let reverse_bits = fn() __prim_reverse_bits(value).;
+        let rotate_left = fn(Integral(..) as n) __prim_rotate_left(value, __prim_to_uint(n).).;
+        let rotate_right = fn(Integral(..) as n) __prim_rotate_right(value, __prim_to_uint(n).).;
+        let saturating_add = fn(b) __prim_saturating_add(value, b).;
+        let saturating_sub = fn(b) __prim_saturating_sub(value, b).;
+        let saturating_mul = fn(b) __prim_saturating_mul(value, b).;
+        let wrapping_add = fn(b) __prim_wrapping_add(value, b).;
+        let wrapping_sub = fn(b) __prim_wrapping_sub(value, b).;
+        let wrapping_mul = fn(b) __prim_wrapping_mul(value, b).;
+        let gcd = fn(b) __prim_gcd(value, b).;
+        let lcm = fn(b) __prim_lcm(value, b).;
+    };
+
     int_methods = fn(Int() as value) {
         let add = fn(Int() as b) __prim_add(value, b).;
         let sub = fn(Int() as b) __prim_sub(value, b).;
@@ -117,6 +171,15 @@ let {
         let checked_sub = fn(Int() as b) __prim_checked_sub(value, b, Option.some, Option.none).;
         let checked_mul = fn(Int() as b) __prim_checked_mul(value, b, Option.some, Option.none).;
         let checked_div = fn(Int() as b) __prim_checked_div(value, b, Option.some, Option.none).;
+        let checked_abs = fn() __prim_checked_abs(value, Option.some, Option.none).;
+        let unsigned_abs = fn() __prim_unsigned_abs(value).;
+        let is_positive = fn() __prim_is_positive(value).;
+        let is_negative = fn() __prim_is_negative(value).;
+        let _ { checked_pow, pow, mod_pow, abs_diff, div_euclid, div_ceil, is_multiple_of,
+            ilog, ilog2, ilog10, isqrt, count_ones, count_zeros, leading_ones, leading_zeros,
+            trailing_ones, trailing_zeros, reverse_bits, rotate_left, rotate_right, saturating_add,
+            saturating_sub, saturating_mul, wrapping_add, wrapping_sub, wrapping_mul, gcd, lcm } =
+            integer_methods(value).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
@@ -145,6 +208,13 @@ let {
         let checked_sub = fn(Uint() as b) __prim_checked_sub(value, b, Option.some, Option.none).;
         let checked_mul = fn(Uint() as b) __prim_checked_mul(value, b, Option.some, Option.none).;
         let checked_div = fn(Uint() as b) __prim_checked_div(value, b, Option.some, Option.none).;
+        let is_power_of_two = fn() __prim_is_power_of_two(value).;
+        let next_power_of_two = fn() __prim_next_power_of_two(value).;
+        let _ { checked_pow, pow, mod_pow, abs_diff, div_euclid, div_ceil, is_multiple_of,
+            ilog, ilog2, ilog10, isqrt, count_ones, count_zeros, leading_ones, leading_zeros,
+            trailing_ones, trailing_zeros, reverse_bits, rotate_left, rotate_right, saturating_add,
+            saturating_sub, saturating_mul, wrapping_add, wrapping_sub, wrapping_mul, gcd, lcm } =
+            integer_methods(value).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;

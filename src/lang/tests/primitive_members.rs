@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn integer_methods_handle_signs_and_full_width_values() {
+    for (source, expected) in [
+        ("(-7).div_ceil(3).", Prim::Int(-2)),
+        ("(-7).div_euclid(3).", Prim::Int(-3)),
+        ("(-12).gcd(18).", Prim::Int(6)),
+        ("(-12).lcm(18).", Prim::Int(36)),
+        ("0u.lcm(0u).", Prim::Uint(0)),
+        ("(-2).mod_pow(3, 5).", Prim::Int(2)),
+        (
+            "18446744073709551614u.mod_pow(2, 18446744073709551615u).",
+            Prim::Uint(1),
+        ),
+        ("0u.wrapping_sub(1u).", Prim::Uint(u64::MAX)),
+        ("0u.saturating_sub(1u).", Prim::Uint(0)),
+        ("(-1).count_ones().", Prim::Uint(64)),
+        ("1u.rotate_right(65).", Prim::Uint(1 << 63)),
+        (
+            "18446744073709551615u.isqrt().",
+            Prim::Uint(u32::MAX.into()),
+        ),
+        ("1024.ilog2().", Prim::Uint(10)),
+    ] {
+        assert_eq!(eval(source).unwrap(), Value::Prim(expected), "{source}");
+    }
+    assert_error("1.mod_pow(1, 0).", "positive modulus");
+    assert_error("0u.ilog2().", "positive value");
+    assert_error("9223372036854775807.lcm(2).", "overflow");
+}
+
+#[test]
 fn test_primitive_operator_members_without_the_prelude() {
     for (source, expected) in [
         ("40.add(2).", "42"),

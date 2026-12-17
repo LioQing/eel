@@ -1,7 +1,16 @@
-import cmp.cmp_methods
+import cmp.{ cmp_methods, cmp as compare }
+import res.Result
 import iter.Iter
 import opt.Option
 import templates.Integral
+
+let checked_index = fn(Integral(..) as i, Uint() as limit) case i {
+    Int() as n if n < 0 => Option.none().,
+    _ => {
+        let n = i.to_uint().;
+        (n <= limit).then_some(n).
+    }
+};
 
 let {
     Array = fn() as array {
@@ -49,10 +58,98 @@ let {
         let cmp = fn(Array() as other) iter()..cmp(other.iter().).;
         let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(array, cmp).;
         let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
+
+        let try_set = fn(Integral(..) as i, x) __array_set(__array_data, i, x, Array(), Option.some, Option.none).;
+        let set = fn(i, x) try_set(i, x)..expect("Array.set index out of bounds").;
+        let try_update = fn(i, fn(_) as f) get(i)..map(fn(x) set(i, f(x).).).;
+        let update = fn(i, f) try_update(i, f)..expect("Array.update index out of bounds").;
+        let try_swap = fn(i, j) get(i)..zip_with(get(j)., fn(x, y) set(i, y)..set(j, x).).;
+        let swap = fn(i, j) try_swap(i, j)..expect("Array.swap index out of bounds").;
+        let try_split_at = fn(i) checked_index(i, len().)..map(fn(n) { (take(n)., drop(n).) }).;
+        let split_at = fn(i) try_split_at(i)..expect("Array.split_at index out of bounds").;
+        let try_slice = fn(start, end) {
+            let hi <- checked_index(end, len().).;
+            let lo <- checked_index(start, hi).;
+            Option.some(take(hi)..drop(lo).).
+        };
+        let slice = fn(start, end) try_slice(start, end)..expect("Array.slice range out of bounds").;
+        let try_insert = fn(i, x) try_split_at(i)..map(fn((a, b)) { a.push_back(x). + b }).;
+        let insert = fn(i, x) try_insert(i, x)..expect("Array.insert index out of bounds").;
+        let try_remove = fn(i) get(i)..map(fn(x) { (x, take(i). + drop(i.to_uint(). + 1u).) }).;
+        let remove = fn(i) try_remove(i)..expect("Array.remove index out of bounds").;
+        let try_swap_remove = fn(i) get(i)..map(fn(x) {
+            let (rest, last) = split_last()..unwrap().;
+            (x, rest.try_set(i, last)..unwrap_or(rest).)
+        }).;
+        let swap_remove = fn(i) try_swap_remove(i)..expect("Array.swap_remove index out of bounds").;
+        let reverse = fn() __array_reverse(__array_data, Array()).;
+        let try_rotate_left = fn(n) try_split_at(n)..map(fn((a, b)) { b + a }).;
+        let rotate_left = fn(n) try_rotate_left(n)..expect("Array.rotate_left count out of bounds").;
+        let try_rotate_right = fn(n) checked_index(n, len().)..map(fn(k) rotate_left(len(). - k).).;
+        let rotate_right = fn(n) try_rotate_right(n)..expect("Array.rotate_right count out of bounds").;
+        let fill = fn(x) { [x] * len(). };
+        let resize = fn(Integral(..) as n, x) {
+            if n.to_uint(). <= len(). { take(n). } else { array + [x] * (n.to_uint(). - len().) }
+        };
+        let map = fn(f) iter()..map(f)..collect(Array).;
+        let filter = fn(f) iter()..filter(f)..collect(Array).;
+        let fold = fn(acc, f) iter()..fold(acc, f).;
+        let dedup_by = fn(fn(_, _) as same) fold([], fn(xs, x) {
+            if xs.last()..is_some_and(fn(y) same(x, y).). { xs } else { xs.push_back(x). }
+        }).;
+        let dedup_by_key = fn(key) dedup_by(fn(x, y) { key(x). == key(y). }).;
+        let dedup = fn() dedup_by(fn(x, y) { x == y }).;
+        let starts_with = fn(xs) { take(xs.len().). == xs };
+        let ends_with = fn(xs) {
+            if xs.len(). > len(). { false } else { drop(len(). - xs.len().). == xs }
+        };
+        let strip_prefix = fn(xs) starts_with(xs)..then(fn() drop(xs.len().).).;
+        let strip_suffix = fn(xs) ends_with(xs)..then(fn() take(len(). - xs.len().).).;
+        let windows = fn(n) iter()..map_windows(n, fn(xs) xs.collect(Array).).;
+        let chunks = fn(n) iter()..chunks(n).;
+        let chunks_exact = fn(n) chunks(n)..take_while(fn(xs) { xs.len(). == n.to_uint(). }).;
+        let chunk_by = fn(fn(_, _) as same) {
+            let run = fn(i, prev, chunk) get(i)..map_or_else(fn() { (chunk, i) }, fn(x) {
+                if same(prev, x). { run(i + 1u, x, chunk.push_back(x).). } else { (chunk, i) }
+            }).;
+            Iter.unfold(0u, fn(i) get(i)..map(fn(x) run(i + 1u, x, [x]).).).
+        };
+        let split = fn(fn(_) as f) {
+            let part = fn(i, chunk) get(i)..map_or_else(fn() { (chunk, i + 1u) }, fn(x) {
+                if f(x). { (chunk, i + 1u) } else { part(i + 1u, chunk.push_back(x).). }
+            }).;
+            Iter.unfold(0u, fn(i) { (i <= len().).then(fn() part(i, []).). }).
+        };
+
+        let is_sorted = fn() iter()..is_sorted().;
+        let is_sorted_by = fn(f) iter()..is_sorted_by(f).;
+        let is_sorted_by_key = fn(key) iter()..is_sorted_by_key(key).;
+        let sort_by = fn(fn(_, _) as f) {
+            __array_sort(__array_data, false, fn((a, b)) f(a, b)..is_gt()., Array()).
+        };
+        let sort = fn() {
+            __array_sort(__array_data, true, fn((a, b)) compare(a, b)..is_gt()., Array()).
+        };
+        let sort_by_key = fn(key) sort_by(fn(x, y) compare(key(x)., key(y).).).;
+        let partition_point = fn(fn(_) as f) {
+            let search = fn(lo, hi) {
+                if lo == hi { lo } else {
+                    let mid = lo + (hi - lo) / 2u;
+                    if f(get(mid)..unwrap().). { search(mid + 1u, hi). } else { search(lo, mid). }
+                }
+            };
+            search(0u, len().).
+        };
+        let binary_search_by = fn(fn(_) as f) {
+            let i = partition_point(fn(x) f(x)..is_lt().).;
+            if get(i)..is_some_and(fn(x) f(x)..is_eq().). { Result.ok(i). } else { Result.err(i). }
+        };
+        let binary_search = fn(x) binary_search_by(fn(y) compare(y, x).).;
+        let binary_search_by_key = fn(x, key) binary_search_by(fn(y) compare(key(y)., x).).;
     };
 
     Array = mod {
-        let new = fn() Array();
+        let from_fn = fn(Integral(..) as n, fn(_) as f) Iter.range(0u, n.to_uint().)..map(f)..collect(Array).;
         let from_iter = fn(Iter(_) as cursor) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
     }
 }

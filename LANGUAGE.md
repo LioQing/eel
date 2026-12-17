@@ -307,6 +307,25 @@ itself for `char`, without quotes or escapes.
   `checked_div(other).` take two `int` values or two `uint` values. They return
   `Option(Some(result))` on success and `Option(None())` on overflow,
   unsigned underflow, or division by zero.
+- Integers also provide `saturating_add`, `saturating_sub`, `saturating_mul`,
+  `wrapping_add`, `wrapping_sub` and `wrapping_mul`. The saturating methods
+  stop at the type's limits. The wrapping methods keep the low 64 bits.
+- `pow(n).` takes a nonnegative integer exponent. `checked_pow(n).` returns
+  `None` on overflow. `mod_pow(n, modulus).` uses a positive modulus of the
+  receiver's type and avoids overflow in intermediate products.
+- `gcd(other).` and `lcm(other).` return a nonnegative result of the input
+  type or raise an error on overflow. `abs_diff(other).` returns a `uint`.
+  `div_ceil` rounds toward positive infinity. `div_euclid` pairs with
+  `rem_euclid`. `is_multiple_of(0).` is true only for zero.
+- `isqrt().` rounds down. `ilog(base).`, `ilog2().` and `ilog10().` return
+  the floor of the logarithm as a `uint` for positive inputs and bases
+  greater than one. Unsigned integers have `is_power_of_two` and
+  `next_power_of_two`. Signed integers have `is_positive`, `is_negative`,
+  `checked_abs` and `unsigned_abs`.
+- `count_ones`, `count_zeros`, `leading_ones`, `leading_zeros`,
+  `trailing_ones` and `trailing_zeros` count bits in a 64-bit representation
+  and return a `uint`. `reverse_bits()`, `rotate_left(n)` and
+  `rotate_right(n)` preserve the integer type.
 - Floats provide `abs().`, `floor().`, `ceil().`, `round().`, and `sqrt().`.
   `round` rounds halfway values away from zero, and `sqrt` returns NaN for
   negative inputs. `is_finite().` distinguishes finite values from infinities
@@ -327,6 +346,12 @@ itself for `char`, without quotes or escapes.
 inclusive. It recognizes ASCII digits and letters without regard to case
 and returns an `Option` containing a `uint` if the character is a valid
 digit in that radix. An out-of-range radix raises an error.
+`Char.from_digit(n, radix).` returns the corresponding lowercase digit as an
+option. `is_numeric`, `is_alphanumeric`, `is_lowercase` and `is_uppercase`
+use Unicode properties. For ASCII, use `is_ascii`, `is_ascii_alphabetic`,
+`is_ascii_alphanumeric`, `is_ascii_lowercase`, `is_ascii_uppercase`,
+`is_ascii_whitespace`, `is_ascii_hexdigit`, `to_ascii_lowercase` and
+`to_ascii_uppercase`.
 
 ```eel
 'F'.to_digit(16)..unwrap().     // 15u
@@ -739,14 +764,33 @@ The message names the variant without printing the `Err` payload.
 `is_ok`, `is_err`, `map_err` to transform an error reason, and `unwrap_err`
 to extract the reason or raise an error that names the `Ok` variant.
 
+`option.ok_or(reason).` and `option.ok_or_else(fn() reason).` turn `None`
+into `Err`. `result.ok().` and `result.err().` keep just the selected payload
+as an `Option`. `flag.then_some(x).` returns `Some(x)` when true and `None`
+otherwise. `flag.then(f).` calls `f().` only when true.
+
+- `map_or(default, f).` and `map_or_else(fallback, f).` transform a `Some`
+  or `Ok` and otherwise use the same fallback rules as `unwrap_or` and
+  `unwrap_or_else`. `expect(message).` and `Result`'s `expect_err(message).`
+  supply a custom message on failure.
+- `and(other).` returns `other` on success. `or(other).` returns it on
+  failure. `flatten().` removes one layer of the same wrapper. `transpose().`
+  swaps nested `Option` and `Result` layers. `iter().` yields only a `Some`
+  or `Ok` payload.
+- `is_some_and`, `is_ok_and` and `is_err_and` test the selected variant and
+  its payload. `is_none_or` accepts absence or a matching payload.
+- `Option.xor` keeps the only present value. `zip(other).` pairs two present
+  values, `zip_with(other, f).` combines them with `f`, and `unzip().`
+  turns an optional pair into two options.
+
 Run [the Option example](examples/option.eel) with
 `cargo run -- examples/option.eel`, and [the Result example](examples/result.eel)
 with `cargo run -- examples/result.eel`.
 
 ## Strings
 
-Import `std.str.Str` to use the constructor directly. `Str()` and
-`Str.new().` both construct an empty string. A `Str` is an ordinary Eel
+Import `std.str.Str` to use the constructor directly. `Str()` constructs
+an empty string. A `Str` is an ordinary Eel
 struct backed by a Rust `String`, not a primitive.
 
 Double-quoted literals construct a `Str` directly, without an import.
@@ -775,6 +819,21 @@ String methods operate on Unicode scalar values (`char`), not bytes or
 grapheme clusters. `text.len().` returns the count as a `uint`.
 `text.push_front(c).` and `text.push_back(c).` return new strings with `c`
 added at the start or end.
+
+`char_indices().` yields `(index, char)`
+pairs, and `bytes().` yields UTF-8 bytes as unsigned integers. `find` and
+`rfind` return an optional character index. `matches` yields non-overlapping
+matches as strings and `match_indices` pairs each one with its starting index.
+`split_once` and `rsplit_once` return an optional pair without the separator.
+`splitn(n, separator).` yields at most `n` parts, keeping the unsplit remainder
+in the last part.
+
+`slice(start, end).` excludes `end`. `split_at(i).` returns a prefix and
+suffix. `try_slice` and `try_split_at` return `None` on invalid bounds.
+`reverse` reverses scalar values. `to_lowercase` and `to_uppercase` use
+Unicode mappings. `to_ascii_lowercase`, `to_ascii_uppercase` and
+`eq_ignore_ascii_case` leave non-ASCII characters alone. `is_ascii` tests
+the entire string.
 
 `text.is_empty().` tests whether the string has no characters.
 `text.contains(needle).`, `text.starts_with(prefix).`, and
@@ -819,8 +878,8 @@ the corresponding character as an `Option`. `text.get(n).` takes a zero-based
 everything after them. Both accept `int` or `uint` counts and clamp them to
 the range from zero to the string length. None of these methods changes `text`.
 
-`text.iter().` returns a lazy iterator over the string's characters in order,
-equivalent to `Iter.from(text).`. No import is needed to call `text.iter().`.
+`text.iter().` returns a lazy iterator over the string's characters in order.
+No import is needed to call `text.iter().`.
 `Str.from_iter(cursor).` and `cursor.collect(Str).` build a string from the
 cursor's `char` values in order. An empty cursor produces `""`; a non-`char`
 item raises an error.
@@ -958,8 +1017,8 @@ elements and binds `middle` to a new array containing the skipped elements.
 The original array is unchanged. Neither `[]` nor `[..]` matches `unit` or
 a tuple.
 
-Import `std.array.Array` to use the constructor directly. Both `Array()` and
-`Array.new().` construct an empty array. As a pattern, `Array()` matches any
+Import `std.array.Array` to use the constructor directly. `Array()` constructs
+an empty array. As a pattern, `Array()` matches any
 array, not just an empty one. Use `[]` or `items.is_empty().` to test for
 emptiness.
 
@@ -990,8 +1049,8 @@ when accessed directly.
 everything after them. Both accept `int` or `uint` counts and clamp them to
 the range from zero to the array length. None of these methods changes `items`.
 
-`items.iter().` returns a lazy iterator over the array in order, equivalent to
-`Iter.from(items).`. No import is needed to call `items.iter().`.
+`items.iter().` returns a lazy iterator over the array in order.
+No import is needed to call `items.iter().`.
 `Array.from_iter(cursor).` builds an array from the cursor's items in order.
 
 ```eel
@@ -1003,14 +1062,52 @@ let (rest, last) = numbers.split_last()..unwrap().;
 // (2, 1u, 2u)
 ```
 
+`Array.from_fn(n, f).` calls `f` on each unsigned index from zero up to but
+excluding `n`. `map` and `filter` return arrays. `fold` works like
+the iterator method. `fill(x).` replaces every element and `resize(n, x).`
+truncates or pads with `x`.
+
+`set(i, x).`, `update(i, f).` and `swap(i, j).` return a new array.
+`insert(i, x).` allows insertion at the end. `remove(i).` returns
+`(removed, rest)`. `swap_remove(i).` fills the gap with the last element.
+`slice(start, end).` uses a half-open range. `split_at(i).` returns two
+arrays. `reverse().`, `rotate_left(n).` and `rotate_right(n).` reorder items.
+An invalid index, reversed range or rotation beyond the length raises an
+error. Each bounds-sensitive operation has a `try_` form that returns an
+option instead, such as `try_remove(i).` or `try_slice(start, end).`.
+
+`windows(n).` yields overlapping arrays. `chunks(n).` yields disjoint arrays,
+and `chunks_exact(n).` omits a short final chunk. Sizes must be positive.
+`chunk_by(f).` keeps adjacent elements together while `f(left, right).` is
+true. `split(f).` omits matching separators. `dedup`, `dedup_by` and
+`dedup_by_key` keep the first of consecutive duplicates. `starts_with` and
+`ends_with` test array prefixes and suffixes. `strip_prefix` and `strip_suffix`
+return an optional remainder.
+
+`sort`, `sort_by` and `sort_by_key` are stable. `sort_by(f).` expects an
+`Ordering` from `f(a, b).`. `is_sorted`, `is_sorted_by` and `is_sorted_by_key`
+test order. `is_sorted_by(f).` expects a boolean for each adjacent pair.
+`binary_search(x).`, `binary_search_by(f).` and `binary_search_by_key(x, key).`
+return `Ok(index)` on a match and `Err(insertion_index)` otherwise. The unary
+comparator compares an item to the target. `partition_point(f).` returns the
+length of the initial true partition.
+
+```eel
+let xs = [4, 2, 1, 2].sort().;
+let lo = xs.partition_point(fn(x) { x < 2 }).;
+let hi = xs.partition_point(fn(x) { x <= 2 }).;
+xs.slice(lo, hi).
+// [2, 2]
+```
+
 Arrays use a persistent vector:
-`len` is constant time, and `push_back` and `split_last` touch only a
+`len` is constant time, and `set`, `push_back` and `split_last` touch only a
 logarithmic number of nodes rather than copying all elements.
 
 ## Collections
 
 Import the constructors you need from `std.collections`. Each constructor
-creates an empty collection with `Map()` or `Map.new().`, for example.
+creates an empty collection, for example `Map()`.
 `Map()` as a pattern matches any map, including a nonempty one.
 
 ```eel
@@ -1052,6 +1149,28 @@ from the collected items.
   out-of-range indices return `None`. Two persistent vectors store the ends.
   Popping from an empty side rebuilds the halves in linear time.
 
+All six collections support `extend(cursor).` and `filter(f).`. Filtering
+returns a collection of the same type. Use `iter()..filter(f).` for a lazy
+iterator instead. A map's `filter` takes a predicate with separate key and
+value arguments. Hash maps and sets compare for
+equality independently of iteration order.
+
+- Maps provide `get_or(key, default).`, `get_or_else(key, f).` and
+  `insert_if_absent(key, value).`. `update(key, f).` changes existing
+  entries only. `upsert(key, default, f).` inserts the default on a miss
+  and applies `f` on a hit. `map_values(f).` preserves keys.
+  `merge(other, f).` resolves conflicts with `f(left, right).`.
+- Sets return new sets from `union`, `intersection`, `difference` and
+  `symmetric_difference`. Use `is_subset`, `is_superset` and `is_disjoint`
+  to test relationships.
+- Trees use their native key order for `range(start, end).` (end excluded),
+  `lower_bound(k).` (first key at least `k`) and `upper_bound(k).` (first key
+  greater than `k`). Bounds return optional items. `split_off(k).` returns
+  two trees split before `k`. `pop_first` and `pop_last` remove the extremes.
+- `heap.to_sorted_array().` returns ascending items. Deques support `contains`,
+  `reverse`, `set`, `swap`, `insert`, `remove`, `rotate_left` and `rotate_right`
+  with the same bounds and `try_` forms as arrays.
+
 All pops return `Option(Some((item, rest)))` or `Option(None())` when empty.
 Map values and deque items can be any Eel value. Map keys, set members and
 heap items use the same structural comparison. In ascending type order they
@@ -1076,11 +1195,15 @@ naturals.map(fn(n) { n * n })..take(5)..collect(Array).
 // [0, 1, 4, 9, 16]
 ```
 
-Use `Iter.empty().`, `Iter.once(x).`, `Iter.repeat(x).`, `Iter.from(xs).`, or
+Use `Iter.empty().`, `Iter.once(x).`, `Iter.repeat(x).`, `xs.iter().`, or
 `Iter.range(start, end).` for common sources. `Iter.repeat(x).` yields `x` forever.
-Use `Iter.repeat(x)..take(n).` when you need a finite prefix. `Iter.from(xs).` calls
-`xs.iter().`, so custom structs can provide a zero-argument `iter` function.
-`range` takes signed integers, counts up, and excludes `end`.
+Use `Iter.repeat(x)..take(n).` when you need a finite prefix. Custom structs
+can provide a zero-argument `iter` function.
+`range` takes two signed or two unsigned integers, counts up, and excludes
+`end`. `range_inclusive` includes it. `Iter.repeat_n(x, n).` repeats `x`
+`n` times. `Iter.once_with(f).` and `Iter.repeat_with(f).` call `f().` on
+demand. `Iter.successors(first, f).` starts with an option and calls `f`
+on each present item to get the next option.
 
 For a custom source, `Iter.unfold(state, advance).` calls
 `advance(state).` on demand: return `Option.some((item, next_state)).` to yield, or
@@ -1147,6 +1270,26 @@ tied item and min methods choose the first.
 into a pair of arrays, preserving order. `sum().` and `product().` use `+`
 and `*` starting with the first item, without coercing numeric types. On
 empty input they return signed integer `0` and `1`, respectively.
+
+`scan(state, f).` calls `f(state, item).` and yields the output from
+`Option.some((output, next_state)).`, stopping on `None`. `zip_with(other, f).`
+combines corresponding items. `chunks(n).` yields arrays. `positions(f).`
+yields matching indices, and `rposition(f).` returns the last as an option.
+`partition(f).` collects matching and remaining items into two arrays.
+`eq` and `ne` compare contents in order.
+
+`counts().` returns a map of items to unsigned frequencies. `counts_by(key).`
+counts by key, and `group_by(key).` collects each group's items into an array.
+`unique` and `unique_by` keep first occurrences using a set. `all_unique`
+stops on the first duplicate. `dedup` skips only consecutive duplicates.
+
+`sorted`, `sorted_by` and `sorted_by_key` collect and sort the input before
+returning an iterator. `is_sorted`, `is_sorted_by` and `is_sorted_by_key`
+test order as on arrays. `minmax` and `minmax_by_key` return an optional
+pair. `join(separator).` converts items with `to_str` and joins them.
+`cartesian_product(other).` yields pairs. `combinations(n).` and
+`permutations(n).` collect the input and yield arrays of length `n`,
+choosing distinct positions even when values repeat.
 
 `cursor.collect(target).` calls `target.from_iter(cursor).` and returns its
 result. Import `std.array.Array` to collect into an array with

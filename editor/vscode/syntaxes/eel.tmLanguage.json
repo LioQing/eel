@@ -28,7 +28,7 @@
         },
         {
             "name": "storage.type.eel",
-            "match": "(?:fn|let|opl|opr)(?=[\\s(){}\\[\\],;.#\"]|$)"
+            "match": "mod(?=\\s*\\{)|(?:fn|let|opl|opr)(?=[\\s(){}\\[\\],;.#\"]|$)"
         },
         {
             "name": "keyword.control.eel",
@@ -44,16 +44,36 @@
         },
         { "include": "#interpolated-string" },
         {
+            "name": "keyword.operator.template.eel",
+            "match": "#"
+        },
+        {
+            "name": "entity.name.type.template.eel",
+            "match": "(?<=#)[^\\s(){}\\[\\],;.#\"]+|[^\\s(){}\\[\\],;.#\"]+(?=\\s+=\\s+#)"
+        },
+        {
+            "name": "keyword.operator.rest.eel",
+            "match": "\\.\\.(?=\\s*[,)}\\]]|\\s*$)"
+        },
+        {
+            "name": "punctuation.accessor.eel",
+            "match": "\\.(?!//)(?=[^\\s(){}\\[\\],;.#\"]|\\{)"
+        },
+        {
+            "name": "keyword.operator.evaluate.eel",
+            "match": "\\."
+        },
+        {
             "name": "keyword.operator.eel",
-            "match": "#|\\.\\.|[+*/%<>=!&|^~?:-]+(?=[\\s(){}\\[\\],;.#\"]|$)"
+            "match": "[+*/%<>=!&|^~?:-]+(?=[\\s(){}\\[\\],;.#\"]|$)"
         },
         {
             "name": "punctuation.separator.eel",
-            "match": "[,;.]"
+            "match": "[,;]"
         },
         {
             "name": "entity.name.function.eel",
-            "match": "[^\\s(){}\\[\\],;.#\"]+(?=\\s*\\(|\\s+=\\s+(?:fn\\s*\\(|#))"
+            "match": "[^\\s(){}\\[\\],;.#\"]+(?=\\s*\\(|\\s+=\\s+fn\\s*\\()"
         },
         {
             "name": "variable.other.eel",

@@ -18,7 +18,8 @@
             {
                 "id": "eel",
                 "aliases": ["Eel", "eel"],
-                "extensions": [".eel"]
+                "extensions": [".eel"],
+                "configuration": "./language-configuration.json"
             }
         ],
         "grammars": [

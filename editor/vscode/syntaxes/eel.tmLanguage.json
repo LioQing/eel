@@ -1,0 +1,112 @@
+{
+    "name": "Eel",
+    "scopeName": "source.eel",
+    "patterns": [
+        {
+            "name": "comment.line.double-slash.eel",
+            "match": "//.*$"
+        },
+        {
+            "name": "string.quoted.single.eel",
+            "begin": "'",
+            "end": "'|$",
+            "patterns": [{ "include": "#escapes" }]
+        },
+        {
+            "name": "string.quoted.double.eel",
+            "begin": "\"",
+            "end": "\"",
+            "patterns": [{ "include": "#escapes" }]
+        },
+        {
+            "name": "constant.numeric.float.eel",
+            "match": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)"
+        },
+        {
+            "name": "constant.numeric.integer.eel",
+            "match": "-?(?:0b[01]+|0o[0-7]+|0x[0-9a-fA-F]+|0|[1-9][0-9]*)(?:u(?=//|[\\s(){}\\[\\],;.#\"]|$))?"
+        },
+        {
+            "name": "storage.type.eel",
+            "match": "(?:fn|let|opl|opr)(?=[\\s(){}\\[\\],;.#\"]|$)"
+        },
+        {
+            "name": "keyword.control.eel",
+            "match": "(?:as|case|if|else|import)(?=[\\s(){}\\[\\],;.#\"]|$)"
+        },
+        {
+            "name": "constant.language.eel",
+            "match": "(?:true|false|unit)(?=[\\s(){}\\[\\],;.#\"]|$)"
+        },
+        {
+            "name": "variable.language.wildcard.eel",
+            "match": "_(?=[\\s(){}\\[\\],;.#\"]|$)"
+        },
+        { "include": "#interpolated-string" },
+        {
+            "name": "keyword.operator.eel",
+            "match": "#|\\.\\.|[+*/%<>=!&|^~?:-]+(?=[\\s(){}\\[\\],;.#\"]|$)"
+        },
+        {
+            "name": "punctuation.separator.eel",
+            "match": "[,;.]"
+        },
+        {
+            "name": "entity.name.function.eel",
+            "match": "[^\\s(){}\\[\\],;.#\"]+(?=\\s*\\(|\\s+=\\s+(?:fn\\s*\\(|#))"
+        },
+        {
+            "name": "variable.other.eel",
+            "match": "[^\\s(){}\\[\\],;.#\"]+"
+        },
+        {
+            "begin": "[({\\[]",
+            "end": "[)}\\]]",
+            "beginCaptures": { "0": { "name": "punctuation.section.group.begin.eel" } },
+            "endCaptures": { "0": { "name": "punctuation.section.group.end.eel" } },
+            "patterns": [{ "include": "$self" }]
+        }
+    ],
+    "repository": {
+        "escapes": {
+            "patterns": [
+                {
+                    "name": "constant.character.escape.eel",
+                    "match": "\\\\['\"\\\\nrt0]"
+                },
+                {
+                    "name": "invalid.illegal.escape.eel",
+                    "match": "\\\\."
+                }
+            ]
+        },
+        "interpolated-string": {
+            "name": "string.quoted.double.interpolated.eel",
+            "begin": "([^\\s(){}\\[\\],;.#\"]+)\"",
+            "beginCaptures": { "1": { "name": "entity.name.function.eel" } },
+            "end": "\"",
+            "patterns": [
+                { "include": "#escapes" },
+                {
+                    "name": "constant.character.escape.eel",
+                    "match": "\\{\\{|\\}\\}"
+                },
+                {
+                    "contentName": "meta.embedded.inline.eel",
+                    "begin": "\\{",
+                    "end": "\\}",
+                    "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.eel" } },
+                    "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.eel" } },
+                    "patterns": [
+                        {
+                            "name": "constant.other.format-specifier.eel",
+                            "begin": ",",
+                            "end": "(?=\\})"
+                        },
+                        { "include": "$self" }
+                    ]
+                }
+            ]
+        }
+    }
+}

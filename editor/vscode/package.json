@@ -1,0 +1,32 @@
+{
+    "name": "eel",
+    "displayName": "Eel",
+    "description": "Syntax highlighting for Eel.",
+    "version": "0.1.0",
+    "publisher": "LioQing",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/LioQing/eel.git",
+        "directory": "editor/vscode"
+    },
+    "engines": {
+        "vscode": "^1.60.0"
+    },
+    "categories": ["Programming Languages"],
+    "contributes": {
+        "languages": [
+            {
+                "id": "eel",
+                "aliases": ["Eel", "eel"],
+                "extensions": [".eel"]
+            }
+        ],
+        "grammars": [
+            {
+                "language": "eel",
+                "scopeName": "source.eel",
+                "path": "./syntaxes/eel.tmLanguage.json"
+            }
+        ]
+    }
+}

@@ -5,12 +5,12 @@ import std.io.Io
 
 let {
     List = fn(Nil(..) + Cons(..) as xs) {
-        let to_formatted_str = fn(options) options.format("List(" + xs.to_str(). + ")").;
+        let to_formatted_str = fn(options) options.format($"List({xs})").;
         let _ { to_str } = format_methods(to_formatted_str).;
     };
     Cons = fn(x, List(_) as rest) {
         let to_formatted_str = fn(options) {
-            options.format("Cons(x=" + x.to_str(). + ", " + rest.to_str(). + ")").
+            options.format($"Cons(x={x}, {rest})").
         };
         let _ { to_str } = format_methods(to_formatted_str).;
     };

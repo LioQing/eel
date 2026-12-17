@@ -3,7 +3,7 @@ import std.io.Io
 
 let cons = fn(x, xs) {
     let to_formatted_str = fn(options) {
-        options.format("cons(x=" + x.to_str(). + ", xs=" + xs.to_str(). + ")").
+        options.format($"cons(x={x}, xs={xs})").
     };
     let _ { to_str } = format_methods(to_formatted_str).;
 };

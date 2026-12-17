@@ -1,6 +1,6 @@
 # Eel language reference
 
-For a first program, start with the [README](README.md).
+For a first program, start with the [README](./README.md).
 
 - **Running Eel:** [files and the REPL](#files-and-the-repl), [modules and imports](#modules-and-imports).
 - **Functions:** [definition and application](#defining-and-calling-functions), [field access](#field-access), [recursive groups](#recursive-let-groups).
@@ -1475,4 +1475,3 @@ function bodies and template guards, respectively. A binding's `opl` or
 that follows it.
 
 See [`fib.eel`](examples/fib.eel) and the other files in [examples/](examples/).
-

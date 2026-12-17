@@ -1,8 +1,7 @@
 ; Edit editor/tree-sitter-eel/queries/eel/highlights.scm and run generate.mjs.
 (comment) @comment
 (keyword) @keyword
-(boolean) @boolean
-(unit) @constant.builtin
+[(boolean) (unit)] @boolean
 (wildcard) @variable.special
 (number) @number
 [(character) (string) (text)] @string

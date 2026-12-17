@@ -1,0 +1,20 @@
+import std.io.Io
+
+let Row = fn(name, age) {
+    let label = $"{name}: {age}";
+    let next <- Io.return(age + 1u).;
+    Io.println($"{label}, next year: {next}").
+};
+
+let row = Row("Ada", 36u);  // Store the arguments.
+Io.println(row.label).;     // Ada: 36
+row.;                       // Ada: 36, next year: 37
+
+let Adult = #(n) Uint() as n if n >= 18u;
+let describe = fn(row) case row {
+    Row(name, Adult(age)) => $"{name} is an adult at {age}",
+    Row(name, _) => $"{name} does not match Adult",
+};
+
+Io.println(describe(row).).;
+Io.println(describe(Row("Jo", 17u)).).

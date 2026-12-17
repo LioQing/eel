@@ -102,6 +102,37 @@ without one it reads standard input. An unreadable file also exits with status `
 To enter rows by hand, run `cargo run -- examples/tsv_validator.eel`, then
 end input with Ctrl+D on Unix or Ctrl+Z followed by Enter on Windows.
 
+## Follow one row
+
+Run [the row walkthrough](examples/row.eel) with `cargo run -- examples/row.eel`.
+It gives the validator's `Row` a body so you can see when it runs:
+
+```eel
+let Row = fn(name, age) {
+    let label = $"{name}: {age}";
+    let next <- Io.return(age + 1u).;
+    Io.println($"{label}, next year: {next}").
+};
+```
+
+1. `Row("Ada", 36u)` creates a struct holding the two arguments.
+2. `Row("Ada", 36u).label` returns `"Ada: 36"`. Lookup builds the fields
+   by evaluating top-level `let` and `let { ... }` declarations in order,
+   even for a parameter lookup like `.name`. It stops before the first
+   `let ... <- ...`, so `next` isn't a field. The final expression supplies
+   the body's result, not a field, so lookup skips it even without a `<-`.
+3. `Row("Ada", 36u).` evaluates the body. The resulting I/O action binds
+   `next` and prints `Ada: 36, next year: 37` when run.
+
+The same struct also matches `Row(name, age)` without running the body.
+The walkthrough narrows that pattern to `Row(name, Adult(age))` with
+`let Adult = #(n) Uint() as n if n >= 18u;`. At runtime, `36u` passes
+the guard and binds `age`. For `17u`, `case` tries the next arm.
+
+See the full rules for [field access](LANGUAGE.md#field-access),
+[constructor matching](LANGUAGE.md#structs-and-pattern-matching) and
+[templates](LANGUAGE.md#templates).
+
 ## Where the idea came from
 
 I wrote an [arithmetic expression evaluator with variable substitution][calc]

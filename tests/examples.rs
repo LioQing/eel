@@ -59,6 +59,15 @@ fn test_result_example_prints_a_quotient_and_a_short_circuited_error() {
 }
 
 #[test]
+fn test_row_walkthrough_runs_the_body_only_once() {
+    assert_example(
+        "examples/row.eel",
+        0,
+        "Ada: 36\nAda: 36, next year: 37\nAda is an adult at 36\nJo does not match Adult\n",
+    );
+}
+
+#[test]
 fn test_tsv_validator_reads_named_files() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/tsv_validator.eel");
     let run = |path: &Path| cli().arg(&script).arg(path).output().unwrap();

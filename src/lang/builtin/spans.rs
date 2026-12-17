@@ -24,14 +24,37 @@ pub fn mark_primitive_method_bodies(mut expr: &mut Expr<'_>) {
             let Expr::Fn(factory) = &mut binding.init.value else {
                 continue;
             };
-            let mut expr = &mut Rc::make_mut(&mut factory.body).value;
-            while let Expr::Let(Let { init, body, .. }) = expr {
-                if let Expr::Fn(method) = &mut init.value {
-                    Rc::make_mut(&mut method.body).span = (0..0).into();
+            mark_methods(&mut Rc::make_mut(&mut factory.body).value);
+        }
+    }
+}
+
+/// Forward through both the derived method and its private order helper.
+pub fn mark_comparison_forwarders(expr: &mut Expr<'_>) {
+    if let Expr::LetRec(group) = expr {
+        for binding in &mut group.bindings {
+            let Expr::Fn(factory) = &mut binding.init.value else {
+                continue;
+            };
+            match binding.binder.value.name {
+                "cmp" => Rc::make_mut(&mut factory.body).span = (0..0).into(),
+                "cmp_methods" => {
+                    if let Expr::Mod(body) = &mut Rc::make_mut(&mut factory.body).value {
+                        mark_methods(&mut Rc::make_mut(body).value);
+                    }
                 }
-                expr = &mut body.value;
+                _ => {}
             }
         }
+    }
+}
+
+fn mark_methods(mut expr: &mut Expr<'_>) {
+    while let Expr::Let(Let { init, body, .. }) = expr {
+        if let Expr::Fn(method) = &mut init.value {
+            Rc::make_mut(&mut method.body).span = (0..0).into();
+        }
+        expr = &mut body.value;
     }
 }
 

@@ -1,3 +1,4 @@
+import cmp.{ Ordering, cmp as compare, max_by as select_max, min_by as select_min }
 import opt.{ Option, Some, None }
 import templates.Integral
 
@@ -6,6 +7,23 @@ let {
         let next = fn() {
             let Option(None() + Some((_, Iter(_)))) as result = step().;
             result
+        };
+
+        let cmp = fn(Iter(_) as other) {
+            let advance = fn(left, right) case left(). {
+                Option(None()) => case right(). {
+                    Option(None()) => Ordering.equal().,
+                    Option(Some(_)) => Ordering.less().
+                },
+                Option(Some((x, xs))) => case right(). {
+                    Option(None()) => Ordering.greater().,
+                    Option(Some((y, ys))) => {
+                        let order = compare(x, y).;
+                        if order.is_eq(). { advance(xs.next, ys.next). } else { order }
+                    }
+                }
+            };
+            advance(next, other.next).
         };
 
         let map = fn(fn(_) as f) Iter(fn() {
@@ -196,6 +214,9 @@ let {
             Option(Some((x, rest))) => rest.try_fold(x, f, fn(value) pure(Option.some(value).).).,
             Option(None()) => pure(Option.none().).
         };
+
+        let max_by = fn(fn(_, _) as f) reduce(fn(a, b) select_max(a, b, f).).;
+        let min_by = fn(fn(_, _) as f) reduce(fn(a, b) select_min(a, b, f).).;
 
         let (max_by_key, min_by_key) = {
             let extreme = fn(fn(_) as key, fn(_, _) as prefer) next()..map(fn((x, rest)) {

@@ -1,8 +1,20 @@
+import cmp.cmp_methods
 import opt.{ Option, Some, None }
 import templates.Integral
 
-let Tuple = fn() {
+let Tuple = fn() as tuple {
     let get = fn(Integral(..) as n) __tuple_get(__tuple_data, n, Option.some, Option.none).;
+
+    let cmp = fn(Tuple() as other) {
+        let other_get = other.get;
+        let compare_at = fn(i) {
+            let item = get(i).;
+            let order = item.cmp(other_get(i).).;
+            if order.is_eq(). && item.is_some(). { compare_at(i + 1u). } else { order }
+        };
+        compare_at(0u).
+    };
+    let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(tuple, cmp).;
 
     let eq = fn(Tuple() as other) {
         if __tuple_same_len(__tuple_data, other). {

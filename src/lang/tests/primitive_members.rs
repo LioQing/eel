@@ -132,7 +132,7 @@ fn test_unknown_primitive_members_report_the_field_name() {
     for (source, ty, field) in [
         ("42.missing", "int", "missing"),
         ("42.value", "int", "value"),
-        ("true.max", "bool", "max"),
+        ("true.abs", "bool", "abs"),
         ("true.to_int", "bool", "to_int"),
         ("unit.to_float", "unit", "to_float"),
         ("1.0.complement", "float", "complement"),
@@ -156,14 +156,8 @@ fn test_integer_utility_methods() {
         ("-7.rem_euclid(-3).", Prim::Int(2)),
         ("3.min(-1).", Prim::Int(-1)),
         ("3.max(-1).", Prim::Int(3)),
-        ("-1.clamp(0, 3).", Prim::Int(0)),
-        ("1.clamp(0, 3).", Prim::Int(1)),
-        ("4.clamp(0, 3).", Prim::Int(3)),
         ("3u.min(1u).", Prim::Uint(1)),
         ("3u.max(1u).", Prim::Uint(3)),
-        ("0u.clamp(1u, 3u).", Prim::Uint(1)),
-        ("2u.clamp(1u, 3u).", Prim::Uint(2)),
-        ("4u.clamp(1u, 3u).", Prim::Uint(3)),
     ] {
         assert_eq!(eval(source).unwrap(), Value::Prim(expected), "{source}");
     }
@@ -226,8 +220,7 @@ fn test_character_classification() {
 fn test_primitive_method_arguments_match_at_application() {
     for (call, value) in [
         ("1.div(false)", "false"),
-        ("1.min(2u)", "2u"),
-        ("1.clamp(0, 3.0)", "3.0"),
+        ("1.cmp(2u)", "2u"),
         ("1.checked_add(2u)", "2u"),
         ("'1'.to_digit(10.0)", "10.0"),
         ("let div = 42.div; div(false)", "false"),
@@ -254,17 +247,16 @@ fn test_primitive_utilities_report_invalid_values_when_forced() {
             "Integer overflow",
         ),
         ("3.rem_euclid(0).", "Zero divisor"),
-        ("1.clamp(3, 2).", "min <= max"),
-        ("1u.clamp(3u, 2u).", "min <= max"),
         ("1.0.clamp(3.0, 2.0).", "min <= max"),
         ("1.0.clamp(-1.0.sqrt()., 2.0).", "min <= max"),
         ("1.0.clamp(0.0, -1.0.sqrt().).", "min <= max"),
     ] {
         assert_error(source, message);
     }
-    assert_returned("let pending = 1.clamp(3, 2); 42", 42);
+    assert_returned("let pending = 1.min(2u); 42", 42);
+    assert_error("1.min(2u).", "did not match value");
 
-    let source = "1.clamp(3, 2).";
+    let source = "1.0.clamp(3.0, 2.0).";
     let diagnostic = assert_error(source, "min <= max");
-    assert_eq!(&source[diagnostic.primary_span.into_range()], "1.clamp");
+    assert_eq!(&source[diagnostic.primary_span.into_range()], "1.0.clamp");
 }

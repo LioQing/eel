@@ -1,4 +1,5 @@
 import array.Array
+import cmp.cmp_methods
 import iter.Iter
 import opt.Option
 import templates.Integral
@@ -41,7 +42,7 @@ let {
 }
 
 let {
-    TreeMap = fn() {
+    TreeMap = fn() as map {
         let len = fn() __collection_len(__tree_map_data).;
         let is_empty = fn() { len(). == 0u };
         let insert = fn(key, value) __collection_insert(__tree_map_data, (key, value), TreeMap()).;
@@ -51,6 +52,8 @@ let {
         let first = fn() __collection_peek(__tree_map_data, true, Option.some, Option.none).;
         let last = fn() __collection_peek(__tree_map_data, false, Option.some, Option.none).;
         let to_array = fn() __collection_array(__tree_map_data).;
+        let cmp = fn(TreeMap() as other) to_array()..cmp(other.to_array().).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(map, cmp).;
         let iter = fn() to_array()..iter().;
         let keys = fn() iter()..map(fn((key, _)) key).;
         let values = fn() iter()..map(fn((_, value)) value).;
@@ -63,7 +66,7 @@ let {
 }
 
 let {
-    TreeSet = fn() {
+    TreeSet = fn() as set {
         let len = fn() __collection_len(__tree_set_data).;
         let is_empty = fn() { len(). == 0u };
         let insert = fn(value) __collection_insert(__tree_set_data, value, TreeSet()).;
@@ -72,6 +75,8 @@ let {
         let first = fn() __collection_peek(__tree_set_data, true, Option.some, Option.none).;
         let last = fn() __collection_peek(__tree_set_data, false, Option.some, Option.none).;
         let to_array = fn() __collection_array(__tree_set_data).;
+        let cmp = fn(TreeSet() as other) to_array()..cmp(other.to_array().).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(set, cmp).;
         let iter = fn() to_array()..iter().;
     };
 
@@ -99,7 +104,7 @@ let {
 }
 
 let {
-    Deque = fn() {
+    Deque = fn() as deque {
         let len = fn() __collection_len(__deque_data).;
         let is_empty = fn() { len(). == 0u };
         let push_front = fn(value) __deque_push_front(__deque_data, value, Deque()).;
@@ -110,6 +115,8 @@ let {
         let pop_back = fn() __collection_pop(__deque_data, false, Deque(), Option.some, Option.none).;
         let get = fn(Integral(..) as index) __deque_get(__deque_data, index, Option.some, Option.none).;
         let to_array = fn() __collection_array(__deque_data).;
+        let cmp = fn(Deque() as other) to_array()..cmp(other.to_array().).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(deque, cmp).;
         let iter = fn() to_array()..iter().;
     };
 

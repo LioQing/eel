@@ -1,3 +1,4 @@
+import cmp.{ Ordering, cmp_methods }
 import fmt.FormatOptions
 import iter.Iter
 import opt.Option
@@ -15,12 +16,10 @@ let {
         let parse = fn(_ { .. } as target) target.from_str(text).;
         let try_parse = fn(_ { .. } as target) target.try_from_str(text).;
 
-        let eq = fn(Str() as other) __str_eq(__str_data, other).;
-        let ne = fn(Str() as other) eq(other)..not().;
-        let lt = fn(Str() as other) __str_lt(__str_data, other).;
-        let le = fn(Str() as other) __str_le(__str_data, other).;
-        let gt = fn(Str() as other) __str_gt(__str_data, other).;
-        let ge = fn(Str() as other) __str_ge(__str_data, other).;
+        let cmp = fn(Str() as other) {
+            __str_cmp(__str_data, other, Ordering.less, Ordering.equal, Ordering.greater).
+        };
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(text, cmp).;
 
         let contains = fn(Text(..) as needle) __str_contains(__str_data, needle).;
         let starts_with = fn(Text(..) as prefix) __str_starts_with(__str_data, prefix).;

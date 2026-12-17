@@ -39,6 +39,15 @@ fn bundled_expr(src: &str, offset: usize) -> Spanned<Expr<'_>> {
     fixity::resolve(syntax.body, &[])
 }
 
+fn bind_cmp(env: &mut Env<'_>) {
+    let mut cmp = bundled_expr(include_str!("../../std/cmp.eel"), 3_000_000);
+    builtin::mark_comparison_forwarders(&mut cmp.value);
+    let Expr::LetRec(group) = &cmp.value else {
+        panic!("Expected the comparison group");
+    };
+    interp::bind_rec_group(&group.bindings, env).unwrap();
+}
+
 pub fn primitive_env<'src>() -> Env<'src> {
     let mut expr = bundled_expr(include_str!("../../std/prim.eel"), 1_000_000);
     builtin::mark_primitive_method_bodies(&mut expr.value);
@@ -52,6 +61,7 @@ pub fn primitive_env<'src>() -> Env<'src> {
     };
     interp::bind_rec_group(&group.bindings, &mut private).unwrap();
     builtin::prim::install_intrinsics(&mut private);
+    bind_cmp(&mut private);
     let mut tail = &expr;
     while let Expr::Let(binding) = &tail.value {
         interp::bind(&binding.patt, &binding.init, &mut private).unwrap();
@@ -74,11 +84,14 @@ pub fn primitive_env<'src>() -> Env<'src> {
 }
 
 fn ops_scope<'src>() -> (Env<'src>, Vec<OpSpec<'src>>) {
-    let syntax = parse_expr(include_str!("../../std/ops.eel")).unwrap();
-    let mut expr = fixity::resolve(syntax, &[]);
+    let mut expr = bundled_expr(include_str!("../../std/ops.eel"), 4_000_000);
     builtin::mark_operator_forwarders(&mut expr.value);
 
     let mut env = primitive_env();
+    // The operator helper needs primitive field lookup in its captured scope.
+    let mut private = env.clone();
+    bind_cmp(&mut private);
+    env.insert_mut("cmp", private["cmp"].clone());
     let Expr::LetRec(LetRec { bindings, .. }) = expr.value else {
         panic!("Expected a group of operator definitions");
     };

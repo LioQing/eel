@@ -10,7 +10,9 @@ use std::rc::Rc;
 
 use super::{declare::*, diagnostic::Diagnostic, interp};
 
-pub use spans::{mark_operator_forwarders, mark_primitive_method_bodies, with_span};
+pub use spans::{
+    mark_comparison_forwarders, mark_operator_forwarders, mark_primitive_method_bodies, with_span,
+};
 
 pub fn env<'src>() -> Env<'src> {
     let error = intrinsic(
@@ -72,6 +74,24 @@ fn count_arg(env: &Env<'_>, span: Span) -> Result<usize, Diagnostic> {
 // The bundled wrappers supply literal booleans for private operation flags.
 fn flag(env: &Env<'_>, name: &str) -> bool {
     matches!(env[name].as_ref(), Value::Prim(Prim::Bool(true)))
+}
+
+fn wrap_ordering<'src>(
+    order: std::cmp::Ordering,
+    env: &Env<'src>,
+    span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    use std::cmp::Ordering::*;
+    let name = match order {
+        Less => "less",
+        Equal => "equal",
+        Greater => "greater",
+    };
+    let wrapper = interp::lookup_binding(env, name, span)?;
+    let Some(Value::Definition(Definition::Function(wrapper))) = wrapper.as_deref() else {
+        return Err(Diagnostic::new(span, "Expected an Ordering wrapper"));
+    };
+    interp::eval_struct(&interp::apply_nullary_closure(wrapper, span)?, span)
 }
 
 pub fn wrap_option<'src>(

@@ -1,9 +1,10 @@
+import cmp.cmp_methods
 import iter.Iter
 import opt.Option
 import templates.Integral
 
 let {
-    Array = fn() {
+    Array = fn() as array {
         let len = fn() __array_len(__array_data).;
         let is_empty = fn() __array_is_empty(__array_data).;
 
@@ -45,6 +46,8 @@ let {
             get(i)..map(fn(x) { (x, i + 1u) }).
         }).;
 
+        let cmp = fn(Array() as other) iter()..cmp(other.iter().).;
+        let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(array, cmp).;
         let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
     };
 

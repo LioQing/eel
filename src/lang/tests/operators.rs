@@ -76,6 +76,8 @@ fn test_comparisons_in_infix_and_call_syntax() {
         ("1.0", "!=", "2.0", true),
         ("0.0", "!=", "-0.0", false),
         ("unit", "!=", "unit", false),
+        ("unit", "<=", "unit", true),
+        ("false", "<", "true", true),
         ("1", "==", "1", true),
         ("18446744073709551615u", ">", "9223372036854775808u", true),
         ("7u", "<", "10u", true),
@@ -100,12 +102,7 @@ fn test_comparison_type_errors_in_infix_and_prefix_calls() {
         ("1u", "==", "1", "Pattern Uint() as b did not match"),
         ("true", "==", "1", "Pattern Bool() as b did not match"),
         ("'a'", "<", "97u", "Pattern Char() as b did not match"),
-        (
-            "false",
-            "<",
-            "true",
-            "Primitive type `bool` has no field `lt`",
-        ),
+        ("false", "<", "1", "Pattern Bool() as b did not match"),
     ] {
         for src in [format!("{a} {op} {b}"), format!("{op}({a}, {b}).")] {
             assert_error(&src, expected);

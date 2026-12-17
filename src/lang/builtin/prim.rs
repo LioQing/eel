@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, mem::discriminant};
+use std::cmp::Ordering;
 
 use super::{intrinsic, str, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
@@ -20,13 +20,6 @@ pub fn method_factory(ty: PrimType) -> &'static str {
         .expect("every primitive type has a method factory")
 }
 
-fn primitive_eq(a: &Prim, b: &Value<'_>) -> Option<bool> {
-    match b {
-        Value::Prim(b) if discriminant(a) == discriminant(b) => Some(a == b),
-        _ => None,
-    }
-}
-
 fn parse_primitive(text: &str, ty: PrimType) -> Option<Prim> {
     match ty {
         PrimType::Unit => (text == "unit").then_some(Prim::Unit),
@@ -36,29 +29,6 @@ fn parse_primitive(text: &str, ty: PrimType) -> Option<Prim> {
         PrimType::Int => text.parse().ok().map(Prim::Int),
         PrimType::Uint => text.parse().ok().map(Prim::Uint),
     }
-}
-
-fn primitive_ordered_cmp(
-    a: &Prim,
-    b: &Value<'_>,
-    test: impl FnOnce(Ordering) -> bool,
-) -> Option<bool> {
-    use Prim::{Char, Float, Int, Uint};
-
-    let Value::Prim(b) = b else {
-        return None;
-    };
-
-    let order = match (a, b) {
-        (Int(a), Int(b)) => Some(a.cmp(b)),
-        (Uint(a), Uint(b)) => Some(a.cmp(b)),
-        (Float(a), Float(b)) => a.partial_cmp(b),
-        (Char(a), Char(b)) => Some(a.cmp(b)),
-        _ => return None,
-    };
-
-    // NaN is unordered, so all four ordering comparisons return false.
-    Some(order.is_some_and(test))
 }
 
 fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static str> {
@@ -199,11 +169,12 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
         };
     }
 
-    macro_rules! ordered {
-        ($name:literal, $test:ident) => {
-            method!($name [span, a, b] => primitive_ordered_cmp(a, b, Ordering::$test)
-                .map(|result| Value::Prim(Bool(result)))
-                .ok_or_else(|| invalid_operands(span)))
+    macro_rules! float_comparison {
+        ($name:literal, $op:tt) => {
+            method!($name [span, a, b] => match (a, b) {
+                (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Bool(a $op b))),
+                _ => Err(invalid_operands(span)),
+            })
         };
     }
 
@@ -238,8 +209,6 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     macro_rules! extremum {
         ($name:literal, $op:ident) => {
             method!($name [span, a, b] => match (a, b) {
-                (Int(a), Value::Prim(Int(b))) => Ok(Value::Prim(Int((*a).$op(*b)))),
-                (Uint(a), Value::Prim(Uint(b))) => Ok(Value::Prim(Uint((*a).$op(*b)))),
                 (Float(a), Value::Prim(Float(b))) => Ok(Value::Prim(Float(a.$op(*b)))),
                 _ => Err(invalid_operands(span)),
             })
@@ -334,18 +303,6 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     method!("clamp" [span, a, min, max] => {
         let invalid_bounds = || Diagnostic::new(span, "Expected `clamp` bounds to satisfy min <= max");
         Ok(Value::Prim(match (a, min, max) {
-            (Int(a), Value::Prim(Int(min)), Value::Prim(Int(max))) => {
-                if min > max {
-                    return Err(invalid_bounds());
-                }
-                Int((*a).clamp(*min, *max))
-            }
-            (Uint(a), Value::Prim(Uint(min)), Value::Prim(Uint(max))) => {
-                if min > max {
-                    return Err(invalid_bounds());
-                }
-                Uint((*a).clamp(*min, *max))
-            }
             (Float(a), Value::Prim(Float(min)), Value::Prim(Float(max))) => {
                 if min.is_nan() || max.is_nan() || min > max {
                     return Err(invalid_bounds());
@@ -414,16 +371,25 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     bitwise!("bit_xor", ^);
     shift!("shl", <<);
     shift!("shr", >>);
-    method!("eq" [span, a, b] => primitive_eq(a, b)
-        .map(|equal| Value::Prim(Bool(equal)))
-        .ok_or_else(|| invalid_operands(span)));
-    method!("ne" [span, a, b] => primitive_eq(a, b)
-        .map(|equal| Value::Prim(Bool(!equal)))
-        .ok_or_else(|| invalid_operands(span)));
-    ordered!("gt", is_gt);
-    ordered!("lt", is_lt);
-    ordered!("ge", is_ge);
-    ordered!("le", is_le);
+    method!("cmp" [span, a, b] [env, "less", "equal", "greater"] => {
+        let order = match (a, b) {
+            (Prim::Unit, Value::Prim(Prim::Unit)) => Ordering::Equal,
+            (Bool(a), Value::Prim(Bool(b))) => a.cmp(b),
+            (Char(a), Value::Prim(Char(b))) => a.cmp(b),
+            (Int(a), Value::Prim(Int(b))) => a.cmp(b),
+            (Uint(a), Value::Prim(Uint(b))) => a.cmp(b),
+            (Float(a), Value::Prim(Float(b))) => a.total_cmp(b),
+            _ => return Err(invalid_operands(span)),
+        };
+        super::wrap_ordering(order, env, span)
+    });
+    // Float operators retain IEEE semantics, independent of total_cmp.
+    float_comparison!("eq", ==);
+    float_comparison!("ne", !=);
+    float_comparison!("gt", >);
+    float_comparison!("lt", <);
+    float_comparison!("ge", >=);
+    float_comparison!("le", <=);
     method!("and" [span, a, b] => match (a, b) {
         (Bool(a), Value::Prim(Bool(b))) => Ok(Value::Prim(Bool(*a && *b))),
         _ => Err(invalid_operands(span)),

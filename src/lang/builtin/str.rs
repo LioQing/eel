@@ -59,16 +59,6 @@ pub fn require_str<'a>(value: &'a Value<'_>, span: Span) -> Result<&'a str, Diag
     .ok_or_else(|| Diagnostic::new(span, "Expected a Str"))
 }
 
-fn compare<'src>(
-    env: &Env<'src>,
-    span: Span,
-    test: impl FnOnce(&str, &str) -> bool,
-) -> Result<Value<'src>, Diagnostic> {
-    let text = require_backing(env.get("data"), span)?;
-    let other = require_str(&env["other"], span)?;
-    Ok(Value::Prim(Prim::Bool(test(text, other))))
-}
-
 fn native<'src>(text: Rc<String>) -> ValueRef<'src> {
     ValueRef::new(Value::Native(NativeValue::Str(text)))
 }
@@ -276,30 +266,19 @@ pub fn install(env: &mut Env<'_>) {
     );
 
     // Lexicographic order of valid UTF-8 also orders Unicode scalar values.
-    for (name, body) in [
-        (
-            "__str_eq",
-            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a == b)),
+    env.insert_mut(
+        "__str_cmp",
+        intrinsic(
+            "__str_cmp",
+            Env::new(),
+            &["data", "other", "less", "equal", "greater"],
+            Expr::Builtin(|expr, env| {
+                let text = require_backing(env.get("data"), expr.span)?;
+                let other = require_str(&env["other"], expr.span)?;
+                super::wrap_ordering(text.cmp(other), env, expr.span)
+            }),
         ),
-        (
-            "__str_lt",
-            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a < b)),
-        ),
-        (
-            "__str_le",
-            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a <= b)),
-        ),
-        (
-            "__str_gt",
-            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a > b)),
-        ),
-        (
-            "__str_ge",
-            Expr::Builtin(|expr, env| compare(env, expr.span, |a, b| a >= b)),
-        ),
-    ] {
-        env.insert_mut(name, intrinsic(name, Env::new(), &["data", "other"], body));
-    }
+    );
 
     env.insert_mut(
         "__str_len",

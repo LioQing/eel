@@ -544,6 +544,12 @@ fn extrema_unzip_and_arithmetic_cover_empty_inputs_and_ties() {
         let Option(None()) = [].iter()..min().;
         let key = fn((_, n)) n;
         let keyed = [("first", 0), ("middle", 5), ("last", 0)].iter().;
+        let compare = fn((_, a), (_, b)) a.cmp(b).;
+        let Option(Some(("last", 0))) = keyed.max_by(fn(a, b) compare(b, a).).;
+        let Option(Some(("first", 0))) = keyed.min_by(compare).;
+        let Option(None()) = [].iter()..max_by(compare).;
+        let Option(None()) = [].iter()..min_by(compare).;
+        let Option(Some(42)) = [42].iter()..min_by(fn(_, _) error("unexpected comparison").).;
         let Option(Some(("last", 0))) = keyed.max_by_key(fn(item) { 0 - key(item). }).;
         let Option(Some(("first", 0))) = keyed.min_by_key(key).;
         let Option(None()) = [].iter()..max_by_key(key).;

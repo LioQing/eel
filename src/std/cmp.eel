@@ -1,0 +1,86 @@
+let {
+    Less = fn() unit;
+    Equal = fn() unit;
+    Greater = fn() unit;
+
+    Ordering = fn(Less() + Equal() + Greater() as variant) as order {
+        let is_lt = fn() case variant { Less() => true, _ => false };
+        let is_eq = fn() case variant { Equal() => true, _ => false };
+        let is_gt = fn() case variant { Greater() => true, _ => false };
+        let is_le = fn() case variant { Greater() => false, _ => true };
+        let is_ne = fn() case variant { Equal() => false, _ => true };
+        let is_ge = fn() case variant { Less() => false, _ => true };
+        let reverse = fn() case variant {
+            Less() => Ordering.greater().,
+            Equal() => order,
+            Greater() => Ordering.less().
+        };
+        let then = fn(Ordering(_) as other) if is_eq(). { other } else { order };
+        let then_with = fn(fn() as f) {
+            if is_eq(). {
+                let Ordering(_) as other = f().;
+                other
+            } else { order }
+        };
+        let cmp = fn(Ordering(_) as other) case variant {
+            Less() => if other.is_lt(). { Ordering.equal(). } else { order },
+            Equal() => other.reverse().,
+            Greater() => if other.is_gt(). { Ordering.equal(). } else { order }
+        };
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(order, cmp).;
+
+        variant
+    };
+    Ordering = mod {
+        let less = fn() Ordering(Less());
+        let equal = fn() Ordering(Equal());
+        let greater = fn() Ordering(Greater());
+    };
+
+    cmp = fn(a, b) {
+        let Ordering(_) as order = a.cmp(b).;
+        order
+    };
+    cmp_methods = fn(value, fn(_) as compare) mod {
+        let order = fn(other) {
+            let Ordering(_) as result = compare(other).;
+            result
+        };
+        let eq = fn(other) order(other)..is_eq().;
+        let ne = fn(other) order(other)..is_ne().;
+        let lt = fn(other) order(other)..is_lt().;
+        let le = fn(other) order(other)..is_le().;
+        let gt = fn(other) order(other)..is_gt().;
+        let ge = fn(other) order(other)..is_ge().;
+        let min = fn(other) if le(other). { value } else { other };
+        let max = fn(other) if gt(other). { value } else { other };
+        let clamp = fn(low, high) {
+            if cmp(low, high)..is_gt(). { error("Expected `clamp` bounds to satisfy min <= max"). }
+            else { if lt(low). { low } else { if gt(high). { high } else { value } } }
+        };
+    };
+
+    Reverse = fn(value) as wrapper {
+        let cmp = fn(Reverse(other)) {
+            let Ordering(_) as result = other.cmp(value).;
+            result
+        };
+        let eq = fn(Reverse(other)) value.eq(other).;
+        let ne = fn(Reverse(other)) value.ne(other).;
+        let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(wrapper, cmp).;
+    };
+
+    min_by = fn(a, b, fn(_, _) as compare) {
+        let Ordering(_) as order = compare(a, b).;
+        if order.is_le(). { a } else { b }
+    };
+    max_by = fn(a, b, fn(_, _) as compare) {
+        let Ordering(_) as order = compare(a, b).;
+        if order.is_gt(). { a } else { b }
+    };
+    min = fn(a, b) min_by(a, b, cmp).;
+    max = fn(a, b) max_by(a, b, cmp).;
+    min_by_key = fn(a, b, fn(_) as key) min_by(a, b, fn(x, y) cmp(key(x)., key(y).).).;
+    max_by_key = fn(a, b, fn(_) as key) max_by(a, b, fn(x, y) cmp(key(x)., key(y).).).;
+    clamp = fn(value, low, high) cmp_methods(value, fn(other) cmp(value, other).)..clamp(low, high).;
+}

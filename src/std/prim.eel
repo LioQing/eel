@@ -1,3 +1,4 @@
+import cmp.{ Ordering, cmp_methods }
 import fmt.{ FormatOptions, format_methods }
 import opt.Option
 import res.Result
@@ -20,8 +21,8 @@ let Uint = constructor(0u).;
 
 let {
     unit_methods = fn(Unit() as value) {
-        let eq = fn(Unit() as b) __prim_eq(value, b).;
-        let ne = fn(Unit() as b) __prim_ne(value, b).;
+        let cmp = fn(Unit() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
         let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
@@ -29,8 +30,8 @@ let {
     };
 
     bool_methods = fn(Bool() as value) {
-        let eq = fn(Bool() as b) __prim_eq(value, b).;
-        let ne = fn(Bool() as b) __prim_ne(value, b).;
+        let cmp = fn(Bool() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
         let and = fn(Bool() as b) __prim_and(value, b).;
         let or = fn(Bool() as b) __prim_or(value, b).;
         let not = fn() __prim_not(value).;
@@ -45,12 +46,8 @@ let {
     };
 
     char_methods = fn(Char() as value) {
-        let eq = fn(Char() as b) __prim_eq(value, b).;
-        let ne = fn(Char() as b) __prim_ne(value, b).;
-        let gt = fn(Char() as b) __prim_gt(value, b).;
-        let lt = fn(Char() as b) __prim_lt(value, b).;
-        let ge = fn(Char() as b) __prim_ge(value, b).;
-        let le = fn(Char() as b) __prim_le(value, b).;
+        let cmp = fn(Char() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
         let is_whitespace = fn() __prim_is_whitespace(value).;
         let is_alphabetic = fn() __prim_is_alphabetic(value).;
         let is_ascii_digit = fn() __prim_is_ascii_digit(value).;
@@ -66,6 +63,7 @@ let {
     };
 
     float_methods = fn(Float() as value) {
+        let cmp = fn(Float() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
         let add = fn(Float() as b) __prim_add(value, b).;
         let sub = fn(Float() as b) __prim_sub(value, b).;
         let mul = fn(Float() as b) __prim_mul(value, b).;
@@ -104,12 +102,8 @@ let {
         let mul = fn(Int() as b) __prim_mul(value, b).;
         let div = fn(Int() as b) __prim_div(value, b).;
         let mod = fn(Int() as b) __prim_mod(value, b).;
-        let eq = fn(Int() as b) __prim_eq(value, b).;
-        let ne = fn(Int() as b) __prim_ne(value, b).;
-        let gt = fn(Int() as b) __prim_gt(value, b).;
-        let lt = fn(Int() as b) __prim_lt(value, b).;
-        let ge = fn(Int() as b) __prim_ge(value, b).;
-        let le = fn(Int() as b) __prim_le(value, b).;
+        let cmp = fn(Int() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
         let bit_and = fn(Int() as b) __prim_bit_and(value, b).;
         let bit_or = fn(Int() as b) __prim_bit_or(value, b).;
         let bit_xor = fn(Int() as b) __prim_bit_xor(value, b).;
@@ -123,9 +117,6 @@ let {
         let checked_sub = fn(Int() as b) __prim_checked_sub(value, b, Option.some, Option.none).;
         let checked_mul = fn(Int() as b) __prim_checked_mul(value, b, Option.some, Option.none).;
         let checked_div = fn(Int() as b) __prim_checked_div(value, b, Option.some, Option.none).;
-        let min = fn(Int() as b) __prim_min(value, b).;
-        let max = fn(Int() as b) __prim_max(value, b).;
-        let clamp = fn(Int() as min, Int() as max) __prim_clamp(value, min, max).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
@@ -142,12 +133,8 @@ let {
         let mul = fn(Uint() as b) __prim_mul(value, b).;
         let div = fn(Uint() as b) __prim_div(value, b).;
         let mod = fn(Uint() as b) __prim_mod(value, b).;
-        let eq = fn(Uint() as b) __prim_eq(value, b).;
-        let ne = fn(Uint() as b) __prim_ne(value, b).;
-        let gt = fn(Uint() as b) __prim_gt(value, b).;
-        let lt = fn(Uint() as b) __prim_lt(value, b).;
-        let ge = fn(Uint() as b) __prim_ge(value, b).;
-        let le = fn(Uint() as b) __prim_le(value, b).;
+        let cmp = fn(Uint() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
+        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
         let bit_and = fn(Uint() as b) __prim_bit_and(value, b).;
         let bit_or = fn(Uint() as b) __prim_bit_or(value, b).;
         let bit_xor = fn(Uint() as b) __prim_bit_xor(value, b).;
@@ -158,9 +145,6 @@ let {
         let checked_sub = fn(Uint() as b) __prim_checked_sub(value, b, Option.some, Option.none).;
         let checked_mul = fn(Uint() as b) __prim_checked_mul(value, b, Option.some, Option.none).;
         let checked_div = fn(Uint() as b) __prim_checked_div(value, b, Option.some, Option.none).;
-        let min = fn(Uint() as b) __prim_min(value, b).;
-        let max = fn(Uint() as b) __prim_max(value, b).;
-        let clamp = fn(Uint() as min, Uint() as max) __prim_clamp(value, min, max).;
         let to_float = fn() __prim_to_float(value).;
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;

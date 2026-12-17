@@ -1,8 +1,22 @@
+import cmp.{ Ordering, cmp as compare, cmp_methods }
+
 let {
     Some = fn(value) unit;
     None = fn() unit;
 
-    Option = fn(Some(_) + None() as variant) {
+    Option = fn(Some(_) + None() as variant) as option {
+        let cmp = fn(Option(other)) case variant {
+            Some(value) => case other {
+                Some(rhs) => compare(value, rhs).,
+                None() => Ordering.greater().
+            },
+            None() => case other {
+                Some(_) => Ordering.less().,
+                None() => Ordering.equal().
+            }
+        };
+        let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(option, cmp).;
+
         let eq = fn(Option(other)) {
             let Bool() as equal = case variant {
                 Some(value) => case other {

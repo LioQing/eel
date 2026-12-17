@@ -62,6 +62,10 @@ macro_rules! bundled_modules {
 
 bundled_modules! {
     Root: "mod.eel";
+    Cmp: "cmp.eel" {
+        prelude_scope: PreludeScope::None,
+        prepare_body: Some(builtin::mark_comparison_forwarders),
+    };
     Array: "array.eel" {
         prelude_scope: PreludeScope::Operators,
         literal_constructor: Some((builtin::array::literal::CTOR, "Array")),

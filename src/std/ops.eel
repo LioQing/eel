@@ -1,3 +1,5 @@
+import cmp.cmp
+
 let {
     opl 80 * = fn(a, b) a.mul(b).;
     opl 80 / = fn(a, b) a.div(b).;
@@ -9,10 +11,10 @@ let {
     opl 50 & = fn(a, b) a.bit_and(b).;
     opl 40 ^ = fn(a, b) a.bit_xor(b).;
     opl 30 | = fn(a, b) a.bit_or(b).;
-    opl 20 < = fn(a, b) a.lt(b).;
-    opl 20 <= = fn(a, b) a.le(b).;
-    opl 20 > = fn(a, b) a.gt(b).;
-    opl 20 >= = fn(a, b) a.ge(b).;
+    opl 20 < = fn(a, b) case a { Float() => a.lt(b)., _ => cmp(a, b)..is_lt(). };
+    opl 20 <= = fn(a, b) case a { Float() => a.le(b)., _ => cmp(a, b)..is_le(). };
+    opl 20 > = fn(a, b) case a { Float() => a.gt(b)., _ => cmp(a, b)..is_gt(). };
+    opl 20 >= = fn(a, b) case a { Float() => a.ge(b)., _ => cmp(a, b)..is_ge(). };
     opl 10 == = fn(a, b) a.eq(b).;
     opl 10 != = fn(a, b) a.ne(b).;
     opl -10 && = fn(a, b) a.and(b).;

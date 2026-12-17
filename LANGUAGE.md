@@ -257,9 +257,10 @@ case 42u {
 ```
 
 Primitive methods use the same application rules as other functions. Selecting
-a method the receiver type does not provide is a field error. An argument of
-the wrong type fails at application (`1.div(false)`), while a well-typed call
-with an invalid value fails only when forced (`1.div(0).`).
+a method the receiver type does not provide is a field error. Typed parameters
+reject mismatches at application (`1.div(false)` or `1.cmp(2u)`). Methods
+derived by `cmp_methods` check types when they run the comparison, so
+`1.min(2u)` creates a pending call and `1.min(2u).` raises an error.
 
 Member patterns can bind the same methods as field selection. Primitives have
 no positional fields, and their backing values are not exposed as members.
@@ -312,8 +313,8 @@ itself for `char`, without quotes or escapes.
   and NaN, and `is_nan().` tests specifically for NaN. `signum().` returns
   `1.0` for positive values and `+0.0`, `-1.0` for negative values and `-0.0`,
   and NaN for NaN.
-- `min(other).`, `max(other).`, and `clamp(min, max).` work on `int`, `uint`,
-  and `float`. All operands in a call must have the same type. Float `min`
+- `min(other).`, `max(other).`, and `clamp(min, max).` work on all primitive
+  types. All operands in a call must have the same type. Float `min`
   and `max` return the non-NaN operand if exactly one is NaN, and NaN if
   both are NaN. `clamp` raises an error for reversed bounds or NaN bounds.
   With valid bounds, a NaN receiver stays NaN.
@@ -1136,9 +1137,13 @@ item and calls `pure(Option.some(value).).` on success or `pure(Option.none().).
 if empty. Use the same wrapper for `f` and `pure`, such as `Option.some` or
 `Result.ok`. Both methods stop at `None` or `Err` without pulling the rest.
 
-`max().`, `min().`, `max_by_key(f).`, and `min_by_key(f).` return the
-selected item as an option. On a tie, max methods choose the last tied item
-and min methods choose the first. `unzip().` collects a cursor of pairs
+`max().` and `min().` return the selected item as an option, or `None` for
+empty input. `max_by(f).` and `min_by(f).` call `f(best, item).` for each
+item after the first and expect a `std.cmp.Ordering`. `max_by_key(f).` and
+`min_by_key(f).` compare keys instead. On a tie, max methods choose the last
+tied item and min methods choose the first.
+
+`unzip().` collects a cursor of pairs
 into a pair of arrays, preserving order. `sum().` and `product().` use `+`
 and `*` starting with the first item, without coercing numeric types. On
 empty input they return signed integer `0` and `1`, respectively.
@@ -1343,7 +1348,7 @@ The standard operators and custom operators without a declaration are left-assoc
 | 50 | `&` | `bit_and` |
 | 40 | `^` | `bit_xor` |
 | 30 | `\|` | `bit_or` |
-| 20 | `<`, `<=`, `>`, `>=` | `lt`, `le`, `gt`, `ge` |
+| 20 | `<`, `<=`, `>`, `>=` | `cmp` (except floats) |
 | 10 | `==`, `!=` | `eq`, `ne` |
 | 0 | Custom operators without `opl` or `opr` | |
 | -10 | `&&` | `and` |
@@ -1421,10 +1426,48 @@ If an element or payload comparison is reached but does not support `==`
 with the given right operand, it raises an error. For these structs, `!=`
 negates `==`. `Iter` and `Io` do not support equality.
 
-`<`, `<=`, `>`, and `>=` compare two values of the same numeric type, two
-characters by Unicode code point, or two strings lexicographically by Unicode
-code point. A proper prefix sorts before the longer string. String ordering
-does not apply locale rules or Unicode normalization.
+`<`, `<=`, `>`, and `>=` call the left operand's `cmp` method and check
+that it returns a `std.cmp.Ordering`. The three results are `Ordering(Less())`,
+`Ordering(Equal())`, and `Ordering(Greater())`. Construct them with
+`Ordering.less().`, `Ordering.equal().`, and `Ordering.greater().`.
+
+```eel
+import std.cmp.cmp_methods
+
+let Point = fn(x, y) as point {
+    let cmp = fn(Point(a, b)) x.cmp(a)..then_with(fn() y.cmp(b).).;
+    let _ { eq, ne, min, max, clamp, .. } = cmp_methods(point, cmp).;
+};
+Point(1, 2) < Point(1, 3)
+// true
+```
+
+`cmp` alone enables the four ordering operators. `cmp_methods` optionally
+derives `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `min`, `max`, and `clamp`.
+Use separate `eq` and `ne` methods when equality differs from ordering.
+
+`Ordering` has `is_lt`, `is_le`, `is_eq`, `is_ne`, `is_gt`, and `is_ge`
+predicates. `reverse()` swaps less and greater. `then(other)` breaks ties
+with another ordering. `then_with(f)` calls `f()` only on a tie.
+Wrap values in `std.cmp.Reverse` to sort them in the opposite direction.
+
+`std.cmp.cmp(a, b).` checks the result of `a.cmp(b).`. `min` chooses the
+first value on ties and `max` the second. `min_by` and `max_by` take a
+third argument, a two-argument function returning `Ordering`. `min_by_key`
+and `max_by_key` take a one-argument key function instead.
+`clamp(value, low, high)` raises an error if `low` sorts after `high`.
+
+Primitive comparisons require matching types. Unit values tie, `false`
+sorts before `true`, and characters and strings use Unicode code point order
+without normalization. `Float.cmp` uses Rust's `f64::total_cmp`, including
+NaNs and `-0.0` before `0.0`. Float operators keep IEEE behavior: signed
+zeros compare equal and the four ordering operators return false for NaN.
+
+Arrays, tuples, iterators, deques, tree sets and tree maps compare
+lexicographically, stopping at the first difference. A proper prefix sorts
+first. Trees use sorted iteration order, with map entries compared as
+key-value pairs. `None` sorts before `Some`, and `Ok` before `Err`.
+Matching variants compare their payloads.
 
 Use `a && b`, `a || b`, and `a.not().` with booleans. Import `std.ops.not`
 to write `not(a).`. `&&` binds more tightly than `||`. Both binary operators

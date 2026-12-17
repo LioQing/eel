@@ -513,6 +513,87 @@ case 1 { Text(..) => false, _ => true }
     }
 
     #[test]
+    fn derived_clamp_compares_bounds_when_forced() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for input in [
+            "-1.clamp(0, 3). == 0",
+            "1.clamp(0, 3). == 1",
+            "4.clamp(0, 3). == 3",
+            "0u.clamp(1u, 3u). == 1u",
+            "2u.clamp(1u, 3u). == 2u",
+            "4u.clamp(1u, 3u). == 3u",
+            r#""b".clamp("c", "d"). == "c""#,
+            "let pending = 1.clamp(3, 2); true",
+        ] {
+            assert_eq!(
+                submit(&mut session, input).unwrap().as_deref(),
+                Some(&Value::Prim(Prim::Bool(true))),
+                "{input}"
+            );
+        }
+        for input in ["1.clamp(3, 2).", "1u.clamp(3u, 2u)."] {
+            let errors = expect_diagnostics(&mut session, input);
+            assert!(errors[0].message.contains("min <= max"), "{errors:?}");
+        }
+        let errors = expect_diagnostics(&mut session, "1.clamp(0, 3.0).");
+        assert!(errors[0].message.contains("did not match"), "{errors:?}");
+    }
+
+    #[test]
+    fn comparison_methods_and_operators_use_ordering() {
+        let arena = Arena::new();
+        let mut session = new_session(&arena);
+        for input in [
+            "import std.cmp",
+            "import std.cmp.cmp_methods",
+            "import std.opt.Option",
+            "import std.res.Result",
+            "import std.collections.{ TreeMap, TreeSet, Deque }",
+            "let Key = fn(n) { let cmp = fn(Key(m)) n.cmp(m).; };",
+            "let Score = fn(n) as s { let cmp = fn(Score(m)) n.cmp(m).; let _ { eq, ne, clamp, .. } = cmp_methods(s, cmp).; };",
+        ] {
+            submit(&mut session, input).unwrap();
+        }
+        for input in [
+            "Key(1) < Key(2)",
+            "Score(0).clamp(Score(1), Score(2)). == Score(1)",
+            "cmp.Reverse(Key(1)) > cmp.Reverse(Key(2))",
+            "cmp.Ordering.less(). < cmp.Ordering.equal().",
+            "cmp.Ordering.equal()..then(cmp.Ordering.less().)..reverse()..is_gt().",
+            "1.cmp(2)..then_with(fn() error(\"unexpected\").)..is_lt().",
+            "cmp.min_by_key(1, 2, fn(_) unit). == 1",
+            "cmp.max_by(1, 2, fn(_, _) cmp.Ordering.equal().). == 2",
+            "cmp.clamp(4, 1, 3). == 3",
+            "(-0.0).cmp(0.0)..is_lt(). && (-0.0 == 0.0)",
+            "let n = (-1.0).sqrt().; n.cmp(n)..is_eq(). && (n >= n).not().",
+            "Option.none(). < Option.some(fn() unit).",
+            "Result.ok(fn() unit). < Result.err(fn() unit).",
+            "Option.some(Result.err(1).). < Option.some(Result.err(2).).",
+            "[(1, 2)] < [(1, 2, 0)]",
+            "[2, fn() unit].iter(). > [1, fn() unit].iter().",
+            "TreeMap.new()..insert(1, 2). < TreeMap.new()..insert(1, 3).",
+            "TreeSet.new()..insert(2)..insert(1). <= TreeSet.new()..insert(1)..insert(2).",
+            "Deque.new(). < Deque.new()..push_back(0).",
+        ] {
+            let result =
+                submit(&mut session, input).unwrap_or_else(|err| panic!("{input}: {err:?}"));
+            assert_eq!(
+                result.as_deref(),
+                Some(&Value::Prim(Prim::Bool(true))),
+                "{input}"
+            );
+        }
+        for input in [
+            "let Bad = fn() { let cmp = fn(_) 0; }; Bad() < Bad()",
+            "cmp.min_by(1, 2, fn(_, _) true).",
+        ] {
+            let errors = expect_diagnostics(&mut session, input);
+            assert!(errors[0].message.contains("Ordering"), "{errors:?}");
+        }
+    }
+
+    #[test]
     fn standard_struct_equality_reports_comparison_errors() {
         let arena = Arena::new();
         let mut session = new_session(&arena);

@@ -1,0 +1,6 @@
+/parser.exp
+/parser.lib
+/src/grammar.json
+/src/node-types.json
+/src/tree_sitter/alloc.h
+/src/tree_sitter/array.h

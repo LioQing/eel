@@ -1,0 +1,40 @@
+// Group delimiters for highlighting without resolving user-defined fixities.
+module.exports = grammar({
+    name: "eel",
+    extras: $ => [/\s/, $.comment],
+    rules: {
+        source_file: $ => repeat($._item),
+        _item: $ => choice(",", $._token),
+        _token: $ => choice(
+            $.parentheses, $.braces, $.brackets,
+            $.keyword, $.boolean, $.unit, $.wildcard, $.number,
+            $.character, $.string, $.interpolated_string,
+            $.identifier, $.operator, "=", "#", ".", "..", ";",
+        ),
+        parentheses: $ => seq("(", repeat($._item), ")"),
+        braces: $ => seq("{", repeat($._item), "}"),
+        brackets: $ => seq("[", repeat($._item), "]"),
+        comment: _ => token(prec(3, /\/\/[^\n]*/)),
+        keyword: _ => choice("fn", "let", "opl", "opr", "as", "case", "if", "else", "import"),
+        boolean: _ => choice("true", "false"),
+        unit: _ => "unit",
+        wildcard: _ => "_",
+        number: _ => token(prec(2, choice(
+            /-?(0b[01]+|0o[0-7]+|0x[0-9a-fA-F]+|0|[1-9][0-9]*)u?/,
+            /-?(0|[1-9][0-9]*)(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)/,
+        ))),
+        operator: _ => /[+*/%<>=!&|^~?:-]+/,
+        identifier: _ => /[^\s(){}\[\],;.#"'][^\s(){}\[\],;.#"]*/,
+        character: $ => seq("'", choice(token.immediate(/[^'\\\r\n]/), $.escape), "'"),
+        escape: _ => token.immediate(/\\./),
+        string: $ => seq('"', repeat(choice(token.immediate(/[^"\\]+/), $.escape)), '"'),
+        interpolated_string: $ => prec.right(seq(
+            $.identifier, token.immediate('"'),
+            repeat(choice($.text, $.escape, $.escaped_brace, $.interpolation)), '"',
+        )),
+        text: _ => token.immediate(/[^"\\{}]+/),
+        escaped_brace: _ => token.immediate(choice("{{", "}}")),
+        interpolation: $ => seq("{", repeat($._token), optional($.format), "}"),
+        format: _ => token(/,[^}]*/),
+    },
+});

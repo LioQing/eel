@@ -1,0 +1,12 @@
+id = "eel"
+name = "Eel"
+version = "0.1.0"
+schema_version = 1
+authors = ["LioQing"]
+description = "Syntax highlighting for Eel"
+repository = "https://github.com/LioQing/eel"
+
+[grammars.eel]
+repository = "https://github.com/LioQing/eel"
+rev = "master"
+path = "editor/tree-sitter-eel"

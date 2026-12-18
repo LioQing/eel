@@ -1,6 +1,65 @@
 use chumsky::{input::ValueInput, prelude::*};
 
-use super::declare::*;
+use super::{declare::*, diagnostic::Diagnostic};
+
+/// Check delimiter nesting only on failure. A closer may belong to an outer
+/// construct, so the parser's list of possible continuations can be misleading.
+fn delimiter_error(tokens: &[Spanned<Token<'_>>], eof: Span) -> Option<Diagnostic> {
+    let mut stack = Vec::new();
+    for token in tokens {
+        match token.value {
+            Token::OpenParen => stack.push((token, Token::CloseParen)),
+            Token::OpenBracket => stack.push((token, Token::CloseBracket)),
+            Token::OpenBrace => stack.push((token, Token::CloseBrace)),
+            Token::CloseParen | Token::CloseBracket | Token::CloseBrace => {
+                let Some((open, expected)) = stack.pop() else {
+                    return Some(Diagnostic::new(
+                        token.span,
+                        format!("Unexpected closing delimiter `{}`", token.value),
+                    ));
+                };
+                if token.value != expected {
+                    return Some(
+                        Diagnostic::new(
+                            token.span,
+                            format!("Expected `{expected}`, found `{}`", token.value),
+                        )
+                        .with_related(open.span, format!("`{}` opened here", open.value)),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    let (open, expected) = stack.pop()?;
+    Some(
+        Diagnostic::new(eof, format!("Expected `{expected}`, found end of input"))
+            .with_related(open.span, format!("`{}` opened here", open.value)),
+    )
+}
+
+pub fn diagnostics(
+    tokens: &[Spanned<Token<'_>>],
+    eof: Span,
+    errors: Vec<Rich<'_, Token<'_>, Span>>,
+) -> Vec<Diagnostic> {
+    let mut mismatch = delimiter_error(tokens, eof);
+    errors
+        .into_iter()
+        .map(|error| {
+            // Preserve earlier syntax errors, except for the end-of-input check
+            // after the parser backtracked to a shorter, valid prefix.
+            mismatch
+                .take_if(|delimiter| {
+                    error.span().start >= delimiter.primary_span.start
+                        || error
+                            .expected()
+                            .eq([&chumsky::error::RichPattern::EndOfInput])
+                })
+                .unwrap_or_else(|| error.into())
+        })
+        .collect()
+}
 
 enum Parenthesized<T> {
     Empty,
@@ -259,10 +318,13 @@ where
             .map(|(_, members)| members.value)
     });
 
+    // Once `.{` starts a group, a malformed member list cannot be an
+    // ungrouped import followed by a missing whitespace separator.
+    let no_group = just(Token::Dot).then(just(Token::OpenBrace)).not();
     let import = just(Token::Import)
         .ignore_then(module)
         .then(tail)
-        .then(group.or_not())
+        .then(group.map(Some).or(no_group.map(|_| None)))
         .then(just(Token::Semicolon).or_not())
         .map_with(|(path_and_group, semi), e| {
             (Spanned::new(path_and_group, e.span()), semi.is_some())
@@ -468,18 +530,11 @@ pub fn expr_and_item_parsers<
     let mut op = Recursive::declare();
     let mut bare_guard = Recursive::declare();
 
+    // Recovering with a placeholder inside a speculative branch turns the
+    // failure into a secondary error, which is lost if the branch rewinds.
     let braced_expr = expr
         .clone()
         .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace))
-        .recover_with(via_parser(nested_delimiters(
-            Token::OpenBrace,
-            Token::CloseBrace,
-            [
-                (Token::OpenParen, Token::CloseParen),
-                (Token::OpenBracket, Token::CloseBracket),
-            ],
-            |span| Spanned::new(SyntaxExpr::Atom(Expr::Err), span),
-        )))
         .labelled("block expression");
 
     let block = braced_expr
@@ -495,15 +550,6 @@ pub fn expr_and_item_parsers<
             Parenthesized::Group(expr) => Spanned::new(SyntaxExpr::Group(Box::new(expr)), e.span()),
             Parenthesized::Tuple(elements) => Spanned::new(SyntaxExpr::Tuple(elements), e.span()),
         })
-        .recover_with(via_parser(nested_delimiters(
-            Token::OpenParen,
-            Token::CloseParen,
-            [
-                (Token::OpenBrace, Token::CloseBrace),
-                (Token::OpenBracket, Token::CloseBracket),
-            ],
-            |span| Spanned::new(SyntaxExpr::Atom(Expr::Err), span),
-        )))
         .labelled("parenthesized expression");
 
     let array = bracketed(expr.clone())
@@ -804,7 +850,14 @@ pub fn expr_and_item_parsers<
         .labelled("template expression")
         .boxed();
 
-    let unit = empty().map_with(|_, e| {
+    // Only omit a tail at a boundary of the surrounding expression.
+    let tail_end = select! {
+        Token::CloseParen | Token::CloseBracket | Token::CloseBrace |
+        Token::Comma | Token::Semicolon | Token::InterpSpec(_) => (),
+    }
+    .rewind()
+    .or(end());
+    let unit = tail_end.map_with(|_, e| {
         Spanned::new(
             SyntaxExpr::Atom(Expr::Lit(Value::Prim(Prim::Unit))),
             e.span(),
@@ -813,7 +866,7 @@ pub fn expr_and_item_parsers<
     let module = just(Token::Ident("mod"))
         .ignore_then(
             expr.clone()
-                .or(unit)
+                .or(unit.clone())
                 .delimited_by(just(Token::OpenBrace), just(Token::CloseBrace)),
         )
         .validate(|body, e, emitter| {
@@ -912,7 +965,11 @@ pub fn expr_and_item_parsers<
         })
         // The function's own braces introduce its field scope and end the body.
         // In particular, a following `(` is not a call on that block.
-        .then(braced_expr.clone().or(inline.clone()))
+        .then(
+            braced_expr
+                .clone()
+                .or(just(Token::OpenBrace).not().ignore_then(inline.clone())),
+        )
         .labelled("function expression");
 
     let r#fn = fn_parts
@@ -1128,7 +1185,7 @@ pub fn expr_and_item_parsers<
     );
 
     let let_forms = |body: Recursive<_>| {
-        let let_body = body.clone().or(unit);
+        let let_body = body.clone().or(unit.clone());
         let r#let = let_init
             .clone()
             .then(let_body.clone())
@@ -2025,6 +2082,80 @@ mod tests {
                 .map((src.len()..src.len()).into(), Spanned::as_parts),
         )
         .unwrap();
+    }
+
+    fn parse_error(src: &str) -> Diagnostic {
+        let tokens = lex::lexer().parse(src).unwrap();
+        let eof = (src.len()..src.len()).into();
+        let (expr, _) = expr_and_item_parsers();
+        let errors = with_imports(expr)
+            .parse(tokens.as_slice().map(eof, Spanned::as_parts))
+            .into_errors();
+        let mut errors = diagnostics(&tokens, eof, errors);
+        assert_eq!(errors.len(), 1, "{src}: {errors:?}");
+        errors.pop().unwrap()
+    }
+
+    #[test]
+    fn missing_paren_in_later_declaration_marks_both_delimiters() {
+        let src = "let x = 1;\nlet parse = fn(c) {\n    1 | (if c == '#' { 1 } else { 0 }\n};";
+        let error = parse_error(src);
+        let open = src.find("(if").unwrap();
+        let close = src.rfind('}').unwrap();
+        assert_eq!(error.primary_span, (close..close + 1).into());
+        assert_eq!(error.message, "Expected `)`, found `}`");
+        assert_eq!(error.related_labels.len(), 1);
+        assert_eq!(error.related_labels[0].span, (open..open + 1).into());
+    }
+
+    #[test]
+    fn delimiter_errors_use_the_innermost_unmatched_opener() {
+        for (src, opener, expected) in [
+            ("f([1, (2), 3)", '[', ']'),
+            ("import std.{ops]", '{', '}'),
+            ("fn() { [\"}\", 2 // ]\n", '[', ']'),
+        ] {
+            let error = parse_error(src);
+            let start = src.find(opener).unwrap();
+            assert!(
+                error.message.contains(&format!("Expected `{expected}`")),
+                "{error:?}"
+            );
+            assert_eq!(error.related_labels[0].span, (start..start + 1).into());
+            if src.ends_with('\n') {
+                assert_eq!(error.primary_span, (src.len()..src.len()).into());
+            }
+        }
+        let error = parse_error("42]");
+        assert_eq!(error.primary_span, (2..3).into());
+        assert!(error.related_labels.is_empty());
+    }
+
+    #[test]
+    fn backtracking_keeps_the_missing_initializer_inside_a_body() {
+        for src in [
+            "let x = 1; let y = fn() { let a = ; }",
+            "let x = 1; let y = (f(let a = ;))",
+            "let { f = fn() 0 } let a = ;",
+        ] {
+            let error = parse_error(src);
+            let semi = src.rfind(';').unwrap();
+            assert_eq!(error.primary_span, (semi..semi + 1).into(), "{error:?}");
+            assert!(error.message.contains("expression"), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn omitted_let_tails_leave_the_enclosing_separator_unconsumed() {
+        for src in [
+            "let x = let y = 1;; x",
+            "f(let x = 1;, let y = 2;)",
+            "[let x = 1;]",
+            "mod { let x = 1; }",
+            "s\"{let x = 1;}\"",
+        ] {
+            assert!(parse_repl_item(src).is_ok(), "{src}");
+        }
     }
 
     fn parse_repl_item(src: &str) -> Result<ReplItem<'_>, Vec<String>> {

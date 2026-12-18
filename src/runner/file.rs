@@ -86,7 +86,10 @@ pub fn run(filename: &Path, args: &[String]) -> Result<u8, RunError> {
 
     if !parse_errs.is_empty() {
         sources
-            .write_diagnostics(parse_errs.into_iter().map(Into::into), io::stderr().lock())
+            .write_diagnostics(
+                parse::diagnostics(&toks, eoi, parse_errs),
+                io::stderr().lock(),
+            )
             .map_err(RunError::Output)?;
         return Err(RunError::Parse);
     }

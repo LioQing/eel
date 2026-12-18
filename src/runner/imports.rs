@@ -692,7 +692,12 @@ fn parse_module<'src>(
         })
         .parse(tokens.as_slice().map(eof, Spanned::as_parts))
         .into_result()
-        .map_err(|errors| errors.into_iter().next().unwrap().into())
+        .map_err(|errors| {
+            parse::diagnostics(&tokens, eof, errors)
+                .into_iter()
+                .next()
+                .unwrap()
+        })
 }
 
 fn exported_bindings<'src>(

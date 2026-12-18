@@ -160,9 +160,7 @@ impl<'src> Session<'src> {
         let unit = parse::with_imports(item.map(Some).or(end().map(|_| None)))
             .parse(toks.as_slice().map(eoi, Spanned::as_parts))
             .into_result()
-            .map_err(|errors| {
-                SubmitError::Diagnostics(errors.into_iter().map(Into::into).collect())
-            })?;
+            .map_err(|errors| SubmitError::Diagnostics(parse::diagnostics(&toks, eoi, errors)))?;
 
         let (mut env, mut specs) = self
             .imports

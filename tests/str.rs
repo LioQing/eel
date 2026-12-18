@@ -336,8 +336,8 @@ fn str_from_iter_stops_at_a_non_char() {
         import std.opt.Option
         import std.str
 
-        let tail = Iter(fn() { error("pulled past the invalid item"). });
-        let cursor = Iter(fn() Option.some((unit, tail)).);
+        let tail = Iter.forward(fn() { error("pulled past the invalid item"). }).;
+        let cursor = Iter.forward(fn() Option.some((unit, tail)).).;
         cursor.collect(str.Str).
         "#,
     );
@@ -356,9 +356,9 @@ fn str_try_from_iter_returns_results_without_pulling_past_invalid_input() {
         let Result(Ok("🦀é")) = Str.try_from_iter(['🦀', 'é'].iter().).;
         let Result(Ok("")) = [].iter()..try_collect(Str).;
 
-        let poison = Iter(fn() { error("pulled past the invalid item"). });
-        let bad = Iter(fn() Option.some((unit, poison)).);
-        let cursor = Iter(fn() Option.some(('a', bad)).);
+        let poison = Iter.forward(fn() { error("pulled past the invalid item"). }).;
+        let bad = Iter.forward(fn() Option.some((unit, poison)).).;
+        let cursor = Iter.forward(fn() Option.some(('a', bad)).).;
         let Result(Err("Expected a char from the iterator")) = cursor.try_collect(Str).;
         42
         "#,
@@ -373,7 +373,7 @@ fn str_try_from_iter_does_not_catch_runtime_errors() {
         import std.iter.Iter
         import std.str.Str
 
-        let poison = Iter(fn() { error("iterator step failed"). });
+        let poison = Iter.forward(fn() { error("iterator step failed"). }).;
         Str.try_from_iter(poison).
         "#,
     );

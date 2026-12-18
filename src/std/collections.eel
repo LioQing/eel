@@ -66,7 +66,7 @@ let {
     };
 
     Map = mod {
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__map_data, cursor.collect(Array)., Map()).;
+        let from_iter = fn(Iter(..) as cursor) __collection_from(__map_data, cursor.collect(Array)., Map()).;
     }
 }
 
@@ -86,7 +86,7 @@ let {
     };
 
     Set = mod {
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__set_data, cursor.collect(Array)., Set()).;
+        let from_iter = fn(Iter(..) as cursor) __collection_from(__set_data, cursor.collect(Array)., Set()).;
     }
 }
 
@@ -113,7 +113,7 @@ let {
     };
 
     TreeMap = mod {
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_map_data, cursor.collect(Array)., TreeMap()).;
+        let from_iter = fn(Iter(..) as cursor) __collection_from(__tree_map_data, cursor.collect(Array)., TreeMap()).;
     }
 }
 
@@ -137,7 +137,7 @@ let {
     };
 
     TreeSet = mod {
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__tree_set_data, cursor.collect(Array)., TreeSet()).;
+        let from_iter = fn(Iter(..) as cursor) __collection_from(__tree_set_data, cursor.collect(Array)., TreeSet()).;
     }
 }
 
@@ -156,7 +156,7 @@ let {
     };
 
     Heap = mod {
-        let from_iter = fn(Iter(_) as cursor) __collection_from(__heap_data, cursor.collect(Array)., Heap()).;
+        let from_iter = fn(Iter(..) as cursor) __collection_from(__heap_data, cursor.collect(Array)., Heap()).;
     }
 }
 
@@ -195,6 +195,6 @@ let {
 
     Deque = mod {
         let from_array = fn(Array() as xs) __collection_from(__deque_data, xs, Deque()).;
-        let from_iter = fn(Iter(_) as cursor) from_array(cursor.collect(Array).).;
+        let from_iter = fn(Iter(..) as cursor) from_array(cursor.collect(Array).).;
     }
 }

@@ -3,6 +3,65 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn both_ends_share_the_remaining_items_across_adapters() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.{ Iter, DoubleEndedIter }
+        import std.opt.{ Option, Some, None }
+        import std.array.Array
+
+        let xs = [1, 2, 3, 4].iter()..chain(Iter.range_inclusive(5, 7).).
+            .filter(fn(x) { x % 2 == 1 })..map(fn(x) { 2 * x }).;
+        let Option(Some(DoubleEndedIter(..) as back)) = xs.double_ended;
+        let (14, a) = back.next_back()..unwrap().;
+        let (2, b) = a.next()..unwrap().;
+        let (10, c) = b.next_back()..unwrap().;
+        let (6, d) = c.next_back()..unwrap().;
+        let Option(None()) = d.next().;
+        let Option(None()) = d.next_back().;
+        let (2, tail) = xs.rev()..next_back()..unwrap().;
+        let [14, 10, 6] = tail.collect(Array).;
+        let [2, 6, 10, 14] = xs.rev()..rev()..collect(Array).;
+        let 10 = xs.nth_back(1u)..unwrap().;
+        let 321 = Iter.range(1, 4)..rfold(0, fn(a, x) { a * 10 + x }).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn reverse_search_and_try_fold_short_circuit_without_pulling_the_front() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.opt.{ Option, None }
+
+        let poison = Iter.once_with(fn() error("pulled past the match").).;
+        let xs = poison.chain(Iter.repeat_n(7, 2).).;
+        let 7 = xs.rfind(fn(x) { x == 7 })..unwrap().;
+        let Option(None()) = xs.try_rfold(0, fn(_, _) Option.none()., Option.some).;
+        let 9 = Iter.repeat(9)..nth_back(3)..unwrap().;
+        let Option(None()) = Iter.range(0u, 0u)..next_back().;
+        let Option(None()) = xs.chain(Iter.forward(Option.none).)..double_ended;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn unsupported_back_pull_is_distinct_from_exhaustion() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        Iter.unfold(unit, fn(_) error("pulled front").)..next_back().
+        "#,
+    );
+    assert_failure(&source.run(), "iterator is not double-ended");
+}
+
+#[test]
 fn scan_stops_at_none_and_combinatorics_preserve_input_order() {
     let source = SourceFile::new(
         r#"
@@ -39,7 +98,7 @@ fn pulls_are_lazy_replayable_and_short_circuit() {
         let Option(Some((0, tail))) = evens.next().;
         let Option(Some(4)) = tail.find(fn(n) { n > 2 }).;
         let [0, 4, 16] = evens.map(fn(n) { n * n })..take(3)..collect(std.array.Array).;
-        let poison = iter.Iter(fn() { error("pulled empty prefix"). });
+        let poison = iter.Iter.forward(fn() { error("pulled empty prefix"). }).;
         let Option(None()) = poison.take(0u)..next().;
         let [] = poison.take(-1)..collect(std.array.Array).;
         42
@@ -125,7 +184,7 @@ fn collect_calls_from_iter_on_custom_structs() {
         import std.iter
 
         let Digits = fn(base) {
-            let from_iter = fn(iter.Iter(_) as cursor) cursor.fold(0, fn(acc, x) { acc * base + x }).;
+            let from_iter = fn(iter.Iter(..) as cursor) cursor.fold(0, fn(acc, x) { acc * base + x }).;
         };
         [4, 2].iter()..collect(Digits(10)).
         ",
@@ -140,7 +199,7 @@ fn collect_reports_a_missing_from_iter_field_without_pulling() {
         import std.iter
 
         let Target = fn() unit;
-        let poison = iter.Iter(fn() { error("pulled before finding from_iter"). });
+        let poison = iter.Iter.forward(fn() { error("pulled before finding from_iter"). }).;
         poison.collect(Target()).
         "#,
     );
@@ -157,7 +216,7 @@ fn try_collect_calls_try_from_iter_on_a_custom_constructor() {
         let {
             Digits = fn(value) unit;
             Digits = mod {
-                let try_from_iter = fn(Iter(_) as cursor) {
+                let try_from_iter = fn(Iter(..) as cursor) {
                     Result.ok(Digits(cursor.fold(0, fn(acc, x) { acc * 10 + x }).)).
                 };
             }
@@ -178,7 +237,7 @@ fn try_collect_reports_a_missing_try_from_iter_field_without_pulling() {
         let Target = fn() {
             let from_iter = fn(_) error("fell back to from_iter").;
         };
-        let poison = Iter(fn() { error("pulled before finding try_from_iter"). });
+        let poison = Iter.forward(fn() { error("pulled before finding try_from_iter"). }).;
         poison.try_collect(Target()).
         "#,
     );
@@ -214,12 +273,12 @@ fn sequence_does_not_pull_past_err_or_none() {
         import std.opt.{ Option, None }
         import std.res.{ Result, Err }
 
-        let poison = Iter(fn() { error("pulled past a short circuit"). });
-        let failure = Iter(fn() Option.some((Result.err("first")., poison)).);
-        let results = Iter(fn() Option.some((Result.ok(4)., failure)).);
+        let poison = Iter.forward(fn() { error("pulled past a short circuit"). }).;
+        let failure = Iter.forward(fn() Option.some((Result.err("first")., poison)).).;
+        let results = Iter.forward(fn() Option.some((Result.ok(4)., failure)).).;
         let Result(Err("first")) = results.sequence(Result.ok).;
 
-        let absent = Iter(fn() Option.some((Option.none()., poison)).);
+        let absent = Iter.forward(fn() Option.some((Option.none()., poison)).).;
         let Option(None()) = absent.sequence(Option.some).;
         42
         "#,
@@ -235,8 +294,8 @@ fn sequence_runs_io_actions_in_order_and_defers_pulling_the_tail() {
         import std.io
         import std.opt.Option
 
-        let poison = Iter(fn() { error("pulled the tail before running the action"). });
-        let cursor = Iter(fn() Option.some((io.Io.return(unit)., poison)).);
+        let poison = Iter.forward(fn() { error("pulled the tail before running the action"). }).;
+        let cursor = Iter.forward(fn() Option.some((io.Io.return(unit)., poison)).).;
         let unused = cursor.sequence(io.Io.return).;
 
         let actions = [4, 2].iter()..map(fn(n) {
@@ -264,8 +323,8 @@ fn flatten_drains_inner_iterators_in_order_and_on_demand() {
         let [2, 3] = tail.collect(array.Array).;
         let [1, 2, 3] = xs.collect(array.Array).;
 
-        let poison = iter.Iter(fn() { error("pulled the next outer item"). });
-        let outer = iter.Iter(fn() { Option.some((iter.Iter.range(40, 42)., poison)). });
+        let poison = iter.Iter.forward(fn() { error("pulled the next outer item"). }).;
+        let outer = iter.Iter.forward(fn() { Option.some((iter.Iter.range(40, 42)., poison)). }).;
         let [40, 41] = outer.flatten()..take(2)..collect(array.Array).;
         let [] = poison.flatten()..take(0)..collect(array.Array).;
         42
@@ -287,9 +346,9 @@ fn drop_skips_only_the_requested_prefix_on_demand() {
         let [0, 1, 2, 3] = xs.drop(-1)..collect(array.Array).;
         let [] = xs.drop(9u)..collect(array.Array).;
 
-        let poison = iter.Iter(fn() { error("pulled too far"). });
-        let last = iter.Iter(fn() { Option.some((42, poison)). });
-        let first = iter.Iter(fn() { Option.some((0, last)). });
+        let poison = iter.Iter.forward(fn() { error("pulled too far"). }).;
+        let last = iter.Iter.forward(fn() { Option.some((42, poison)). }).;
+        let first = iter.Iter.forward(fn() { Option.some((0, last)). }).;
         let [] = poison.drop(1)..take(0)..collect(array.Array).;
         let Option(Some((0, _))) = first.drop(0)..next().;
         let Option(Some((42, _))) = first.drop(1)..next().;
@@ -318,9 +377,9 @@ fn count_last_nth_and_position_use_replayable_zero_based_cursors() {
         let Option(Some(0u)) = xs.position(fn(n) { n == 4 }).;
         let Option(None()) = xs.position(fn(n) { n == 0 }).;
 
-        let poison = Iter(fn() error("pulled too far").);
-        let tail = Iter(fn() Option.some((42, poison)).);
-        let xs = Iter(fn() Option.some((0, tail)).);
+        let poison = Iter.forward(fn() error("pulled too far").).;
+        let tail = Iter.forward(fn() Option.some((42, poison)).).;
+        let xs = Iter.forward(fn() Option.some((0, tail)).).;
         let Option(None()) = poison.nth(-1).;
         let Option(Some(42)) = xs.nth(1).;
         let Option(Some(1u)) = xs.position(fn(n) { n == 42 }).;
@@ -347,8 +406,8 @@ fn step_chain_zip_and_enumerate_adapt_only_the_requested_prefix() {
         let [(1, 4)] = [1, 2].iter()..zip([4].iter().)..collect(array.Array).;
         let [(1, 4)] = [1].iter()..zip([4, 2].iter().)..collect(array.Array).;
 
-        let poison = iter.Iter(fn() error("pulled too far").);
-        let first = iter.Iter(fn() Option.some((42, poison)).);
+        let poison = iter.Iter.forward(fn() error("pulled too far").).;
+        let first = iter.Iter.forward(fn() Option.some((42, poison)).).;
         let [] = poison.step_by(3)..take(0)..collect(array.Array).;
         let Option(Some((42, _))) = first.step_by(3)..next().;
         let Option(Some((42, _))) = first.chain(poison)..next().;
@@ -376,9 +435,9 @@ fn cycle_and_intersperse_handle_empty_singleton_and_replayed_tails() {
         let [2, 1, 2, 1] = tail.take(4)..collect(array.Array).;
         let [1, 2, 1, 2] = xs.take(4)..collect(array.Array).;
 
-        let poison = iter.Iter(fn() error("pulled while adapting").);
-        let second = iter.Iter(fn() Option.some((2, poison)).);
-        let first = iter.Iter(fn() Option.some((1, second)).);
+        let poison = iter.Iter.forward(fn() error("pulled while adapting").).;
+        let second = iter.Iter.forward(fn() Option.some((2, poison)).).;
+        let first = iter.Iter.forward(fn() Option.some((1, second)).).;
         let [] = poison.cycle()..take(0)..collect(array.Array).;
         let [1] = first.cycle()..take(1)..collect(array.Array).;
         let [1, 0, 2] = first.intersperse(0)..take(3)..collect(array.Array).;
@@ -405,9 +464,9 @@ fn conditional_adapters_stop_or_skip_at_the_correct_boundary() {
         let [0, 0, 1] = [0, 1, 2].iter()..flat_map(fn(n) iter.Iter.range(0, n).)..collect(array.Array).;
         let Option(None()) = xs.find_map(fn(_) Option.none().).;
 
-        let poison = iter.Iter(fn() error("pulled past stopping item").);
-        let stop = iter.Iter(fn() Option.some((2, poison)).);
-        let start = iter.Iter(fn() Option.some((1, stop)).);
+        let poison = iter.Iter.forward(fn() error("pulled past stopping item").).;
+        let stop = iter.Iter.forward(fn() Option.some((2, poison)).).;
+        let start = iter.Iter.forward(fn() Option.some((1, stop)).).;
         let [] = poison.filter_map(Option.some)..take(0)..collect(array.Array).;
         let [] = poison.flat_map(iter.Iter.once)..take(0)..collect(array.Array).;
         let [] = poison.take_while(fn(_) true)..take(0)..collect(array.Array).;
@@ -434,7 +493,7 @@ fn windows_overlap_and_do_not_pull_ahead_or_map_partial_windows() {
         import std.iter.Iter
         import std.opt.Option
 
-        let to_array = fn(Iter(_) as window) window.collect(array.Array).;
+        let to_array = fn(Iter(..) as window) window.collect(array.Array).;
         let [[1], [2]] = [1, 2].iter()..map_windows(1u, to_array)..collect(array.Array).;
         let [] = [1].iter()..map_windows(2, fn(_) error("mapped a partial window").)..collect(array.Array).;
         let [] = [].iter()..map_windows(2, fn(_) error("mapped an empty window").)..collect(array.Array).;
@@ -445,9 +504,9 @@ fn windows_overlap_and_do_not_pull_ahead_or_map_partial_windows() {
         let [2, 3, 4] = right.collect(array.Array).;
         let [1, 2, 3] = left.collect(array.Array).;
 
-        let poison = Iter(fn() error("pulled too far").);
-        let second = Iter(fn() Option.some((2, poison)).);
-        let first = Iter(fn() Option.some((1, second)).);
+        let poison = Iter.forward(fn() error("pulled too far").).;
+        let second = Iter.forward(fn() Option.some((2, poison)).).;
+        let first = Iter.forward(fn() Option.some((1, second)).).;
         let [] = poison.map_windows(2, to_array)..take(0)..collect(array.Array).;
         let windows = first.map_windows(2, fn(window) window.sum().).;
         let [3] = windows.take(1)..collect(array.Array).;
@@ -476,7 +535,7 @@ fn sizes_for_steps_and_windows_must_be_positive() {
             r#"
             import std.iter.Iter
 
-            let poison = Iter(fn() error("pulled while validating a size").);
+            let poison = Iter.forward(fn() error("pulled while validating a size").).;
             poison.{adapter}.
             "#
         ));
@@ -498,8 +557,8 @@ fn predicates_short_circuit_and_have_vacuous_empty_results() {
         let true = [1, 2].iter()..all(fn(n) { n > 0 }).;
         let true = [1, 2].iter()..none(fn(n) { n == 0 }).;
 
-        let poison = Iter(fn() error("pulled past predicate result").);
-        let first = Iter(fn() Option.some((42, poison)).);
+        let poison = Iter.forward(fn() error("pulled past predicate result").).;
+        let first = Iter.forward(fn() Option.some((42, poison)).).;
         let true = first.any(fn(n) { n == 42 }).;
         let false = first.none(fn(n) { n == 42 }).;
         let false = first.all(fn(n) { n != 42 }).;
@@ -529,9 +588,9 @@ fn reductions_are_left_associative_and_stop_on_failed_binds() {
         let Result(Ok(Option(None()))) = [].iter()..try_reduce(never, Result.ok).;
         let Result(Ok(Option(Some(unit)))) = [unit].iter()..try_reduce(never, Result.ok).;
 
-        let poison = Iter(fn() error("pulled after a failed bind").);
-        let second = Iter(fn() Option.some((2, poison)).);
-        let first = Iter(fn() Option.some((1, second)).);
+        let poison = Iter.forward(fn() error("pulled after a failed bind").).;
+        let second = Iter.forward(fn() Option.some((2, poison)).).;
+        let first = Iter.forward(fn() Option.some((1, second)).).;
         let Result(Err("stopped")) = first.try_reduce(fn(_, _) Result.err("stopped")., Result.ok).;
         let Option(None()) = second.try_fold(0, fn(_, _) Option.none()., Option.some).;
         42

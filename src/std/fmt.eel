@@ -104,7 +104,7 @@ let {
     }
 }
 
-let format = fn(Iter(_) as parts, Iter(_) as values) {
+let format = fn(Iter(..) as parts, Iter(..) as values) {
     let (first, rest) = parts.next()..unwrap_or(("", Iter.empty().)).;
     let chunks = Iter.unfold((rest, values), fn((parts, values)) {
         case (parts.next()., values.next().) {
@@ -120,7 +120,7 @@ let format = fn(Iter(_) as parts, Iter(_) as values) {
     "".join(Iter.once(first)..chain(chunks).).
 };
 
-let $ = fn(Iter(_) as parts, Iter(_) as values) {
+let $ = fn(Iter(..) as parts, Iter(..) as values) {
     let entries = values.map(fn((value, spec)) (value, FormatOptions.from_str(spec).)).;
     format(parts, entries).
 };

@@ -5,13 +5,34 @@ import array.Array
 import collections.{ Map, Set }
 
 let {
-    Iter = fn(fn() as step) as cursor {
+    DoubleEndedIter = fn(fn() as back) {
+        let next_back = fn() {
+            let Option(None() + Some((_, Iter(_, Option(Some(_)))))) as result = back().;
+            result
+        };
+        let reverse_step = fn() next_back()..map(fn((x, rest)) { (x, rest.rev().) }).;
+        let nth_back = fn(n) Iter.forward(reverse_step)..nth(n).;
+        let rfold = fn(acc, f) Iter.forward(reverse_step)..fold(acc, f).;
+        let try_rfold = fn(acc, f, pure) Iter.forward(reverse_step)..try_fold(acc, f, pure).;
+        let rfind = fn(predicate) Iter.forward(reverse_step)..find(predicate).;
+    };
+
+    Iter = fn(fn() as step, Option(Some(DoubleEndedIter(..)) + None()) as double_ended) as cursor {
         let next = fn() {
-            let Option(None() + Some((_, Iter(_)))) as result = step().;
+            let Option(None() + Some((_, Iter(..)))) as result = step().;
             result
         };
 
-        let cmp = fn(Iter(_) as other) {
+        let _ { back = _, reverse_step = _, next_back, nth_back, rfold, try_rfold, rfind } =
+            double_ended.unwrap_or_else(fn() DoubleEndedIter(fn() error("iterator is not double-ended").)).;
+        let rev = fn() case double_ended {
+            Option(None()) => error("iterator is not double-ended").,
+            Option(Some(reverse)) => Iter.from_ends(reverse.reverse_step, fn() {
+                next()..map(fn((x, rest)) { (x, rest.rev().) }).
+            }).
+        };
+
+        let cmp = fn(Iter(..) as other) {
             let advance = fn(left, right) case left(). {
                 Option(None()) => case right(). {
                     Option(None()) => Ordering.equal().,
@@ -28,51 +49,46 @@ let {
             advance(next, other.next).
         };
 
-        let map = fn(fn(_) as f) Iter(fn() {
-            next()..map(fn((x, rest)) { (f(x)., rest.map(f).) }).
-        });
-
-        let filter = fn(fn(_) as predicate) Iter(fn() {
-            case next(). {
-                Option(Some((x, rest))) => {
-                    let tail = rest.filter(predicate).;
-                    if predicate(x). { Option.some((x, tail)). } else { tail.next(). }
-                }
-                Option(None()) => Option.none().
-            }
-        });
+        let map = fn(fn(_) as f) {
+            let pull = fn(advance) advance()..map(fn((x, rest)) { (f(x)., rest.map(f).) }).;
+            Iter(fn() pull(next)., double_ended.map(fn(d) DoubleEndedIter(fn() pull(d.next_back).)).)
+        };
 
         let filter_map = fn(fn(_) as f) {
-            let pull = fn(fn() as advance) case advance(). {
+            let pull = fn(xs, advance) case advance(xs). {
                 Option(Some((x, rest))) => case f(x). {
                     Option(Some(y)) => Option.some((y, rest.filter_map(f).)).,
-                    Option(None()) => pull(rest.next).
+                    Option(None()) => pull(rest, advance).
                 },
                 Option(None()) => Option.none().
             };
-            Iter(fn() pull(next).)
+            Iter(fn() pull(cursor, fn(xs) xs.next().)., double_ended.map(fn(_) {
+                DoubleEndedIter(fn() pull(cursor, fn(xs) xs.next_back().).)
+            }).)
         };
+
+        let filter = fn(fn(_) as predicate) filter_map(fn(x) predicate(x)..then_some(x).).;
 
         let flatten = fn() {
             let pull = fn(fn() as outer, fn() as inner) case inner(). {
-                Option(Some((x, rest))) => Option.some((x, Iter(fn() { pull(outer, rest.next). }))).,
+                Option(Some((x, rest))) => Option.some((x, Iter.forward(fn() { pull(outer, rest.next). }).)).,
                 Option(None()) => case outer(). {
-                    Option(Some((Iter(_) as cursor, rest))) => pull(rest.next, cursor.next).,
+                    Option(Some((Iter(..) as cursor, rest))) => pull(rest.next, cursor.next).,
                     Option(None()) => Option.none().
                 }
             };
-            Iter(fn() { pull(next, Option.none). })
+            Iter.forward(fn() { pull(next, Option.none). }).
         };
 
         let flat_map = fn(fn(_) as f) map(f)..flatten().;
 
-        let take = fn(Integral(..) as n) Iter(fn() {
+        let take = fn(Integral(..) as n) Iter.forward(fn() {
             case n {
                 0 | 0u => Option.none().,
                 Int() as k if k < 0 => Option.none().,
                 _ => next()..map(fn((x, rest)) { (x, rest.take(n.to_uint(). - 1u).) }).
             }
-        });
+        }).;
 
         let drop = fn(Integral(..) as n) {
             let skip = fn(remaining, fn() as pull) {
@@ -83,12 +99,12 @@ let {
                     }
                 }
             };
-            Iter(fn() {
+            Iter.forward(fn() {
                 case n {
                     Int() as k if k < 0 => next().,
                     _ => skip(n.to_uint()., next).
                 }
-            })
+            }).
         };
 
         let step_by = fn(Integral(..) as n) {
@@ -98,31 +114,40 @@ let {
                 _ => n.to_uint(). - 1u
             };
             let pull = fn(fn() as advance) advance()..map(fn((x, rest)) {
-                (x, Iter(fn() pull(rest.drop(skip)..next).))
+                (x, Iter.forward(fn() pull(rest.drop(skip)..next).).)
             }).;
-            Iter(fn() pull(next).)
+            Iter.forward(fn() pull(next).).
         };
 
-        let chain = fn(Iter(_) as other) Iter(fn() case next(). {
-            Option(Some((x, rest))) => Option.some((x, rest.chain(other).)).,
-            Option(None()) => other.next().
-        });
+        let chain = fn(Iter(..) as other) {
+            let front = fn() case next(). {
+                Option(Some((x, rest))) => Option.some((x, rest.chain(other).)).,
+                Option(None()) => other.next().
+            };
+            let back = fn() case other.next_back(). {
+                Option(Some((x, rest))) => Option.some((x, cursor.chain(rest).)).,
+                Option(None()) => next_back().
+            };
+            if double_ended.is_some(). && other.double_ended.is_some(). {
+                Iter.from_ends(front, back).
+            } else { Iter.forward(front). }
+        };
 
-        let zip = fn(Iter(_) as other) Iter(fn() next()..and_then(fn((x, left)) {
+        let zip = fn(Iter(..) as other) Iter.forward(fn() next()..and_then(fn((x, left)) {
             other.next()..map(fn((y, right)) { ((x, y), left.zip(right).) }).
-        }).);
+        }).).;
 
         let intersperse = fn(separator) {
-            let between = fn(Iter(_) as cursor) Iter(fn() cursor.next()..map(fn((x, rest)) {
-                (separator, Iter(fn() Option.some((x, between(rest).)).))
-            }).);
-            Iter(fn() next()..map(fn((x, rest)) { (x, between(rest).) }).)
+            let between = fn(Iter(..) as cursor) Iter.forward(fn() cursor.next()..map(fn((x, rest)) {
+                (separator, Iter.forward(fn() Option.some((x, between(rest).)).).)
+            }).).;
+            Iter.forward(fn() next()..map(fn((x, rest)) { (x, between(rest).) }).).
         };
 
         let enumerate = fn() {
-            let indexed = fn(index, fn() as pull) Iter(fn() pull()..map(fn((x, rest)) {
+            let indexed = fn(index, fn() as pull) Iter.forward(fn() pull()..map(fn((x, rest)) {
                 ((index, x), indexed(index + 1u, rest.next).)
-            }).);
+            }).).;
             indexed(0u, next).
         };
 
@@ -131,18 +156,18 @@ let {
                 Option(Some((x, rest))) as item => if predicate(x). { pull(rest.next). } else { item },
                 Option(None()) as end => end
             };
-            Iter(fn() pull(next).)
+            Iter.forward(fn() pull(next).).
         };
 
-        let take_while = fn(fn(_) as predicate) Iter(fn() case next(). {
+        let take_while = fn(fn(_) as predicate) Iter.forward(fn() case next(). {
             Option(Some((x, rest))) if predicate(x). => Option.some((x, rest.take_while(predicate).)).,
             _ => Option.none().
-        });
+        }).;
 
-        let map_while = fn(fn(_) as f) Iter(fn() next()..and_then(fn((x, rest)) {
+        let map_while = fn(fn(_) as f) Iter.forward(fn() next()..and_then(fn((x, rest)) {
             let Option(_) as mapped = f(x).;
             mapped.map(fn(y) { (y, rest.map_while(f).) }).
-        }).);
+        }).).;
 
         let map_windows = fn(Integral(..) as size, fn(_) as f) {
             let width = case size {
@@ -150,10 +175,10 @@ let {
                 0 | 0u => error("map_windows requires a positive size").,
                 _ => size.to_uint().
             };
-            let slide = fn(fn() as pull, window) Iter(fn() pull()..map(fn((x, rest)) {
+            let slide = fn(fn() as pull, window) Iter.forward(fn() pull()..map(fn((x, rest)) {
                 let shifted = window.drop(1)..push_back(x).;
                 (f(shifted.iter().)., slide(rest.next, shifted).)
-            }).);
+            }).).;
             let fill = fn(fn() as pull, remaining, window) {
                 if remaining == 0u {
                     Option.some((f(window.iter().)., slide(pull, window).)).
@@ -164,14 +189,14 @@ let {
                     }
                 }
             };
-            Iter(fn() fill(next, width, []).)
+            Iter.forward(fn() fill(next, width, []).).
         };
 
         let cycle = fn() {
             let wrap = fn(Option(_) as item) item.map(fn((x, rest)) {
-                (x, Iter(fn() wrap(rest.next()..or_else(next).).))
+                (x, Iter.forward(fn() wrap(rest.next()..or_else(next).).).)
             }).;
-            Iter(fn() wrap(next().).)
+            Iter.forward(fn() wrap(next().).).
         };
 
         let find = fn(fn(_) as predicate) case next(). {
@@ -239,8 +264,8 @@ let {
         let sum = fn() reduce(fn(a, b) { a + b })..unwrap_or(0).;
         let product = fn() reduce(fn(a, b) { a * b })..unwrap_or(1).;
 
-        let collect = fn(_ { .. } as target) target.from_iter(Iter(step)).;
-        let try_collect = fn(_ { .. } as target) target.try_from_iter(Iter(step)).;
+        let collect = fn(_ { .. } as target) target.from_iter(cursor).;
+        let try_collect = fn(_ { .. } as target) target.try_from_iter(cursor).;
 
         let sequence = fn(fn(_) as pure) {
             let gather = fn(fn() as pull, acc) case pull(). {
@@ -254,17 +279,17 @@ let {
         };
 
         let none = fn(fn(_) as predicate) any(predicate)..not().;
-        let scan = fn(state, fn(_, _) as f) Iter(fn() {
+        let scan = fn(state, fn(_, _) as f) Iter.forward(fn() {
             let (x, rest) <- next().;
             f(state, x)..map(fn((out, updated)) { (out, rest.scan(updated, f).) }).
-        });
+        }).;
         let partition = fn(fn(_) as f) fold(([], []), fn((yes, no), x) {
             if f(x). { (yes.push_back(x)., no) } else { (yes, no.push_back(x).) }
         }).;
         let positions = fn(fn(_) as f) enumerate()..filter_map(fn((i, x)) f(x)..then_some(i).).;
         let rposition = fn(f) positions(f)..last().;
         let zip_with = fn(other, fn(_, _) as f) zip(other)..map(fn((x, y)) f(x, y).).;
-        let eq = fn(Iter(_) as other) {
+        let eq = fn(Iter(..) as other) {
             let check = fn(a, b) case (a.next()., b.next().) {
                 (Option(None()), Option(None())) => true,
                 (Option(Some((x, xs))), Option(Some((y, ys)))) => {
@@ -312,7 +337,7 @@ let {
             (lo, hi)
         }).;
         let minmax = fn() minmax_by_key(fn(x) x).;
-        let cartesian_product = fn(Iter(_) as other) flat_map(fn(x) other.map(fn(y) { (x, y) }).).;
+        let cartesian_product = fn(Iter(..) as other) flat_map(fn(x) other.map(fn(y) { (x, y) }).).;
         let combinations = fn(Integral(..) as n) {
             let choose = fn(xs, k) {
                 if k == 0u { Iter.once([]). } else {
@@ -354,30 +379,40 @@ let {
     };
 
     Iter = mod {
-        let empty = fn() Iter(Option.none);
-        let once = fn(x) Iter(fn() { Option.some((x, empty().)). });
+        let forward = fn(step) Iter(step, Option.none().);
+        let from_ends = fn(front, back) Iter(front, Option.some(DoubleEndedIter(back)).);
+        let empty = fn() from_ends(Option.none, Option.none).;
         let repeat = fn(x) {
-            let step = fn() Option.some((x, Iter(step))).;
-            Iter(step)
+            let step = fn() Option.some((x, repeat(x).)).;
+            from_ends(step, step).
         };
 
-        let unfold = fn(state, fn(_) as advance) Iter(fn() {
+        let unfold = fn(state, fn(_) as advance) Iter.forward(fn() {
             let Option(_) as result = advance(state).;
             result.map(fn((x, state)) { (x, unfold(state, advance).) }).
-        });
+        }).;
 
-        let once_with = fn(fn() as f) Iter(fn() Option.some((f()., empty().)).);
-        let repeat_with = fn(fn() as f) Iter(fn() Option.some((f()., repeat_with(f).)).);
-        let repeat_n = fn(x, n) repeat(x)..take(n).;
+        let once_with = fn(fn() as f) {
+            let step = fn() Option.some((f()., empty().)).;
+            from_ends(step, step).
+        };
+        let once = fn(x) once_with(fn() x).;
+        let repeat_with = fn(fn() as f) Iter.forward(fn() Option.some((f()., repeat_with(f).)).).;
         let successors = fn(Option(_) as first, fn(_) as f) unfold(first, fn(item) {
             item.map(fn(x) { (x, f(x).) }).
         }).;
-        let range = fn(Integral(..) as start, Integral(..) as end) unfold(start, fn(i) {
-            if i < end {
-                let one = case i { Int() => 1, Uint() => 1u };
-                Option.some((i, i + one)).
-            } else { Option.none(). }
-        }).;
+        let range = fn(Integral(..) as start, Integral(..) as end) {
+            let one = case start { Int() => 1, Uint() => 1u };
+            from_ends(fn() {
+                if start < end { Option.some((start, range(start + one, end).)). } else { Option.none(). }
+            }, fn() {
+                if start < end { Option.some((end - one, range(start, end - one).)). } else { Option.none(). }
+            }).
+        };
+        let repeat_n = fn(x, Integral(..) as n) case n {
+            Int() as k if k < 0 => empty().,
+            _ => range(0u, n.to_uint().)..map(fn(_) x).
+        };
         let range_inclusive = fn(start, end) {
             if start > end { empty(). } else { range(start, end)..chain(once(end).). }
         };

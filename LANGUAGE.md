@@ -1207,8 +1207,35 @@ on each present item to get the next option.
 
 For a custom source, `Iter.unfold(state, advance).` calls
 `advance(state).` on demand: return `Option.some((item, next_state)).` to yield, or
-`Option.none().` to finish. Use `Iter(step)` directly if the step already returns an
-item paired with an iterator rather than a state value.
+`Option.none().` to finish. If the step already returns an item paired with an
+iterator, use `Iter.forward(step).` (equivalent to `Iter(step, Option.none().)`).
+Use `Iter(..)` to match either kind of iterator.
+
+Array iterators, ranges, `empty`, `once`, `once_with`, `repeat`, and `repeat_n`
+support pulls from either end. Each pull returns the remaining items in their
+original order. Use the returned cursor to alternate ends:
+
+```eel
+let xs = [1, 2, 3, 4].iter().;
+let (4, rest) = xs.next_back()..unwrap().;
+let (1, middle) = rest.next()..unwrap().;
+let [3, 2] = middle.rev()..collect(Array).;
+```
+
+`rev().` reverses traversal lazily. `nth_back(n).`, `rfind(predicate).`,
+`rfold(acc, f).`, and `try_rfold(acc, f, pure).` work like their forward
+counterparts starting at the back. `map`, `filter`, and `filter_map` preserve
+this capability. `chain` preserves it when both inputs support it.
+
+`xs.double_ended` holds an optional `DoubleEndedIter`. When present,
+`xs.double_ended..unwrap()..next_back().` is equivalent to `xs.next_back().`.
+Calling reverse methods on a forward-only cursor raises an error. An empty
+double-ended cursor returns `Option.none().` from either end.
+
+For a custom double-ended source, `Iter.from_ends(front, back).` constructs
+`Iter(front, Option.some(DoubleEndedIter(back)).)`. Both zero-argument steps
+must return `Option.none().` when exhausted or `Option.some((item, rest)).`
+with a double-ended cursor for the same sequence minus the selected item.
 
 `map(f).`, `filter(predicate).`, `flatten().`, `take(n).`, and `drop(n).` wrap a
 cursor without pulling it. `flatten().` turns an iterator of iterators into a

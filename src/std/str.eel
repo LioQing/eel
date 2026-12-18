@@ -44,7 +44,7 @@ let {
         };
 
         let concat = fn(Str() as other) __str_concat(__str_data, other, Str()).;
-        let join = fn(Iter(_) as cursor) {
+        let join = fn(Iter(..) as cursor) {
             let advance = fn(xs) xs.next()..unwrap_or(unit).;
             __str_join(__str_data, cursor, advance, Str()).
         };
@@ -133,8 +133,8 @@ let {
         let (from_iter, try_from_iter) = {
             let advance = fn(xs) xs.next()..unwrap_or(unit).;
             (
-                fn(Iter(_) as cursor) __str_from_iter(cursor, advance, Str()).,
-                fn(Iter(_) as cursor) __str_try_from_iter(cursor, advance, Str(), Result.ok, Result.err).
+                fn(Iter(..) as cursor) __str_from_iter(cursor, advance, Str()).,
+                fn(Iter(..) as cursor) __str_try_from_iter(cursor, advance, Str(), Result.ok, Result.err).
             )
         };
     }

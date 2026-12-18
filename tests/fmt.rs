@@ -54,11 +54,104 @@ fn format_options_parse_in_rust_order_and_reject_invalid_counts() {
         let true = FormatOptions.try_from_str(".65536")..is_err().;
         let true = FormatOptions.try_from_str(".")..is_err().;
         let true = FormatOptions.try_from_str("*<10#x")..is_err().;
+        let true = FormatOptions.try_from_str("??")..is_err().;
+        let true = FormatOptions.try_from_str("?x")..is_err().;
         42
         "##,
     );
     assert_exit(&source.run(), 42, "", "");
     assert_failure(&SourceFile::new(r#"$"{1, bad}""#).run(), "as FormatOptions");
+}
+
+#[test]
+fn trailing_question_mark_selects_debug_formatting() {
+    let source = SourceFile::new(
+        r#"
+        import std.fmt.FormatOptions
+        let "\"a\\n\\\"🦀\" '\\t' 2.0 true unit" = $"{"a\n\"🦀", ?} {'\t', ?} {2.0, ?} {true, ?} {unit, ?}";
+        let "0x002A 101 1.2e2" = $"{42u, #06X?} {5, b?} {120.0, .1e?}";
+        let "??a" = $"{"a", ?>3}";
+        let opts = FormatOptions.new()..debug(true)..width(8)..precision(1).;
+        let "\"abc\"" = opts.format("abc").;
+        let "     2.0" = opts.format(2.0).;
+        let "a       " = opts.debug(false)..format("abc").;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn structural_debug_skips_initializers_and_display_methods() {
+    let source = SourceFile::new(
+        r#"
+        import std
+        import std.fmt.FormatOptions
+        import std.tuple.Tuple
+        let Label = fn(name) {
+            let unused = error("unexpected initialization").;
+            let to_formatted_str = fn(_) error("unexpected formatter").;
+        };
+        let debug = FormatOptions.new()..debug(true).;
+        let "[Label(name=\"eel\"), (2.0, '\\n'), []]" =
+            debug.format([Label("eel"), (2.0, '\n'), []]).;
+        let "[\n    (\n        1,\n        2,\n    ),\n]" = $"{[(1, 2)], #?}";
+        let "[0f, ff]" = $"{[15, 255u], 02x?}";
+        let "Tuple() (2.0,)" = $"{Tuple(), ?} {(2.0,), ?}";
+        let hole = #(x) x;
+        let "<fn Label> <mod> <template>" = $"{Label, ?} {std, ?} {hole, ?}";
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn debug_dispatches_custom_methods_recursively_with_original_options() {
+    let source = SourceFile::new(
+        r##"
+        import std.io.Io
+        let Tag = fn(value) {
+            let to_formatted_str = fn(_) "display";
+            let to_formatted_dbg_str = fn(opts) { "<" + opts.format(value). + ">" };
+        };
+        let "display <\"eel\">" = $"{Tag("eel")} {Tag("eel"), ?}";
+        let "[(<002A>,)]" = $"{[(Tag(42),)], 04X?}";
+        let "[\n    <[\n        1,\n    ]>,\n]" = $"{[Tag([1])], #?}";
+        Io.dbg(Tag("eel")).
+        "##,
+    );
+    assert_exit(&source.run(), 0, "<\"eel\">\n", "");
+}
+
+#[test]
+fn debug_does_not_mask_custom_formatter_errors() {
+    for (method, message) in [
+        ("fn(_) 42", "`to_formatted_dbg_str` must return a Str"),
+        ("fn(_) error(\"formatter failed\").", "formatter failed"),
+        ("error(\"initializer failed\").", "initializer failed"),
+    ] {
+        let source = SourceFile::new(format!(
+            "let Bad = fn() {{ let to_formatted_dbg_str = {method}; }}; $\"{{[Bad()], ?}}\""
+        ));
+        assert_failure(&source.run(), message);
+    }
+}
+
+#[test]
+fn debug_shows_native_collection_contents() {
+    let source = SourceFile::new(
+        r#"
+        import std.collections.{ Map, TreeMap, Set, TreeSet, Heap, Deque }
+        let map = Map().insert("key", [1, 2]).;
+        let "Map[\"key\": [1, 2]]" = $"{map, ?}";
+        let "TreeMap[1: true]" = $"{TreeMap().insert(1, true)., ?}";
+        let "Set[1] TreeSet[2]" = $"{Set().insert(1)., ?} {TreeSet().insert(2)., ?}";
+        let "Heap[3, 1] Deque[1, 3]" = $"{[1, 3].iter()..collect(Heap)., ?} {[1, 3].iter()..collect(Deque)., ?}";
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
 }
 
 #[test]

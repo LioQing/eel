@@ -6,7 +6,7 @@ use std::{
 
 use rpds::{HashTrieMap, HashTrieSet, List, RedBlackTreeMap, RedBlackTreeSet, Vector};
 
-use super::{array, flag, index_arg, intrinsic, str, tuple, wrap_option};
+use super::{array, flag, fmt::Entry, index_arg, intrinsic, str, tuple, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic};
 
 // Variant order defines the cross-type order. Never hash captured environments
@@ -239,6 +239,19 @@ fn pair<'src>(
 }
 
 impl<'src> Collection<'src> {
+    pub fn debug_entries<'a>(&'a self) -> Box<dyn Iterator<Item = Entry<'a, 'src>> + 'a> {
+        let pair = |(k, v): (&'a Keyed<'src>, &'a ValueRef<'src>)| Entry::Pair(&k.value, v);
+        let item = |k: &'a Keyed<'src>| Entry::Item(&k.value);
+        match self {
+            Self::Map(xs) => Box::new(xs.iter().map(pair)),
+            Self::TreeMap(xs) => Box::new(xs.iter().map(pair)),
+            Self::Set(xs) => Box::new(xs.iter().map(item)),
+            Self::TreeSet(xs) => Box::new(xs.iter().map(item)),
+            Self::Heap(xs) => Box::new(xs.iter().map(item)),
+            Self::Deque(xs) => Box::new(xs.iter().map(Entry::Item)),
+        }
+    }
+
     fn binding(&self) -> &'static str {
         match self {
             Self::Map(_) => "__map_data",
@@ -330,6 +343,26 @@ impl<'src> Collection<'src> {
         };
         array::literal::create(items, env, span)
     }
+}
+
+pub fn contents<'a, 'src>(s: &'a Struct<'src>) -> Option<(&'src str, &'a Collection<'src>)> {
+    let name = s.name?;
+    let binding = match name {
+        "Map" => "__map_data",
+        "Set" => "__set_data",
+        "TreeMap" => "__tree_map_data",
+        "TreeSet" => "__tree_set_data",
+        "Heap" => "__heap_data",
+        "Deque" => "__deque_data",
+        _ => return None,
+    };
+    let Value::Definition(Definition::Function(ctor)) = s.applied_env.get(name)?.as_ref() else {
+        return None;
+    };
+    let Value::Native(NativeValue::Collection(data)) = s.applied_env.get(binding)?.as_ref() else {
+        return None;
+    };
+    (s.ctor == ctor.definition().id).then_some((name, data))
 }
 
 pub fn install(env: &mut Env<'_>) {

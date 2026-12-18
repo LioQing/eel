@@ -1,3 +1,5 @@
+import fmt
+
 let {
     Return = fn(value) unit;
     Args = fn() unit;
@@ -60,6 +62,7 @@ let {
             let _ <- print(value).;
             stdout.write('\n'.to_str().).
         };
+        let dbg = fn(x) println(fmt.$"{x, ?}").;
         let eprint = fn(value) {
             let x <- return(value).;
             stderr.write(x.to_str().).

@@ -11,7 +11,7 @@ let {
         let len = fn() __str_len(__str_data).;
         let is_empty = fn() __str_is_empty(__str_data).;
         let to_str = fn() text;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, _, _, _, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, _, _, _, precision, _)) {
             __str_format(__str_data, style, fill, align, width, precision, Str()).
         };
         let parse = fn(_ { .. } as target) target.from_str(text).;

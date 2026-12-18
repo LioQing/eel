@@ -76,6 +76,7 @@ bundled_modules! {
     };
     Fmt: "fmt.eel" {
         prelude_scope: PreludeScope::Operators,
+        install_intrinsics: Some(builtin::fmt::install),
     };
     Fs: "fs.eel";
     Io: "io.eel" {

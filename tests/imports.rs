@@ -175,6 +175,7 @@ fn a_factory_must_be_accessed_through_its_constructor() {
 fn a_file_copy_of_std_io_does_not_supply_io_constructors() {
     let project = Project::new();
     project.write("local/mod.eel", "import io\nunit");
+    project.write("local/fmt.eel", "unit");
     project.write("local/io.eel", include_str!("../src/std/io.eel"));
     project.write(
         "main.eel",

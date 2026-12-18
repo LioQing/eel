@@ -29,7 +29,7 @@ let {
     unit_methods = fn(Unit() as value) {
         let cmp = fn(Unit() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
         let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(value, cmp).;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, _)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
         let _ { to_str } = format_methods(to_formatted_str).;
@@ -47,7 +47,7 @@ let {
         let bit_or = fn(Bool() as b) __prim_bit_or(value, b).;
         let bit_xor = fn(Bool() as b) __prim_bit_xor(value, b).;
         let complement = fn() __prim_complement(value).;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, _)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
         let _ { to_str } = format_methods(to_formatted_str).;
@@ -77,7 +77,7 @@ let {
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, _)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
         let _ { to_str } = format_methods(to_formatted_str).;
@@ -111,7 +111,7 @@ let {
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, _)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
         let _ { to_str } = format_methods(to_formatted_str).;
@@ -184,7 +184,7 @@ let {
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, _)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
         let _ { to_str } = format_methods(to_formatted_str).;
@@ -219,7 +219,7 @@ let {
         let to_int = fn() __prim_to_int(value).;
         let to_uint = fn() __prim_to_uint(value).;
         let to_char = fn() __prim_to_char(value).;
-        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
+        let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, _)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
         let _ { to_str } = format_methods(to_formatted_str).;

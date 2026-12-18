@@ -942,13 +942,13 @@ comma, trimmed on both ends, or `""` if omitted. Custom functions can
 interpret that text however they like.
 
 `std.fmt.$` parses each specifier with `FormatOptions.from_str(text).`.
-The order is `[[fill]align][sign][#][0][width][.precision][type]`. Width
+The order is `[[fill]align][sign][#][0][width][.precision][type][?]`. Width
 and precision are decimal counts. The type is a style character listed
 below. An empty specifier uses the defaults. Invalid specifiers raise an
 error. Use `FormatOptions.try_from_str(text).` to get a `Result` instead.
 
 `std.fmt.FormatOptions.new().` returns the default display options. Each
-builder method returns a new set of options. `options.format(value).` calls
+builder method returns a new set of options. In display mode, `options.format(value).` calls
 `value.to_formatted_str(options).` and requires a `Str` result. Only
 primitives (including `unit`) and strings provide both formatting methods
 in the standard library. `to_str().` uses the default options for primitives
@@ -961,6 +961,7 @@ let plain = FormatOptions.new().;
 let hex = plain.style('X')..alternate(true)..width(6)..zero_pad(true).;
 let "0x002A" = hex.format(42).;
 let "**abc**" = plain.fill('*')..align('^')..width(7)..format("abc").;
+let "\"eel\" 'a' 2.0" = $"{"eel", ?} {'a', ?} {2.0, ?}";
 
 format(["Found ", " at ", "."].iter()., [("src", plain), (42, hex)].iter().).
 // "Found src at 0x002A."
@@ -985,8 +986,37 @@ pairs raise an error. Two empty iterators produce `""`.
   floats and exponential notation. It limits text to `n` characters and
   has no effect on other integers. Width and precision accept `int` or
   `uint` from 0 through 65535.
+- `debug(true)` or a trailing `?` quotes and escapes strings and characters
+  as Rust does, ignoring width and precision for those literals. Floats use
+  Rust's debug notation (for example, `2.0` instead of `2`) unless an explicit
+  precision or exponential style applies. All six styles can precede `?`,
+  with the same restrictions on value types as usual.
 
-Custom structs can forward the options to a value of their choice.
+Debug formatting works on every value. By default it shows array and tuple
+elements, collection entries in iteration order, and struct constructor
+arguments without initializing fields. It labels functions, modules,
+templates and file handles. `#?` indents nested values on separate lines.
+Numeric options apply to individual elements.
+
+```eel
+let Label = fn(name) unit;
+let "[Label(name=\"eel\"), (2.0,)]" = $"{[Label("eel"), (2.0,)], ?}";
+let "[0f, ff]" = $"{[15, 255u], 02x?}";
+```
+
+Structs can define `to_formatted_dbg_str(options)` to override debug output,
+including inside containers. The method receives the original options with
+debug enabled. It must return a `Str`. Errors propagate. Only an absent
+method selects the default representation.
+
+```eel
+let Tag = fn(value) {
+    let to_formatted_dbg_str = fn(opts) { "<" + opts.format(value). + ">" };
+};
+let "[<002A>]" = $"{[Tag(42)], 04X?}";
+```
+
+For display, custom structs can forward the options to a value of their choice.
 `format_methods(to_formatted_str).` returns a module with one field,
 `to_str`, which calls the supplied formatter with default options.
 
@@ -1360,6 +1390,9 @@ error, respectively, without adding a newline. `Io.println(x).` and
 runs, write the resulting `Str` as-is, and yield `unit`. A missing method
 or a result that isn't a `Str` is an error. This does not change how the
 REPL displays expression results.
+
+`Io.dbg(x).` is shorthand for `Io.println($"{x, ?}").`. It prints the
+debug representation of any value on its own line.
 
 `let args <- Io.args;` reads an array of strings. This action is a constant,
 so it needs no `()`. In `eel script.eel data.tsv --verbose`, the array is

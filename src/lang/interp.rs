@@ -129,6 +129,33 @@ where
 }
 
 impl<'src> Struct<'src> {
+    /// Check the same outer declarations as initialize_fields without running initializers.
+    pub fn declares_field(&self, field: &str) -> bool {
+        if self.initial_fields.contains(&field) {
+            return true;
+        }
+        let mut expr = &self.body.value;
+        loop {
+            expr = match expr {
+                Expr::Let(Let { patt, body, .. }) => {
+                    let mut found = false;
+                    patt.value.visit_binders(&mut |b| found |= b.name == field);
+                    if found {
+                        return true;
+                    }
+                    &body.value
+                }
+                Expr::LetRec(LetRec { bindings, body }) => {
+                    if bindings.iter().any(|b| b.binder.value.name == field) {
+                        return true;
+                    }
+                    &body.value
+                }
+                _ => return false,
+            };
+        }
+    }
+
     fn diagnostic_name(&self) -> String {
         match self.name {
             Some(name) => format!("Struct `{name}`"),
@@ -164,7 +191,7 @@ impl DefinitionId<'_> {
     }
 }
 
-fn lookup_member<'src>(
+pub fn lookup_member<'src>(
     value: &Value<'src>,
     field: &str,
     env: &Env<'src>,

@@ -1,9 +1,179 @@
-use super::{flag, integer_arg};
-use crate::lang::{declare::*, diagnostic::Diagnostic};
+use super::{array, collections, flag, integer_arg, intrinsic, str, tuple};
+use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
+
+const DEBUG_METHOD: &str = "to_formatted_dbg_str";
 
 fn count(value: &ValueRef<'_>, span: Span) -> Result<u16, Diagnostic> {
     u16::try_from(integer_arg(Some(value), span)?)
         .map_err(|_| Diagnostic::new(span, "Format width and precision must be in 0..=65535"))
+}
+
+pub fn install(env: &mut Env<'_>) {
+    env.insert_mut(
+        "__debug_format",
+        intrinsic(
+            "__debug_format",
+            Env::new(),
+            &[
+                "receiver",
+                "style",
+                "fill",
+                "align",
+                "width",
+                "sign",
+                "alternate",
+                "zero_pad",
+                "precision",
+                "options",
+                "template",
+            ],
+            Expr::Builtin(|expr, env| {
+                let mut writer = DebugWriter {
+                    env,
+                    span: expr.span,
+                    pretty: flag(env, "alternate"),
+                    output: String::new(),
+                };
+                writer.value(&env["receiver"], 0)?;
+                str::with_backing(Some(&env["template"]), writer.output, expr.span)
+            }),
+        ),
+    );
+}
+
+pub enum Entry<'a, 'src> {
+    Item(&'a ValueRef<'src>),
+    Field(&'a StructArg<'src>),
+    Pair(&'a ValueRef<'src>, &'a ValueRef<'src>),
+}
+
+struct DebugWriter<'a, 'src> {
+    env: &'a Env<'src>,
+    span: Span,
+    pretty: bool,
+    output: String,
+}
+
+impl<'src> DebugWriter<'_, 'src> {
+    fn custom(&mut self, method: &Value<'src>, depth: usize) -> Result<(), Diagnostic> {
+        let result = interp::eval_unary_function(method, self.env["options"].clone(), self.span)?;
+        let text = str::require_str(&result, self.span).map_err(|_| {
+            Diagnostic::new(self.span, format!("`{DEBUG_METHOD}` must return a Str"))
+        })?;
+        for (i, line) in text.split_inclusive('\n').enumerate() {
+            if self.pretty && i > 0 {
+                self.indent(depth);
+            }
+            self.output.push_str(line);
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, value: &Value<'src>, depth: usize) -> Result<(), Diagnostic> {
+        stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
+            match value {
+                Value::Prim(p) => self
+                    .output
+                    .push_str(&format_primitive(p, self.env, self.span, true)?),
+                Value::Struct(s) => {
+                    if s.declares_field(DEBUG_METHOD)
+                        && let Some(method) =
+                            interp::lookup_member(value, DEBUG_METHOD, self.env, self.span)?
+                    {
+                        self.custom(&method, depth)?;
+                    } else if let Some(text) = str::contents(s) {
+                        self.output
+                            .push_str(&debug_literal(text, self.env, self.span)?);
+                    } else if let Some(xs) = array::contents(s) {
+                        self.group("[", "]", xs.iter().map(Entry::Item), depth)?;
+                    } else if let Some(xs) = tuple::contents(s) {
+                        let open = if xs.is_empty() { "Tuple(" } else { "(" };
+                        let close = if xs.len() == 1 && !self.pretty {
+                            ",)"
+                        } else {
+                            ")"
+                        };
+                        self.group(open, close, xs.iter().map(Entry::Item), depth)?;
+                    } else if let Some((name, data)) = collections::contents(s) {
+                        self.output.push_str(name);
+                        self.group("[", "]", data.debug_entries(), depth)?;
+                    } else {
+                        self.output.push_str(s.name.unwrap_or("<struct>"));
+                        self.group("(", ")", s.args.iter().map(Entry::Field), depth)?;
+                    }
+                }
+                Value::Definition(Definition::Function(f)) => {
+                    self.output.push_str("<fn");
+                    if let Some(name) = f.definition().rec_name.or(f.name) {
+                        self.output.push(' ');
+                        self.output.push_str(name);
+                    }
+                    self.output.push('>');
+                }
+                Value::Definition(Definition::Module(_)) => self.output.push_str("<mod>"),
+                Value::Template(_) => self.output.push_str("<template>"),
+                Value::Native(NativeValue::FileHandle(_)) => self.output.push_str("<file handle>"),
+                Value::Native(NativeValue::Str(text)) => self.output.push_str(&format!("{text:?}")),
+                Value::Native(_) | Value::Import(_) => self.output.push_str(&value.to_string()),
+            }
+            Ok(())
+        })
+    }
+
+    fn group<'a>(
+        &mut self,
+        open: &str,
+        close: &str,
+        entries: impl Iterator<Item = Entry<'a, 'src>>,
+        depth: usize,
+    ) -> Result<(), Diagnostic>
+    where
+        'src: 'a,
+    {
+        self.output.push_str(open);
+        let mut first = true;
+        for entry in entries {
+            if self.pretty {
+                self.newline(depth + 1);
+            } else if !first {
+                self.output.push_str(", ");
+            }
+            let value = match entry {
+                Entry::Item(value) => value,
+                Entry::Field(arg) => {
+                    if let Some(name) = arg.name {
+                        self.output.push_str(name);
+                        self.output.push('=');
+                    }
+                    &arg.value
+                }
+                Entry::Pair(key, value) => {
+                    self.value(key, depth + 1)?;
+                    self.output.push_str(": ");
+                    value
+                }
+            };
+            self.value(value, depth + 1)?;
+            if self.pretty {
+                self.output.push(',');
+            }
+            first = false;
+        }
+        if self.pretty && !first {
+            self.newline(depth);
+        }
+        self.output.push_str(close);
+        Ok(())
+    }
+
+    fn newline(&mut self, depth: usize) {
+        self.output.push('\n');
+        self.indent(depth);
+    }
+
+    fn indent(&mut self, depth: usize) {
+        self.output.extend(std::iter::repeat_n(' ', depth * 4));
+    }
 }
 
 fn character(value: &ValueRef<'_>) -> Option<char> {
@@ -43,7 +213,18 @@ fn unsupported_style(style: char, span: Span) -> Diagnostic {
     )
 }
 
-pub(super) fn format_text(text: &str, env: &Env<'_>, span: Span) -> Result<String, Diagnostic> {
+fn debug_literal(
+    value: impl std::fmt::Debug,
+    env: &Env<'_>,
+    span: Span,
+) -> Result<String, Diagnostic> {
+    if let Some(style) = character(&env["style"]) {
+        return Err(unsupported_style(style, span));
+    }
+    Ok(format!("{value:?}"))
+}
+
+pub fn display_text(text: &str, env: &Env<'_>, span: Span) -> Result<String, Diagnostic> {
     if let Some(style) = character(&env["style"]) {
         return Err(unsupported_style(style, span));
     }
@@ -55,16 +236,18 @@ pub(super) fn format_text(text: &str, env: &Env<'_>, span: Span) -> Result<Strin
     Ok(pad(text.to_owned(), env, width, false))
 }
 
-pub(super) fn format_primitive(
+pub fn format_primitive(
     value: &Prim,
     env: &Env<'_>,
     span: Span,
+    debug: bool,
 ) -> Result<String, Diagnostic> {
     use Prim::*;
 
     match value {
-        Char(c) => return format_text(c.encode_utf8(&mut [0; 4]), env, span),
-        Bool(_) | Unit => return format_text(&value.to_string(), env, span),
+        Char(c) if debug => return debug_literal(c, env, span),
+        Char(c) => return display_text(c.encode_utf8(&mut [0; 4]), env, span),
+        Bool(_) | Unit => return display_text(&value.to_string(), env, span),
         Int(_) | Uint(_) | Float(_) => {}
     }
     let style = character(&env["style"]);
@@ -73,10 +256,15 @@ pub(super) fn format_primitive(
     let mut text = match (value, style) {
         (Int(n), None | Some('e' | 'E')) => decimal(n, style, precision),
         (Uint(n), None | Some('e' | 'E')) => decimal(n, style, precision),
+        (Float(n), None) if debug && precision.is_none() => format!("{n:?}"),
         (Float(n), None | Some('e' | 'E')) => decimal(n, style, precision),
         (Int(_) | Uint(_), Some(radix)) => {
             // Rust displays signed non-decimal integers in two's complement.
-            let n = integer_arg(env.get("receiver"), span)? as u64;
+            let n = match value {
+                Int(n) => *n as u64,
+                Uint(n) => *n,
+                _ => unreachable!(),
+            };
             match (radix, flag(env, "alternate")) {
                 ('b', false) => format!("{n:b}"),
                 ('b', true) => format!("{n:#b}"),

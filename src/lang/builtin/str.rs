@@ -329,7 +329,7 @@ pub fn install(env: &mut Env<'_>) {
             ],
             Expr::Builtin(|expr, env| {
                 let text = require_backing(env.get("data"), expr.span)?;
-                let formatted = super::fmt::format_text(text, env, expr.span)?;
+                let formatted = super::fmt::display_text(text, env, expr.span)?;
                 with_backing(Some(&env["template"]), formatted, expr.span)
             }),
         ),

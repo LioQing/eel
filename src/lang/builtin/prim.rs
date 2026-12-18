@@ -84,7 +84,7 @@ fn primitive_conversion(value: &Prim, target: PrimType) -> Result<Prim, &'static
     })
 }
 
-pub(super) fn compare(a: &Prim, b: &Prim) -> Option<Ordering> {
+pub fn compare(a: &Prim, b: &Prim) -> Option<Ordering> {
     use Prim::*;
     Some(match (a, b) {
         (Unit, Unit) => Ordering::Equal,
@@ -290,7 +290,7 @@ pub fn install_intrinsics(scope: &mut Env<'_>) {
     method!("format" [span, value] [
         env, "style", "fill", "align", "width", "sign", "alternate", "zero_pad", "precision", "template"
     ] => {
-        let text = super::fmt::format_primitive(value, env, span)?;
+        let text = super::fmt::format_primitive(value, env, span, false)?;
         str::with_backing(Some(&env["template"]), text, span)
     });
     method!("abs" [span, a] => match a {

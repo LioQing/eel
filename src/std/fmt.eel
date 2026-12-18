@@ -20,40 +20,47 @@ let {
     FormatOptions = fn((unit | 'b' | 'o' | 'x' | 'X' | 'e' | 'E') as curr_style,
                        Char() as curr_fill, (unit | '<' | '^' | '>') as curr_align,
                        Uint() as curr_width, ('+' | '-') as curr_sign, Bool() as curr_alternate,
-                       Bool() as curr_zero_pad, (unit | Uint()) as curr_precision) as options {
+                       Bool() as curr_zero_pad, (unit | Uint()) as curr_precision,
+                       Bool() as curr_debug) as options {
         let style = fn(Char() as style)
             FormatOptions(style, curr_fill, curr_align, curr_width,
-                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision, curr_debug);
         let fill = fn(fill)
             FormatOptions(curr_style, fill, curr_align, curr_width,
-                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision, curr_debug);
         let align = fn(Char() as align)
             FormatOptions(curr_style, curr_fill, align, curr_width,
-                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision, curr_debug);
         let width = fn(width)
             FormatOptions(curr_style, curr_fill, curr_align, validate_count(width).,
-                          curr_sign, curr_alternate, curr_zero_pad, curr_precision);
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision, curr_debug);
         let sign = fn(sign)
             FormatOptions(curr_style, curr_fill, curr_align, curr_width,
-                          sign, curr_alternate, curr_zero_pad, curr_precision);
+                          sign, curr_alternate, curr_zero_pad, curr_precision, curr_debug);
         let alternate = fn(alternate)
             FormatOptions(curr_style, curr_fill, curr_align, curr_width,
-                          curr_sign, alternate, curr_zero_pad, curr_precision);
+                          curr_sign, alternate, curr_zero_pad, curr_precision, curr_debug);
         let zero_pad = fn(zero_pad)
             FormatOptions(curr_style, curr_fill, curr_align, curr_width,
-                          curr_sign, curr_alternate, zero_pad, curr_precision);
+                          curr_sign, curr_alternate, zero_pad, curr_precision, curr_debug);
         let precision = fn(precision)
             FormatOptions(curr_style, curr_fill, curr_align, curr_width,
-                          curr_sign, curr_alternate, curr_zero_pad, validate_count(precision).);
+                          curr_sign, curr_alternate, curr_zero_pad, validate_count(precision)., curr_debug);
+        let debug = fn(debug)
+            FormatOptions(curr_style, curr_fill, curr_align, curr_width,
+                          curr_sign, curr_alternate, curr_zero_pad, curr_precision, debug);
 
-        let format = fn(value) {
+        let format = fn(value) if curr_debug {
+            __debug_format(value, curr_style, curr_fill, curr_align, curr_width,
+                           curr_sign, curr_alternate, curr_zero_pad, curr_precision, options, Str()).
+        } else {
             let Str() as rendered = value.to_formatted_str(options).;
             rendered
         };
     };
 
     FormatOptions = mod {
-        let new = fn() FormatOptions(unit, ' ', unit, 0u, '-', false, false, unit);
+        let new = fn() FormatOptions(unit, ' ', unit, 0u, '-', false, false, unit, false);
         let try_from_str = fn(Str() as text) if text.is_empty(). { Result.ok(new().). } else {
             let invalid = fn() Result.err("Cannot parse \"" + text + "\" as FormatOptions").;
             let digits = fn(rest, n) case rest.split_first(). {
@@ -92,13 +99,14 @@ let {
                 _ => Result.ok((unit, rest)).
             };
 
-            let style <- case rest.split_first(). {
+            let debug = rest.ends_with('?').;
+            let style <- case rest.trim_suffix('?')..split_first(). {
                 Option(None()) => Result.ok(unit).,
                 Option(Some((('b' | 'o' | 'x' | 'X' | 'e' | 'E') as style, ""))) => Result.ok(style).,
                 _ => invalid().
             };
 
-            Result.ok(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)).
+            Result.ok(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision, debug)).
         };
         let from_str = fn(Str() as text) try_from_str(text)..unwrap_or_else(error).;
     }

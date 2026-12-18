@@ -20,7 +20,7 @@ let {
         let cmp = fn(Str() as other) {
             __str_cmp(__str_data, other, Ordering.less, Ordering.equal, Ordering.greater).
         };
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(text, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(text, cmp).;
 
         let contains = fn(Text(..) as needle) __str_contains(__str_data, needle).;
         let starts_with = fn(Text(..) as prefix) __str_starts_with(__str_data, prefix).;

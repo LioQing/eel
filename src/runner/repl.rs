@@ -551,7 +551,7 @@ case 1 { Text(..) => false, _ => true }
             "import std.res.Result",
             "import std.collections.{ TreeMap, TreeSet, Deque }",
             "let Key = fn(n) { let cmp = fn(Key(m)) n.cmp(m).; };",
-            "let Score = fn(n) as s { let cmp = fn(Score(m)) n.cmp(m).; let _ { eq, ne, clamp, .. } = cmp_methods(s, cmp).; };",
+            "let Score = fn(n) as s { let cmp = fn(Score(m)) n.cmp(m).; let _ { order = _, eq, ne, lt = _, le = _, gt = _, ge = _, min = _, max = _, clamp } = cmp_methods(s, cmp).; };",
         ] {
             submit(&mut session, input).unwrap();
         }

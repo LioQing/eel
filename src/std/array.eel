@@ -56,7 +56,7 @@ let {
         }).;
 
         let cmp = fn(Array() as other) iter()..cmp(other.iter().).;
-        let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(array, cmp).;
+        let _ { order = _, eq = _, ne = _, lt, le, gt, ge, min, max, clamp } = cmp_methods(array, cmp).;
         let contains = fn(value) iter()..find(fn(element) { element == value })..is_some().;
 
         let try_set = fn(Integral(..) as i, x) __array_set(__array_data, i, x, Array(), Option.some, Option.none).;

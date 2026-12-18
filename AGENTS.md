@@ -8,6 +8,7 @@
 
 ## Coding conventions
 
+- When pulling methods into an Eel implementation, destructure exhaustively. Use `name = _` for each omitted field instead of `..` so new methods require an explicit decision.
 - Group shared language types in `src/lang/declare.rs` by stage and construct (patterns, calls, `let`). Keep `Display` and `SpanlessPartialEq` implementations beside their types where applicable. Use `spanless_eq` for AST shape tests and assert spans separately when they matter. For new resolved nodes or patterns, check the span traversal in `builtin::with_span`.
 - In `parse.rs`, group named Chumsky combinators by construct inside `expr_and_item_parsers()`. Reuse grammar pieces such as `parenthesized` and `let_head` across contexts. Use `.labelled(...)` at grammar boundaries and `Rich::custom` at the offending span for syntax validation.
 - Keep binding rules shared: use `Patt::visit_binders` for binder traversal, and extend the shared `resolve_let`/`resolve_let_rec` and `bind`/`bind_rec_group` helpers rather than duplicating rules in the REPL. Commit bindings and REPL fixity updates only after validation succeeds.

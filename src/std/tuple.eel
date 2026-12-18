@@ -14,7 +14,7 @@ let Tuple = fn() as tuple {
         };
         compare_at(0u).
     };
-    let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(tuple, cmp).;
+    let _ { order = _, eq = _, ne = _, lt, le, gt, ge, min, max, clamp } = cmp_methods(tuple, cmp).;
 
     let eq = fn(Tuple() as other) {
         if __tuple_same_len(__tuple_data, other). {

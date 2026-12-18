@@ -37,12 +37,8 @@ let {
               Option(Some(Writer(_)) + None()) as writer) {
         let input = reader.unwrap_or(Reader(unit)).;
         let output = writer.unwrap_or(Writer(unit)).;
-        let read_char = input.read_char;
-        let read_line = input.read_line;
-        let read_all = input.read_all;
-        let is_eof = input.is_eof;
-        let write = output.write;
-        let flush = output.flush;
+        let _ { source = _, read_char, read_line, read_all, is_eof, is_terminal = _ } = input;
+        let _ { target = _, write, flush, is_terminal = _ } = output;
         let close = fn() case reader {
             Option(Some(Reader(handle))) => Io(Close(handle)),
             Option(None()) => Io(Close(output.target))

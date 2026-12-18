@@ -28,7 +28,7 @@ let Uint = constructor(0u).;
 let {
     unit_methods = fn(Unit() as value) {
         let cmp = fn(Unit() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(value, cmp).;
         let to_formatted_str = fn(FormatOptions(style, fill, align, width, sign, alternate, zero_pad, precision)) {
             __prim_format(value, style, fill, align, width, sign, alternate, zero_pad, precision, Str()).
         };
@@ -39,7 +39,7 @@ let {
         let then = fn(fn() as f) if value { Option.some(f().). } else { Option.none(). };
         let then_some = fn(x) if value { Option.some(x). } else { Option.none(). };
         let cmp = fn(Bool() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(value, cmp).;
         let and = fn(Bool() as b) __prim_and(value, b).;
         let or = fn(Bool() as b) __prim_or(value, b).;
         let not = fn() __prim_not(value).;
@@ -55,7 +55,7 @@ let {
 
     char_methods = fn(Char() as value) {
         let cmp = fn(Char() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(value, cmp).;
         let is_whitespace = fn() __prim_is_whitespace(value).;
         let is_alphabetic = fn() __prim_is_alphabetic(value).;
         let is_ascii_digit = fn() __prim_is_ascii_digit(value).;
@@ -157,7 +157,7 @@ let {
         let div = fn(Int() as b) __prim_div(value, b).;
         let mod = fn(Int() as b) __prim_mod(value, b).;
         let cmp = fn(Int() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(value, cmp).;
         let bit_and = fn(Int() as b) __prim_bit_and(value, b).;
         let bit_or = fn(Int() as b) __prim_bit_or(value, b).;
         let bit_xor = fn(Int() as b) __prim_bit_xor(value, b).;
@@ -197,7 +197,7 @@ let {
         let div = fn(Uint() as b) __prim_div(value, b).;
         let mod = fn(Uint() as b) __prim_mod(value, b).;
         let cmp = fn(Uint() as b) __prim_cmp(value, b, Ordering.less, Ordering.equal, Ordering.greater).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(value, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(value, cmp).;
         let bit_and = fn(Uint() as b) __prim_bit_and(value, b).;
         let bit_or = fn(Uint() as b) __prim_bit_or(value, b).;
         let bit_xor = fn(Uint() as b) __prim_bit_xor(value, b).;

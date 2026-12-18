@@ -1579,7 +1579,8 @@ import std.cmp.cmp_methods
 
 let Point = fn(x, y) as point {
     let cmp = fn(Point(a, b)) x.cmp(a)..then_with(fn() y.cmp(b).).;
-    let _ { eq, ne, min, max, clamp, .. } = cmp_methods(point, cmp).;
+    let _ { order = _, eq, ne, lt = _, le = _, gt = _, ge = _, min, max, clamp } =
+        cmp_methods(point, cmp).;
 };
 Point(1, 2) < Point(1, 3)
 // true

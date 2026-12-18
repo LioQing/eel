@@ -17,7 +17,7 @@ let {
                 None() => Ordering.equal().
             }
         };
-        let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(option, cmp).;
+        let _ { order = _, eq = _, ne = _, lt, le, gt, ge, min, max, clamp } = cmp_methods(option, cmp).;
 
         let eq = fn(Option(other)) {
             let Bool() as equal = case variant {

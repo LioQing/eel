@@ -27,7 +27,7 @@ let {
             Equal() => other.reverse().,
             Greater() => if other.is_gt(). { Ordering.equal(). } else { order }
         };
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(order, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(order, cmp).;
 
         variant
     };
@@ -67,7 +67,7 @@ let {
         };
         let eq = fn(Reverse(other)) value.eq(other).;
         let ne = fn(Reverse(other)) value.ne(other).;
-        let _ { lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(wrapper, cmp).;
+        let _ { order = _, eq = _, ne = _, lt, le, gt, ge, min, max, clamp } = cmp_methods(wrapper, cmp).;
     };
 
     min_by = fn(a, b, fn(_, _) as compare) {

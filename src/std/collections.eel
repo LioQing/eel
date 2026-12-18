@@ -102,7 +102,7 @@ let {
         let last = fn() __collection_peek(__tree_map_data, false, Option.some, Option.none).;
         let to_array = fn() __collection_array(__tree_map_data).;
         let cmp = fn(TreeMap() as other) to_array()..cmp(other.to_array().).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(map, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(map, cmp).;
         let iter = fn() to_array()..iter().;
         let keys = fn() iter()..map(fn((key, _)) key).;
         let values = fn() iter()..map(fn((_, value)) value).;
@@ -128,7 +128,7 @@ let {
         let last = fn() __collection_peek(__tree_set_data, false, Option.some, Option.none).;
         let to_array = fn() __collection_array(__tree_set_data).;
         let cmp = fn(TreeSet() as other) to_array()..cmp(other.to_array().).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(set, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(set, cmp).;
         let iter = fn() to_array()..iter().;
         let _ { filter, extend, union, intersection, difference, symmetric_difference,
             is_subset, is_superset, is_disjoint } = set_methods(set, TreeSet).;
@@ -173,7 +173,7 @@ let {
         let get = fn(Integral(..) as index) __deque_get(__deque_data, index, Option.some, Option.none).;
         let to_array = fn() __collection_array(__deque_data).;
         let cmp = fn(Deque() as other) to_array()..cmp(other.to_array().).;
-        let _ { eq, ne, lt, le, gt, ge, min, max, clamp, .. } = cmp_methods(deque, cmp).;
+        let _ { order = _, eq, ne, lt, le, gt, ge, min, max, clamp } = cmp_methods(deque, cmp).;
         let iter = fn() to_array()..iter().;
         let contains = fn(x) to_array()..contains(x).;
         let filter = fn(f) iter()..filter(f)..collect(Deque).;

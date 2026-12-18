@@ -253,7 +253,7 @@ fn primitive_parsers_accept_display_text_and_report_invalid_input() {
         let Signed = Int;
         let Int = unit;
         let _ { .. } = Signed;
-        let _ { from_str, .. } = Signed;
+        let _ { try_from_str = _, from_str } = Signed;
         let (-42, 42u, 1.25) =
             (from_str("-42")., "42".parse(Uint)., "1.25".parse(Float).);
         let (unit, true, '🦀') =

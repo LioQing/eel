@@ -238,6 +238,7 @@ mod tests {
                     outer_env: Default::default(),
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        methods: None,
                         self_name: None,
                         id: DefinitionId::Builtin(name),
                         rec_name: None,

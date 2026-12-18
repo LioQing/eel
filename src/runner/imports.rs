@@ -629,7 +629,13 @@ impl<'src> Imports<'src> {
             .retain(|name, _| !module.definition.exports.contains_key(name));
         let initial_fields = scope.namespaces.keys().copied().collect();
         module.children.get_or_init(|| scope.namespaces);
+        if bundled.is_some() {
+            scope
+                .env
+                .insert_mut("bundled methods", ValueRef::new(Value::Prim(Prim::Unit)));
+        }
         module.definition.structure.get_or_init(|| Struct {
+            methods: None,
             self_alias: None,
             ctor: DefinitionId::Module((body.span.start..body.span.start).into()),
             name: None,

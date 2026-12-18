@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn methods_capture_transitive_dependencies_but_do_not_skip_initializers() {
+    assert_returned(
+        "let Box = fn(x) {
+             let read = fn() x;
+             let twice = fn() { read(). + read(). };
+             let apply = fn(f) f(twice().).;
+         };
+         let apply = Box(21).apply;
+         apply(fn(x) x).",
+        42,
+    );
+    assert_error(
+        "let Box = fn() { let read = fn() 42; let bad = missing; }; Box().read().",
+        "Variable `missing` not found",
+    );
+}
+
+#[test]
 fn test_instance_alias() {
     assert_returned(
         "let Box = fn(x) as owner {

@@ -12,6 +12,11 @@ pub type Env<'src> = rpds::HashTrieMap<&'src str, ValueRef<'src>>;
 
 pub type FieldScope<'src> = (Env<'src>, HashSet<&'src str>);
 
+// Each plan contains just the earlier methods needed by the requested method,
+// in lexical order. Never store a receiver in its constructor's table.
+pub type Method<'src> = (&'src str, Rc<FnExpr<'src, Rc<Spanned<Expr<'src>>>>>);
+pub type MethodTable<'src> = HashMap<&'src str, Vec<Method<'src>>>;
+
 #[derive(Debug)]
 pub struct SelfAlias<'src> {
     pub name: &'src str,

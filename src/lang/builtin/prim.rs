@@ -935,6 +935,7 @@ mod tests {
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    methods: None,
                     self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
@@ -965,6 +966,7 @@ mod tests {
             body: Rc::new(spanned(Expr::Lit(Value::Prim(Prim::Int(3))))),
             args,
             applied_env,
+            methods: None,
             initial_fields: Rc::from(["a", "b"]),
         });
         for (a, b) in [

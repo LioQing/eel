@@ -41,6 +41,7 @@ pub enum ClosureCode<'src> {
 
 #[derive(Debug, PartialEq)]
 pub struct ClosureDef<'src> {
+    pub methods: Option<Rc<MethodTable<'src>>>,
     pub self_name: Option<&'src str>,
     pub id: DefinitionId<'src>,
     pub rec_name: Option<&'src str>,
@@ -79,6 +80,7 @@ impl TemplateValue<'_> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Struct<'src> {
+    pub methods: Option<Rc<MethodTable<'src>>>,
     pub self_alias: Option<Rc<SelfAlias<'src>>>,
     pub ctor: DefinitionId<'src>,
     pub name: Option<&'src str>,

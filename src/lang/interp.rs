@@ -2,6 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use super::{builtin, declare::*, diagnostic::Diagnostic};
 
+mod methods;
 mod pattern_matching;
 mod template_comparison;
 
@@ -118,6 +119,7 @@ where
     }
 
     Ok(Value::Struct(Struct {
+        methods: closure.definition().methods.clone(),
         self_alias: self_name.map(|name| Rc::new(SelfAlias::new(name))),
         ctor: *id,
         name,
@@ -705,26 +707,12 @@ async fn bind_frame<'src>(
 
     // A simple name can introduce a recursive function definition or a named alias.
     let v = match &expr.value {
-        Expr::Fn(FnExpr {
-            params,
-            body,
-            self_name,
-        }) => Value::Definition(Definition::Function(Closure {
-            name: Some(binder.name),
-            group: Rc::new(RecursionGroup {
-                modules: Default::default(),
-                outer_env: env.clone(),
-                templates: Box::default(),
-                closures: Box::new([ClosureDef {
-                    self_name: *self_name,
-                    rec_name: Some(binder.name),
-                    id: DefinitionId::Source(params.span),
-                    params: params.value.clone(),
-                    code: ClosureCode::Body(Rc::clone(body)),
-                }]),
-            }),
-            closure_index: 0,
-        })),
+        Expr::Fn(f) => named_function(
+            binder.name,
+            f,
+            env.clone(),
+            methods::table(&f.body.value, false),
+        ),
         Expr::Mod(body) => Value::Definition(Definition::Module(inline_module(
             binder.name,
             patt.span,
@@ -747,6 +735,31 @@ async fn bind_frame<'src>(
 
     env.insert_mut(binding.name, binding.value);
     Ok(())
+}
+
+fn named_function<'src>(
+    name: &'src str,
+    f: &FnExpr<'src, Rc<Spanned<Expr<'src>>>>,
+    env: Env<'src>,
+    methods: Option<Rc<MethodTable<'src>>>,
+) -> Value<'src> {
+    Value::Definition(Definition::Function(Closure {
+        name: Some(name),
+        group: Rc::new(RecursionGroup {
+            modules: Default::default(),
+            outer_env: env,
+            templates: Box::default(),
+            closures: Box::new([ClosureDef {
+                methods,
+                self_name: f.self_name,
+                rec_name: Some(name),
+                id: DefinitionId::Source(f.params.span),
+                params: f.params.value.clone(),
+                code: ClosureCode::Body(Rc::clone(&f.body)),
+            }]),
+        }),
+        closure_index: 0,
+    }))
 }
 
 fn inline_module<'src>(
@@ -784,6 +797,7 @@ fn inline_module<'src>(
         initializing: Default::default(),
         bindings: Default::default(),
         structure: Struct {
+            methods: None,
             self_alias: None,
             ctor: DefinitionId::Module(body.span),
             name: None,
@@ -817,6 +831,7 @@ pub fn bind_rec_group<'src>(
                     validate_operator_arity(Some(name), params.value.len(), params.span)?;
                 }
                 closures.push(ClosureDef {
+                    methods: methods::table(&body.value, env.contains_key("bundled methods")),
                     self_name: *self_name,
                     rec_name: Some(name),
                     id: DefinitionId::Source(params.span),
@@ -949,6 +964,15 @@ async fn lookup_field_frame<'src>(
                 ))
             });
     }
+    if let Some(plan) = applied.methods.as_ref().and_then(|t| t.get(field)) {
+        let mut env = applied.body_env();
+        let ((name, method), dependencies) = plan.split_last().unwrap();
+        for (n, f) in dependencies {
+            let value = named_function(n, f, env.clone(), None);
+            env.insert_mut(n, ValueRef::new(value));
+        }
+        return Ok(Some(ValueRef::new(named_function(name, method, env, None))));
+    }
     let (scope, _) = initialize_fields(applied, &applied.body).await?;
     Ok(public_field(&scope, field).cloned())
 }
@@ -961,10 +985,10 @@ async fn lookup_member_frame<'src>(
 ) -> Result<Option<ValueRef<'src>>, Diagnostic> {
     match value {
         Value::Struct(applied) => lookup_field_frame(applied, field, span).await,
-        Value::Prim(receiver) => {
-            let scope = primitive_fields_frame(receiver, env, span).await?;
-            Ok(public_field(&scope, field).cloned())
-        }
+        Value::Prim(receiver) => match primitive_wrapper(receiver, env, span).await? {
+            Some(wrapped) => lookup_field_frame(&wrapped, field, span).await,
+            None => Ok(None),
+        },
         Value::Definition(def) if let Some(module) = def.members() => {
             module_field(module, field, span).await
         }
@@ -1000,18 +1024,23 @@ fn primitive_fields<'src>(
     span: Span,
 ) -> Result<FieldScope<'src>, Diagnostic> {
     EvalStack::new()
-        .enter(|_| primitive_fields_frame(receiver, env, span))
+        .enter(|_| async {
+            match primitive_wrapper(receiver, env, span).await? {
+                Some(wrapped) => field_scope_frame(&wrapped).await,
+                None => Ok(FieldScope::default()),
+            }
+        })
         .finish()
 }
 
-async fn primitive_fields_frame<'src>(
+async fn primitive_wrapper<'src>(
     receiver: &Prim,
     env: &Env<'src>,
     span: Span,
-) -> Result<FieldScope<'src>, Diagnostic> {
+) -> Result<Option<Struct<'src>>, Diagnostic> {
     let ty = receiver.prim_type();
     let Some(factory) = env.get(builtin::prim::method_factory(ty)) else {
-        return Ok(FieldScope::default());
+        return Ok(None);
     };
 
     let factory = match factory.as_ref() {
@@ -1036,7 +1065,7 @@ async fn primitive_fields_frame<'src>(
 
     // The receiver is in scope for the methods, but is not a public field.
     wrapped.initial_fields = Rc::default();
-    field_scope_frame(&wrapped).await
+    Ok(Some(wrapped))
 }
 
 /// Evaluates the expression in the given environment and returns the resulting value.
@@ -1152,6 +1181,7 @@ async fn eval_frame<'src>(
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        methods: None,
                         self_name: *self_name,
                         rec_name: None,
                         id: DefinitionId::Source(params.span),
@@ -1419,6 +1449,7 @@ mod tests {
                         outer_env: Default::default(),
                         templates: Box::default(),
                         closures: Box::new([ClosureDef {
+                            methods: None,
                             self_name: None,
                             id: DefinitionId::Source((0..0).into()),
                             rec_name: None,
@@ -1447,6 +1478,7 @@ mod tests {
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    methods: None,
                     self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: Some("id"),
@@ -1478,6 +1510,7 @@ mod tests {
                     value: ValueRef::new(Value::Prim(Prim::Int(42)))
                 }]),
                 applied_env: env_from([("id", id), ("y", Value::Prim(Prim::Int(42)))]),
+                methods: None,
                 initial_fields: Rc::from(["y"]),
             }),
         );
@@ -1517,6 +1550,7 @@ mod tests {
                         value: x_arg,
                     }]),
                     applied_env,
+                    methods: None,
                     initial_fields: Rc::from(["x"]),
                 }),
             ),
@@ -1548,6 +1582,7 @@ mod tests {
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        methods: None,
                         self_name: None,
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: None,
@@ -1710,6 +1745,7 @@ mod tests {
                     outer_env: env,
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        methods: None,
                         self_name: None,
                         id: DefinitionId::Source((0..0).into()),
                         rec_name: Some("id"),
@@ -1856,6 +1892,7 @@ mod tests {
                 outer_env: env_from([("x", Value::Prim(Prim::Int(42)))]),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    methods: None,
                     self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
@@ -1882,6 +1919,7 @@ mod tests {
                 outer_env: env_from([("x", Value::Prim(Prim::Int(99)))]),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    methods: None,
                     self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,
@@ -2104,6 +2142,7 @@ mod tests {
                 outer_env: Default::default(),
                 templates: Box::default(),
                 closures: Box::new([ClosureDef {
+                    methods: None,
                     self_name: None,
                     id: DefinitionId::Source((0..0).into()),
                     rec_name: None,

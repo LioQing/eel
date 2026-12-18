@@ -147,6 +147,7 @@ fn closure<'src>(
             outer_env: env,
             templates: Box::default(),
             closures: Box::new([ClosureDef {
+                methods: None,
                 self_name: None,
                 id,
                 rec_name,
@@ -251,6 +252,7 @@ mod tests {
                     outer_env: Default::default(),
                     templates: Box::default(),
                     closures: Box::new([ClosureDef {
+                        methods: None,
                         self_name: None,
                         id: DefinitionId::Builtin("b"),
                         rec_name: None,

@@ -1,6 +1,7 @@
 pub mod array;
 pub mod collections;
 pub mod fmt;
+pub mod iter;
 pub mod prim;
 mod spans;
 pub mod str;

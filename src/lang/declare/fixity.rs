@@ -186,6 +186,7 @@ impl fmt::Display for Prim {
 /// Private storage captured by Rust-backed standard library structs.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NativeValue<'src> {
+    Iter(Rc<crate::lang::builtin::iter::Pipeline<'src>>),
     Array(rpds::Vector<ValueRef<'src>>),
     Collection(Rc<crate::lang::builtin::collections::Collection<'src>>),
     FileHandle(u64),
@@ -401,6 +402,7 @@ pub enum Expr<'src> {
     Let(Let<'src, Self>),
     LetRec(LetRec<'src, Self>),
     Scope(Box<Spanned<Self>>),
+    Iter(crate::lang::builtin::iter::Terminal),
     Builtin(fn(&Spanned<Expr<'src>>, &Env<'src>) -> Result<Value<'src>, Diagnostic>),
 }
 
@@ -486,7 +488,7 @@ impl<'src> fmt::Display for Expr<'src> {
                 write!(f, " }} {}", body.value)
             }
             Expr::Scope(expr) => write!(f, "{{ {} }}", expr.value),
-            Expr::Builtin(_) => write!(f, "<builtin>"),
+            Expr::Iter(_) | Expr::Builtin(_) => write!(f, "<builtin>"),
         }
     }
 }

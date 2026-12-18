@@ -154,9 +154,9 @@ let {
                 Option.some((result, (offset + part.len(). + width, left - 1u))).
             }).
         };
-        let lines = fn() text_parts(0u, byte_len()., fn(offset, count, back) {
+        let lines = fn() __iter_source(text, text_parts(0u, byte_len()., fn(offset, count, back) {
             __str_line_next(__str_data, offset, count, back, Str(), Option.some, Option.none).
-        }).;
+        }).).;
     };
 
     Str = mod {

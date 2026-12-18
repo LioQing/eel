@@ -890,25 +890,32 @@ pub fn eval_unary_function<'src>(
     arg: ValueRef<'src>,
     span: Span,
 ) -> Result<Value<'src>, Diagnostic> {
-    let applied = EvalStack::new()
-        .enter(|_| {
-            apply_function(
-                function,
-                std::iter::once(arg),
-                |arg| std::future::ready(Ok((arg, None))),
-                CallOrigin::Ordinary,
-                span,
-                span,
-            )
-        })
-        .finish()?;
-
-    force_value(applied, span)
+    EvalStack::new()
+        .enter(|_| callback(function, [arg], span))
+        .finish()
 }
 
-fn force_value(value: Value<'_>, span: Span) -> Result<Value<'_>, Diagnostic> {
-    match force_target(value, span)? {
-        ForceTarget::Struct(applied) => eval_struct(&applied, span),
+/// Keep nested iterator callbacks on the evaluator stack, including callbacks
+/// that themselves run another fold.
+pub(super) async fn callback<'src, const N: usize>(
+    function: &Value<'src>,
+    args: [ValueRef<'src>; N],
+    span: Span,
+) -> Result<Value<'src>, Diagnostic> {
+    let applied = apply_function(
+        function,
+        args.into_iter(),
+        |arg| std::future::ready(Ok((arg, None))),
+        CallOrigin::Ordinary,
+        span,
+        span,
+    )
+    .await?;
+    match force_target(applied, span)? {
+        ForceTarget::Struct(applied) => {
+            let (env, body) = struct_body_frame(&applied, &applied.body, span).await?;
+            eval_child(body, env).await
+        }
         ForceTarget::Unit => Ok(Value::Prim(Prim::Unit)),
     }
 }
@@ -1287,6 +1294,7 @@ async fn eval_frame<'src>(
                 expr = body;
                 continue;
             }
+            Expr::Iter(op) => EvalFrame::enter_run(|_| op.run(&env, expr.span)).await?,
             Expr::Builtin(f) => f(expr, &env)?,
         });
     }

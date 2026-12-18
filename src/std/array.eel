@@ -51,7 +51,7 @@ let {
         let take = fn(Integral(..) as n) __array_slice(__array_data, 0u, n, Array()).;
         let drop = fn(Integral(..) as n) __array_slice(__array_data, n, len()., Array()).;
 
-        let iter = fn() Iter.range(0u, len().)..map(fn(i) get(i)..unwrap().).;
+        let iter = fn() __iter_source(array, Iter.range(0u, len().)..map(fn(i) get(i)..unwrap().).).;
 
         let cmp = fn(Array() as other) iter()..cmp(other.iter().).;
         let _ { order = _, eq = _, ne = _, lt, le, gt, ge, min, max, clamp } = cmp_methods(array, cmp).;

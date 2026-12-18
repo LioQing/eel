@@ -530,6 +530,7 @@ impl<'src> TemplateComparison<'_, 'src> {
                     scope.expr(&a.init, &b.init)
                 })? && scope.expr(&a.body, &b.body)?
             }
+            (Expr::Iter(a), Expr::Iter(b)) => a == b,
             (Expr::Builtin(a), Expr::Builtin(b)) => std::ptr::fn_addr_eq(*a, *b),
             _ => false,
         })

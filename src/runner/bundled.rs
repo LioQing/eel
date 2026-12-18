@@ -84,6 +84,7 @@ bundled_modules! {
     };
     Iter: "iter.eel" {
         prelude_scope: PreludeScope::Operators,
+        install_intrinsics: Some(builtin::iter::install),
     };
     Ops: "ops.eel" {
         prelude_scope: PreludeScope::None,

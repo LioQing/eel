@@ -3,6 +3,28 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn terminal_pipelines_are_reusable_and_stop_before_the_next_callback() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.array.Array
+        let xs = Iter.range(1, 9)..map(fn(x) {
+            if x > 4 { error("overran take"). } else { x }
+        })..filter(fn(x) { x % 2 == 0 })..take(2).;
+        let 2u = xs.count().;
+        let 6 = xs.sum().;
+        let [2, 4] = xs.collect(Array).;
+        let (2, tail) = xs.next()..unwrap().;
+        let 4 = tail.product().;
+        let 0u = [1, 2].iter()..take(1)..filter(fn(_) false)..count().;
+        let 2u = "a\r\nb\n".lines()..map(fn(_) unit)..count().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn both_ends_share_the_remaining_items_across_adapters() {
     let source = SourceFile::new(
         r#"

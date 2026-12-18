@@ -60,7 +60,7 @@ fn references<'s>(expr: &Expr<'s>, names: &mut HashSet<&'s str>) {
                 references(&g.value, names);
             }
         }
-        Expr::Err | Expr::Lit(_) | Expr::Str(_) | Expr::Builtin(_) => {}
+        Expr::Err | Expr::Lit(_) | Expr::Str(_) | Expr::Iter(_) | Expr::Builtin(_) => {}
     }
 }
 

@@ -4,6 +4,8 @@ import templates.Integral
 import array.Array
 import collections.{ Map, Set }
 
+let advance_one = fn(xs) xs.next()..unwrap_or(unit).;
+
 let skip_then_pull = fn(xs, n, advance) {
     if n == 0u { advance(xs). } else {
         case advance(xs). {
@@ -66,7 +68,8 @@ let {
 
         let map = fn(fn(_) as f) {
             let pull = fn(advance) advance()..map(fn((x, rest)) { (f(x)., rest.map(f).) }).;
-            Iter(fn() pull(next)., double_ended.map(fn(d) DoubleEndedIter(fn() pull(d.next_back).))., exact_size)
+            let result = Iter(fn() pull(next)., double_ended.map(fn(d) DoubleEndedIter(fn() pull(d.next_back).))., exact_size);
+            __iter_map(cursor, f, result).
         };
 
         let filter_map = fn(fn(_) as f) {
@@ -77,9 +80,13 @@ let {
                 },
                 Option(None()) => Option.none().
             };
-            Iter(fn() pull(cursor, fn(xs) xs.next().)., double_ended.map(fn(_) {
+            let result = Iter(fn() pull(cursor, fn(xs) xs.next().)., double_ended.map(fn(_) {
                 DoubleEndedIter(fn() pull(cursor, fn(xs) xs.next_back().).)
-            })., Option.none().)
+            })., Option.none().);
+            __iter_filter_map(cursor, fn(x) case f(x). {
+                Option(Some(y)) => (y,),
+                Option(None()) => unit
+            }, result).
         };
 
         let filter = fn(fn(_) as predicate) filter_map(fn(x) predicate(x)..then_some(x).).;
@@ -104,7 +111,8 @@ let {
                 let limit = n.to_uint().;
                 let front = fn() next()..map(fn((x, rest)) { (x, rest.take(limit - 1u).) }).;
                 let back = fn(size) skip_then_pull(cursor, len(). - size, fn(xs) xs.next_back().).;
-                Iter.adapt(front, back, double_ended, exact_size.map(fn(s) s.len()..min(limit).).).
+                let result = Iter.adapt(front, back, double_ended, exact_size.map(fn(s) s.len()..min(limit).).).;
+                __iter_take(cursor, limit, result).
             }
         };
 
@@ -246,12 +254,9 @@ let {
             find(fn(x) if predicate(x). { false } else { true })..is_none().
         };
 
-        let fold = fn(acc, fn(_, _) as f) case next(). {
-            Option(Some((x, rest))) => rest.fold(f(acc, x)., f).,
-            Option(None()) => acc
-        };
+        let fold = fn(acc, fn(_, _) as f) __iter_fold(cursor, advance_one, acc, f).;
 
-        let count = fn() fold(0u, fn(n, _) { n + 1u }).;
+        let count = fn() __iter_count(cursor, advance_one).;
         let last = fn() fold(Option.none()., fn(_, x) Option.some(x).).;
         let nth = fn(Integral(..) as n) case n {
             Int() as k if k < 0 => Option.none().,
@@ -269,7 +274,7 @@ let {
             run(next, initial).
         };
 
-        let reduce = fn(fn(_, _) as f) next()..map(fn((x, rest)) rest.fold(x, f).).;
+        let reduce = fn(fn(_, _) as f) __iter_reduce(cursor, advance_one, f, Option.some, Option.none).;
         let try_reduce = fn(fn(_, _) as f, fn(_) as pure) case next(). {
             Option(Some((x, rest))) => rest.try_fold(x, f, fn(value) pure(Option.some(value).).).,
             Option(None()) => pure(Option.none().).
@@ -454,11 +459,12 @@ let {
         let range = fn(Integral(..) as start, Integral(..) as end) {
             let one = case start { Int() => 1, Uint() => 1u };
             let size = if start < end { start.abs_diff(end). } else { 0u };
-            from_sized_ends(fn() {
+            let result = from_sized_ends(fn() {
                 if start < end { Option.some((start, range(start + one, end).)). } else { Option.none(). }
             }, fn() {
                 if start < end { Option.some((end - one, range(start, end - one).)). } else { Option.none(). }
-            }, size).
+            }, size).;
+            __iter_range(start, end, result).
         };
         let repeat_n = fn(x, Integral(..) as n) case n {
             Int() as k if k < 0 => empty().,

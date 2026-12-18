@@ -274,6 +274,7 @@ fn collect_text(
 
 /// Adds private intrinsics to the scope of the bundled std.str module only.
 pub fn install(env: &mut Env<'_>) {
+    super::iter::install_source(env);
     env.insert_mut(DATA, native(Rc::default()));
     macro_rules! transform {
         ($name:literal, $apply:expr) => {

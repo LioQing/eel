@@ -350,8 +350,8 @@ let {
         let sorted = fn() collect(Array)..sort()..iter().;
         let sorted_by = fn(f) collect(Array)..sort_by(f)..iter().;
         let sorted_by_key = fn(key) collect(Array)..sort_by_key(key)..iter().;
-        let counts_by = fn(key) fold(Map(), fn(m, x) m.upsert(key(x)., 1u, fn(n) { n + 1u }).).;
-        let counts = fn() counts_by(fn(x) x).;
+        let counts_by = fn(key) __iter_counts_by(cursor, advance_one, Map(), key).;
+        let counts = fn() __iter_counts(cursor, advance_one, Map()).;
         let group_by = fn(key) fold(Map(), fn(m, x) m.upsert(key(x)., [x], fn(xs) xs.push_back(x).).).;
         let unique_by = fn(key) scan(Set(), fn(seen, x) {
             let k = key(x).;

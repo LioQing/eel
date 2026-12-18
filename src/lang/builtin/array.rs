@@ -85,7 +85,7 @@ pub fn with_slice<'src>(
     Value::Struct(result)
 }
 
-fn with_backing<'src>(
+pub(super) fn with_backing<'src>(
     result: Option<&ValueRef<'src>>,
     elements: Vector<ValueRef<'src>>,
     span: Span,
@@ -159,6 +159,15 @@ fn sort<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
 /// Adds private intrinsics to the scope of the bundled std.array module only.
 pub fn install(env: &mut Env<'_>) {
     super::iter::install_source(env);
+    env.insert_mut(
+        "__array_collect",
+        intrinsic(
+            "__array_collect",
+            Env::new(),
+            &["cursor", "advance", "result"],
+            Expr::Iter(super::iter::Terminal::Array),
+        ),
+    );
     env.insert_mut(
         "__array_sort",
         intrinsic(

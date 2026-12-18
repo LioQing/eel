@@ -1,6 +1,6 @@
 import cmp.{ cmp_methods, cmp as compare }
 import res.Result
-import iter.Iter
+import iter.{ Iter, advance_one }
 import opt.Option
 import templates.Integral
 
@@ -175,6 +175,6 @@ let {
 
     Array = mod {
         let from_fn = fn(Integral(..) as n, fn(_) as f) Iter.range(0u, n.to_uint().)..map(f)..collect(Array).;
-        let from_iter = fn(Iter(..) as cursor) cursor.fold(Array(), fn(xs, x) { xs.push_back(x). }).;
+        let from_iter = fn(Iter(..) as cursor) __array_collect(cursor, advance_one, Array()).;
     }
 }

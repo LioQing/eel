@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{array, intrinsic, str, tuple, wrap_option};
+use super::{array, collections::Counts, intrinsic, str, tuple, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp::callback};
 
 const DATA: &str = "iterator pipeline";
@@ -141,6 +141,16 @@ pub fn install(env: &mut Env<'_>) {
             &["cursor", "advance", "f", "some", "none"],
         ),
         ("__iter_count", Terminal::Count, &["cursor", "advance"]),
+        (
+            "__iter_counts",
+            Terminal::Counts,
+            &["cursor", "advance", "result"],
+        ),
+        (
+            "__iter_counts_by",
+            Terminal::Counts,
+            &["cursor", "advance", "result", "key"],
+        ),
     ] {
         env.insert_mut(name, intrinsic(name, Env::new(), args, Expr::Iter(op)));
     }
@@ -151,6 +161,15 @@ pub enum Terminal {
     Fold,
     Reduce,
     Count,
+    Array,
+    Counts,
+}
+
+enum Sink<'s> {
+    Accumulate(Option<ValueRef<'s>>),
+    Count(u64),
+    Array(rpds::Vector<ValueRef<'s>>),
+    Counts(Counts<'s>),
 }
 
 impl Terminal {
@@ -161,8 +180,12 @@ impl Terminal {
                 source: Source::Custom(env["cursor"].clone()),
                 stages: vec![],
             });
-        let mut acc = env.get("acc").cloned();
-        let mut count = 0u64;
+        let mut sink = match self {
+            Self::Fold | Self::Reduce => Sink::Accumulate(env.get("acc").cloned()),
+            Self::Count => Sink::Count(0),
+            Self::Array => Sink::Array(rpds::Vector::new()),
+            Self::Counts => Sink::Counts(Counts::new(env)),
+        };
         let mut offset = 0;
         'pull: loop {
             // A take before a filter can expire on a discarded item. Check all
@@ -193,24 +216,33 @@ impl Terminal {
                     }
                 }
             }
-            match self {
-                Self::Count => {
-                    count = count
+            match &mut sink {
+                Sink::Count(count) => {
+                    *count = count
                         .checked_add(1)
                         .ok_or_else(|| Diagnostic::new(span, "Iterator count overflow"))?
                 }
-                Self::Reduce | Self::Fold => {
-                    acc = Some(match acc {
+                Sink::Accumulate(acc) => {
+                    *acc = Some(match acc.take() {
                         Some(a) => ValueRef::new(callback(&env["f"], [a, item], span).await?),
                         None => item,
                     });
                 }
+                Sink::Array(items) => items.push_back_mut(item),
+                Sink::Counts(counts) => {
+                    if let Some(key) = env.get("key") {
+                        item = ValueRef::new(callback(key, [item], span).await?);
+                    }
+                    counts.increment(&item, span)?;
+                }
             }
         }
-        match self {
-            Self::Fold => Ok(acc.unwrap().as_ref().clone()),
-            Self::Reduce => wrap_option(acc, env, span),
-            Self::Count => Ok(Value::Prim(Prim::Uint(count))),
+        match sink {
+            Sink::Accumulate(acc) if self == Self::Reduce => wrap_option(acc, env, span),
+            Sink::Accumulate(acc) => Ok(acc.unwrap().as_ref().clone()),
+            Sink::Count(count) => Ok(Value::Prim(Prim::Uint(count))),
+            Sink::Array(items) => array::with_backing(env.get("result"), items, span),
+            Sink::Counts(counts) => Ok(counts.finish(env)),
         }
     }
 }

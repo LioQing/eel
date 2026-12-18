@@ -3,6 +3,27 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn counting_builds_persistent_maps_with_structural_keys() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.array.Array
+        let xs = ["a", "b", "a"].iter().;
+        let counts = xs.counts_by(fn(x) { (x, [1]) }).;
+        let 2u = counts.len().;
+        let key = ("a", [1]);
+        let 9u = counts.insert(key, 9u)..get(key)..unwrap().;
+        let 2u = counts.get(key)..unwrap().;
+        let ["a", "b", "a"] = xs.collect(Array).;
+        let true = Iter.empty()..counts()..is_empty().;
+        let 3u = Iter.repeat(unit)..take(3)..counts()..get(unit)..unwrap().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn ordered_ranges_share_native_key_order_and_preserve_the_source() {
     let source = SourceFile::new(
         r#"

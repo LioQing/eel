@@ -365,6 +365,40 @@ pub fn contents<'a, 'src>(s: &'a Struct<'src>) -> Option<(&'src str, &'a Collect
     (s.ctor == ctor.definition().id).then_some((name, data))
 }
 
+// Build directly in the empty Map's trie. No intermediate Eel Map, Option,
+// pair or update closure is needed for each entry.
+pub(super) struct Counts<'s>(HashTrieMap<Keyed<'s>, ValueRef<'s>>);
+
+impl<'s> Counts<'s> {
+    pub(super) fn new(env: &Env<'s>) -> Self {
+        let Value::Struct(result) = env["result"].as_ref() else {
+            unreachable!()
+        };
+        let Some((_, Collection::Map(map))) = contents(result) else {
+            unreachable!()
+        };
+        Self(map.clone())
+    }
+
+    pub(super) fn increment(&mut self, item: &ValueRef<'s>, span: Span) -> Result<(), Diagnostic> {
+        let key = Keyed::new(item, span)?;
+        let count = match self.0.get(&key).map(ValueRef::as_ref) {
+            None => 1,
+            Some(Value::Prim(Prim::Uint(n))) => n
+                .checked_add(1)
+                .ok_or_else(|| Diagnostic::new(span, "Unsigned integer overflow in counts"))?,
+            _ => unreachable!(),
+        };
+        self.0
+            .insert_mut(key, ValueRef::new(Value::Prim(Prim::Uint(count))));
+        Ok(())
+    }
+
+    pub(super) fn finish(self, env: &Env<'s>) -> Value<'s> {
+        Collection::Map(self.0).finish(env)
+    }
+}
+
 pub fn install(env: &mut Env<'_>) {
     use Collection::*;
     for empty in [

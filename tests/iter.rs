@@ -31,6 +31,61 @@ fn both_ends_share_the_remaining_items_across_adapters() {
 }
 
 #[test]
+fn exact_size_is_independent_of_reverse_support_and_does_not_pull() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.{ Iter, ExactSizeIter }
+        import std.opt.{ Option, Some, None }
+
+        let poison = fn() error("unexpected pull").;
+        let xs = Iter(poison, Option.none()., Option.some(ExactSizeIter(4u)).);
+        let ys = xs.drop(1)..map(fn(x) x)..take(8)..enumerate().;
+        let Option(None()) = ys.double_ended;
+        let Option(Some(ExactSizeIter(3u) as size)) = ys.exact_size;
+        let 3u = size.len().;
+        let 2u = ys.chunks(2)..len().;
+        let 0u = Iter.forward(poison)..take(-1)..len().;
+        let Option(None()) = Iter.repeat(1)..exact_size;
+        let Option(None()) = Iter.once(1)..filter(fn(_) true)..exact_size;
+        let Option(None()) = Iter.range_inclusive(0u, 18446744073709551615u)..exact_size;
+        let 7u = Iter.range(-3, 3)..chain(Iter.once_with(poison).)..rev()..len().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn sized_adapters_keep_front_alignment_across_mixed_pulls() {
+    let source = SourceFile::new(
+        r#"
+        import std.iter.Iter
+        import std.opt.{ Option, None }
+        import std.array.Array
+
+        let xs = Iter.range(0, 15)..drop(2)..take(11)..step_by(3)..enumerate().;
+        let 4u = xs.len().;
+        let ((0u, 2), a) = xs.next()..unwrap().;
+        let ((3u, 11), b) = a.next_back()..unwrap().;
+        let 2u = b.len().;
+        let [(2u, 8), (1u, 5)] = b.rev()..collect(Array).;
+        let pairs = Iter.range(1, 6)..zip(Iter.range(6, 9).).;
+        let ((3, 8), rest) = pairs.next_back()..unwrap().;
+        let [(1, 6), (2, 7)] = rest.collect(Array).;
+        let chunks = Iter.range(1, 9)..chunks(3).;
+        let ([7, 8], c) = chunks.next_back()..unwrap().;
+        let ([1, 2, 3], d) = c.next()..unwrap().;
+        let ([4, 5, 6], end) = d.next_back()..unwrap().;
+        let 0u = end.len().;
+        let Option(None()) = end.next_back().;
+        let Option(None()) = Iter.once_with(fn() error("skipped").)..drop(2)..next_back().;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn reverse_search_and_try_fold_short_circuit_without_pulling_the_front() {
     let source = SourceFile::new(
         r#"

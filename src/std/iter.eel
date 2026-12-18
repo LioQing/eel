@@ -4,10 +4,23 @@ import templates.Integral
 import array.Array
 import collections.{ Map, Set }
 
+let skip_then_pull = fn(xs, n, advance) {
+    if n == 0u { advance(xs). } else {
+        case advance(xs). {
+            Option(Some((_, rest))) => skip_then_pull(rest, n - 1u, advance).,
+            Option(None()) => Option.none().
+        }
+    }
+};
+
 let {
+    ExactSizeIter = fn(Uint() as remaining) {
+        let len = fn() remaining;
+    };
+
     DoubleEndedIter = fn(fn() as back) {
         let next_back = fn() {
-            let Option(None() + Some((_, Iter(_, Option(Some(_)))))) as result = back().;
+            let Option(None() + Some((_, Iter(_, Option(Some(_)), _)))) as result = back().;
             result
         };
         let reverse_step = fn() next_back()..map(fn((x, rest)) { (x, rest.rev().) }).;
@@ -17,7 +30,9 @@ let {
         let rfind = fn(predicate) Iter.forward(reverse_step)..find(predicate).;
     };
 
-    Iter = fn(fn() as step, Option(Some(DoubleEndedIter(..)) + None()) as double_ended) as cursor {
+    Iter = fn(fn() as step, Option(Some(DoubleEndedIter(..)) + None()) as double_ended,
+        Option(Some(ExactSizeIter(_)) + None()) as exact_size) as cursor {
+        let len = fn() exact_size.expect("iterator has no exact size")..len().;
         let next = fn() {
             let Option(None() + Some((_, Iter(..)))) as result = step().;
             result
@@ -27,9 +42,9 @@ let {
             double_ended.unwrap_or_else(fn() DoubleEndedIter(fn() error("iterator is not double-ended").)).;
         let rev = fn() case double_ended {
             Option(None()) => error("iterator is not double-ended").,
-            Option(Some(reverse)) => Iter.from_ends(reverse.reverse_step, fn() {
+            Option(Some(reverse)) => Iter(reverse.reverse_step, Option.some(DoubleEndedIter(fn() {
                 next()..map(fn((x, rest)) { (x, rest.rev().) }).
-            }).
+            }))., exact_size)
         };
 
         let cmp = fn(Iter(..) as other) {
@@ -51,7 +66,7 @@ let {
 
         let map = fn(fn(_) as f) {
             let pull = fn(advance) advance()..map(fn((x, rest)) { (f(x)., rest.map(f).) }).;
-            Iter(fn() pull(next)., double_ended.map(fn(d) DoubleEndedIter(fn() pull(d.next_back).)).)
+            Iter(fn() pull(next)., double_ended.map(fn(d) DoubleEndedIter(fn() pull(d.next_back).))., exact_size)
         };
 
         let filter_map = fn(fn(_) as f) {
@@ -64,7 +79,7 @@ let {
             };
             Iter(fn() pull(cursor, fn(xs) xs.next().)., double_ended.map(fn(_) {
                 DoubleEndedIter(fn() pull(cursor, fn(xs) xs.next_back().).)
-            }).)
+            })., Option.none().)
         };
 
         let filter = fn(fn(_) as predicate) filter_map(fn(x) predicate(x)..then_some(x).).;
@@ -82,41 +97,45 @@ let {
 
         let flat_map = fn(fn(_) as f) map(f)..flatten().;
 
-        let take = fn(Integral(..) as n) Iter.forward(fn() {
-            case n {
-                0 | 0u => Option.none().,
-                Int() as k if k < 0 => Option.none().,
-                _ => next()..map(fn((x, rest)) { (x, rest.take(n.to_uint(). - 1u).) }).
+        let take = fn(Integral(..) as n) case n {
+            0 | 0u => Iter.empty().,
+            Int() as k if k < 0 => Iter.empty().,
+            _ => {
+                let limit = n.to_uint().;
+                let front = fn() next()..map(fn((x, rest)) { (x, rest.take(limit - 1u).) }).;
+                let back = fn(size) skip_then_pull(cursor, len(). - size, fn(xs) xs.next_back().).;
+                Iter.adapt(front, back, double_ended, exact_size.map(fn(s) s.len()..min(limit).).).
             }
-        }).;
+        };
 
         let drop = fn(Integral(..) as n) {
-            let skip = fn(remaining, fn() as pull) {
-                if remaining == 0u { pull(). } else {
-                    case pull(). {
-                        Option(Some((_, rest))) => skip(remaining - 1u, rest.next).,
-                        Option(None()) => Option.none().
-                    }
-                }
+            let skip = case n {
+                Int() as k if k < 0 => 0u,
+                _ => n.to_uint().
             };
-            Iter.forward(fn() {
-                case n {
-                    Int() as k if k < 0 => next().,
-                    _ => skip(n.to_uint()., next).
-                }
-            }).
+            let front = fn() skip_then_pull(cursor, skip, fn(xs) xs.next().).;
+            let back = fn(_) next_back()..map(fn((x, rest)) { (x, rest.drop(skip).) }).;
+            if skip == 0u { cursor } else {
+                Iter.adapt(front, back, double_ended, exact_size.map(fn(s) s.len()..saturating_sub(skip).).).
+            }
         };
 
         let step_by = fn(Integral(..) as n) {
-            let skip = case n {
+            let stride = case n {
                 Int() as k if k < 0 => error("step_by requires a positive step").,
                 0 | 0u => error("step_by requires a positive step").,
-                _ => n.to_uint(). - 1u
+                _ => n.to_uint().
             };
-            let pull = fn(fn() as advance) advance()..map(fn((x, rest)) {
-                (x, Iter.forward(fn() pull(rest.drop(skip)..next).).)
+            let front = fn() next()..map(fn((x, rest)) {
+                (x, rest.drop(stride - 1u)..step_by(stride).)
             }).;
-            Iter.forward(fn() pull(next).).
+            let back = fn(_) {
+                let tail = (len(). - 1u) % stride;
+                skip_then_pull(cursor, tail, fn(xs) xs.next_back().)..map(fn((x, rest)) {
+                    (x, rest.step_by(stride).)
+                }).
+            };
+            Iter.adapt(front, back, double_ended, exact_size.map(fn(s) s.len()..div_ceil(stride).).).
         };
 
         let chain = fn(Iter(..) as other) {
@@ -128,14 +147,22 @@ let {
                 Option(Some((x, rest))) => Option.some((x, cursor.chain(rest).)).,
                 Option(None()) => next_back().
             };
-            if double_ended.is_some(). && other.double_ended.is_some(). {
-                Iter.from_ends(front, back).
-            } else { Iter.forward(front). }
+            let reverse = double_ended.and_then(fn(_) other.double_ended.map(fn(_) DoubleEndedIter(back)).).;
+            let size = exact_size.and_then(fn(a) other.exact_size.and_then(fn(b) {
+                a.len()..checked_add(b.len().)..map(fn(n) ExactSizeIter(n)).
+            }).).;
+            Iter(front, reverse, size)
         };
 
-        let zip = fn(Iter(..) as other) Iter.forward(fn() next()..and_then(fn((x, left)) {
-            other.next()..map(fn((y, right)) { ((x, y), left.zip(right).) }).
-        }).).;
+        let zip = fn(Iter(..) as other) {
+            let pull = fn(a, b) a()..and_then(fn((x, left)) {
+                b()..map(fn((y, right)) { ((x, y), left.zip(right).) }).
+            }).;
+            let front = fn() pull(next, other.next).;
+            let back = fn(size) pull(take(size)..next_back, other.take(size)..next_back).;
+            let size = exact_size.and_then(fn(a) other.exact_size.map(fn(b) a.len()..min(b.len().).).).;
+            Iter.adapt(front, back, double_ended.and_then(fn(_) other.double_ended)., size).
+        };
 
         let intersperse = fn(separator) {
             let between = fn(Iter(..) as cursor) Iter.forward(fn() cursor.next()..map(fn((x, rest)) {
@@ -145,10 +172,16 @@ let {
         };
 
         let enumerate = fn() {
-            let indexed = fn(index, fn() as pull) Iter.forward(fn() pull()..map(fn((x, rest)) {
-                ((index, x), indexed(index + 1u, rest.next).)
-            }).).;
-            indexed(0u, next).
+            let indexed = fn(index, xs) {
+                let front = fn() xs.next()..map(fn((x, rest)) {
+                    ((index, x), indexed(index + 1u, rest).)
+                }).;
+                let back = fn(size) xs.next_back()..map(fn((x, rest)) {
+                    ((index + (size - 1u), x), indexed(index, rest).)
+                }).;
+                Iter.adapt(front, back, xs.double_ended, xs.exact_size.map(fn(s) s.len().).).
+            };
+            indexed(0u, cursor).
         };
 
         let drop_while = fn(fn(_) as predicate) {
@@ -365,23 +398,40 @@ let {
         let chunks = fn(Integral(..) as n) {
             let width = n.to_uint().;
             if width == 0u { error("chunks requires a positive size"). } else {
-                let fill = fn(xs, acc) {
-                    if acc.len(). == width { Option.some((acc, xs)). } else {
-                        case xs.next(). {
-                            Option(Some((x, rest))) => fill(rest, acc.push_back(x).).,
+                let fill = fn(xs, acc, count, advance, append) {
+                    if acc.len(). == count { Option.some((acc, xs.chunks(width).)). } else {
+                        case advance(xs). {
+                            Option(Some((x, rest))) => fill(rest, append(acc, x)., count, advance, append).,
                             Option(None()) => acc.is_empty()..not()..then_some((acc, Iter.empty().)).
                         }
                     }
                 };
-                Iter.unfold(cursor, fn(xs) fill(xs, []).).
+                let front = fn() fill(cursor, [], width, fn(xs) xs.next()., fn(a, x) a.push_back(x).).;
+                let back = fn(_) {
+                    let count = (len(). - 1u) % width + 1u;
+                    fill(cursor, [], count, fn(xs) xs.next_back()., fn(a, x) a.push_front(x).).
+                };
+                Iter.adapt(front, back, double_ended, exact_size.map(fn(s) s.len()..div_ceil(width).).).
             }
         };
     };
 
     Iter = mod {
-        let forward = fn(step) Iter(step, Option.none().);
-        let from_ends = fn(front, back) Iter(front, Option.some(DoubleEndedIter(back)).);
-        let empty = fn() from_ends(Option.none, Option.none).;
+        let forward = fn(step) Iter(step, Option.none()., Option.none().);
+        let from_ends = fn(front, back) Iter(front, Option.some(DoubleEndedIter(back))., Option.none().);
+        let from_sized_ends = fn(front, back, size) {
+            Iter(front, Option.some(DoubleEndedIter(back))., Option.some(ExactSizeIter(size)).)
+        };
+        let adapt = fn(front, back, reverse, size) case size {
+            Option(None()) => forward(front).,
+            Option(Some(n)) => {
+                let ends = reverse.map(fn(_) DoubleEndedIter(fn() {
+                    if n == 0u { Option.none(). } else { back(n). }
+                })).;
+                Iter(front, ends, Option.some(ExactSizeIter(n)).)
+            }
+        };
+        let empty = fn() from_sized_ends(Option.none, Option.none, 0u).;
         let repeat = fn(x) {
             let step = fn() Option.some((x, repeat(x).)).;
             from_ends(step, step).
@@ -394,7 +444,7 @@ let {
 
         let once_with = fn(fn() as f) {
             let step = fn() Option.some((f()., empty().)).;
-            from_ends(step, step).
+            from_sized_ends(step, step, 1u).
         };
         let once = fn(x) once_with(fn() x).;
         let repeat_with = fn(fn() as f) Iter.forward(fn() Option.some((f()., repeat_with(f).)).).;
@@ -403,11 +453,12 @@ let {
         }).;
         let range = fn(Integral(..) as start, Integral(..) as end) {
             let one = case start { Int() => 1, Uint() => 1u };
-            from_ends(fn() {
+            let size = if start < end { start.abs_diff(end). } else { 0u };
+            from_sized_ends(fn() {
                 if start < end { Option.some((start, range(start + one, end).)). } else { Option.none(). }
             }, fn() {
                 if start < end { Option.some((end - one, range(start, end - one).)). } else { Option.none(). }
-            }).
+            }, size).
         };
         let repeat_n = fn(x, Integral(..) as n) case n {
             Int() as k if k < 0 => empty().,

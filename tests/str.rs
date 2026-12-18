@@ -3,6 +3,55 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn reverse_text_pulls_preserve_scalar_indices_and_utf8_boundaries() {
+    let source = SourceFile::new(
+        r#"
+        import std.array.Array
+        import std.opt.{ Option, None }
+
+        let s = "é🍐a";
+        let 3u = s.iter()..len().;
+        let 7u = s.bytes()..len().;
+        let [169u, 195u] = "é".bytes()..rev()..collect(Array).;
+        let ((2u, 'a'), a) = s.char_indices()..next_back()..unwrap().;
+        let ((0u, 'é'), b) = a.next()..unwrap().;
+        let 1u = b.len().;
+        let ((1u, '🍐'), c) = b.next_back()..unwrap().;
+        let Option(None()) = c.next_back().;
+        let ["", "a", "🍐", "é", ""] = s.split_with("")..rev()..collect(Array).;
+        let ["🍐", "é"] = "  é　🍐  ".split()..rev()..collect(Array).;
+        let lines = "\r\né\n\n🍐\r\nx\r".lines().;
+        let ("x\r", d) = lines.next_back()..unwrap().;
+        let ("", e) = d.next()..unwrap().;
+        let ["🍐", "", "é"] = e.rev()..collect(Array).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
+fn reverse_search_keeps_the_forward_choice_of_overlapping_matches() {
+    let source = SourceFile::new(
+        r#"
+        import std.array.Array
+        import std.opt.{ Option, None }
+
+        let ["a", "", ""] = "aaaaa".split_with("aa")..rev()..collect(Array).;
+        let ["", "é", ""] = "::é::".split_with("::")..rev()..collect(Array).;
+        let xs = "🍐ababaéaba".match_indices("aba").;
+        let ((7u, "aba"), a) = xs.next_back()..unwrap().;
+        let ((1u, "aba"), b) = a.next()..unwrap().;
+        let Option(None()) = b.next_back().;
+        let [(1u, "aba")] = "🍐ababa".match_indices("aba")..rev()..collect(Array).;
+        let ["aa", "aa"] = "aaaaa".matches("aa")..rev()..collect(Array).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn searches_and_slices_count_scalars_while_bytes_exposes_utf8() {
     let source = SourceFile::new(
         r#"

@@ -48,8 +48,8 @@ let {
         };
         let ne = fn(Array() as other) eq(other)..not().;
 
-        let take = fn(Integral(..) as n) __array_slice(__array_data, n, true, Array()).;
-        let drop = fn(Integral(..) as n) __array_slice(__array_data, n, false, Array()).;
+        let take = fn(Integral(..) as n) __array_slice(__array_data, 0u, n, Array()).;
+        let drop = fn(Integral(..) as n) __array_slice(__array_data, n, len()., Array()).;
 
         let iter = fn() Iter.range(0u, len().)..map(fn(i) get(i)..unwrap().).;
 
@@ -68,7 +68,7 @@ let {
         let try_slice = fn(start, end) {
             let hi <- checked_index(end, len().).;
             let lo <- checked_index(start, hi).;
-            Option.some(take(hi)..drop(lo).).
+            Option.some(__array_slice(__array_data, lo, hi, Array()).).
         };
         let slice = fn(start, end) try_slice(start, end)..expect("Array.slice range out of bounds").;
         let try_insert = fn(i, x) try_split_at(i)..map(fn((a, b)) { a.push_back(x). + b }).;
@@ -103,20 +103,47 @@ let {
         };
         let strip_prefix = fn(xs) starts_with(xs)..then(fn() drop(xs.len().).).;
         let strip_suffix = fn(xs) ends_with(xs)..then(fn() take(len(). - xs.len().).).;
-        let windows = fn(n) iter()..map_windows(n, fn(xs) xs.collect(Array).).;
+        let windows = fn(Integral(..) as n) {
+            let width = case n {
+                Int() as k if k < 0 => error("map_windows requires a positive size").,
+                0 | 0u => error("map_windows requires a positive size").,
+                _ => n.to_uint().
+            };
+            Iter.range(0u, len()..saturating_sub(width - 1u).)..map(fn(i) slice(i, i + width).).
+        };
         let chunks = fn(n) iter()..chunks(n).;
-        let chunks_exact = fn(n) chunks(n)..take_while(fn(xs) { xs.len(). == n.to_uint(). }).;
+        let chunks_exact = fn(n) {
+            let parts = chunks(n).;
+            parts.take(len(). / n.to_uint().).
+        };
         let chunk_by = fn(fn(_, _) as same) {
-            let run = fn(i, prev, chunk) get(i)..map_or_else(fn() { (chunk, i) }, fn(x) {
-                if same(prev, x). { run(i + 1u, x, chunk.push_back(x).). } else { (chunk, i) }
-            }).;
-            Iter.unfold(0u, fn(i) get(i)..map(fn(x) run(i + 1u, x, [x]).).).
+            let boundary = fn(i) same(get(i - 1u)..unwrap()., get(i)..unwrap().)..not().;
+            let runs = fn(lo, hi) {
+                if lo == hi { Iter.empty(). } else {
+                    let edges = Iter.range(lo + 1u, hi).;
+                    Iter.from_ends(fn() {
+                        let end = edges.find(boundary)..unwrap_or(hi).;
+                        Option.some((slice(lo, end)., runs(end, hi).)).
+                    }, fn() {
+                        let start = edges.rfind(boundary)..unwrap_or(lo).;
+                        Option.some((slice(start, hi)., runs(lo, start).)).
+                    }).
+                }
+            };
+            runs(0u, len().).
         };
         let split = fn(fn(_) as f) {
-            let part = fn(i, chunk) get(i)..map_or_else(fn() { (chunk, i + 1u) }, fn(x) {
-                if f(x). { (chunk, i + 1u) } else { part(i + 1u, chunk.push_back(x).). }
-            }).;
-            Iter.unfold(0u, fn(i) { (i <= len().).then(fn() part(i, []).). }).
+            let separator = fn(i) f(get(i)..unwrap().).;
+            let parts = fn(lo, hi) {
+                let indices = Iter.range(lo, hi).;
+                let last = fn() { (slice(lo, hi)., Iter.empty().) };
+                Iter.from_ends(fn() Option.some(indices.find(separator)..map_or_else(last, fn(i) {
+                    (slice(lo, i)., parts(i + 1u, hi).)
+                }).)., fn() Option.some(indices.rfind(separator)..map_or_else(last, fn(i) {
+                    (slice(i + 1u, hi)., parts(lo, i).)
+                }).).).
+            };
+            parts(0u, len().).
         };
 
         let is_sorted = fn() iter()..is_sorted().;

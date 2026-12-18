@@ -129,20 +129,49 @@ fn text_step<'src>(
     wrap_option(Some(ValueRef::new(pair)), env, span)
 }
 
-fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
+fn remaining_text<'a>(env: &'a Env<'_>, span: Span) -> Result<&'a str, Diagnostic> {
     let text = require_backing(env.get("data"), span)?;
-    let Some(rest) = index_arg(env, span)?.and_then(|offset| text.get(offset..)) else {
-        return wrap_option(None, env, span);
-    };
+    let count = count_arg(env, span)?;
+    index_arg(env, span)?
+        .and_then(|start| text.get(start..)?.get(..count))
+        .ok_or_else(|| Diagnostic::new(span, "Invalid string iterator bounds"))
+}
 
-    let (part, next) = match env["separator"].as_ref() {
+fn last_separator(text: &str, separator: &str) -> Option<usize> {
+    let last = text.rfind(separator)?;
+    // A rightmost match can overlap an earlier, left-aligned match.
+    // Only then do we need to replay the forward search.
+    let overlaps = text[..last]
+        .char_indices()
+        .rev()
+        .take_while(|(i, _)| last - i < separator.len())
+        .any(|(i, _)| text[i..].starts_with(separator));
+    if overlaps {
+        text.match_indices(separator).last().map(|(i, _)| i)
+    } else {
+        Some(last)
+    }
+}
+
+fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
+    let rest = remaining_text(env, span)?;
+    let back = flag(env, "back");
+    let (part, consumed) = match env["separator"].as_ref() {
         Value::Prim(Prim::Unit) => {
-            let rest = rest.trim_start();
-            if rest.is_empty() {
+            let mut words = rest.split_whitespace();
+            let Some(word) = (if back {
+                words.next_back()
+            } else {
+                words.next()
+            }) else {
                 return wrap_option(None, env, span);
-            }
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            (&rest[..end], text.len() - rest.len() + end)
+            };
+            let trimmed = if back {
+                rest.trim_end()
+            } else {
+                rest.trim_start()
+            };
+            (word, rest.len() - trimmed.len() + word.len())
         }
         separator => {
             let mut buf = [0; 4];
@@ -151,36 +180,39 @@ fn split_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnost
                 return Err(Diagnostic::new(span, "Expected a nonempty separator"));
             }
 
-            // A cursor one byte past the end distinguishes a final empty field
-            // from the end of the iterator. Empty separators are handled in Eel.
-            match rest.split_once(separator) {
-                Some((part, tail)) => (part, text.len() - tail.len()),
-                None => (rest, text.len() + 1),
+            // Consuming one extra byte marks the final field, even if empty.
+            let at = if back {
+                last_separator(rest, separator)
+            } else {
+                rest.find(separator)
+            };
+            match at {
+                Some(i) if back => (&rest[i + separator.len()..], rest.len() - i),
+                Some(i) => (&rest[..i], i + separator.len()),
+                None => (rest, rest.len() + 1),
             }
         }
     };
 
-    text_step(part, next, env, span)
+    text_step(part, consumed, env, span)
 }
 
 fn line_next<'src>(env: &Env<'src>, span: Span) -> Result<Value<'src>, Diagnostic> {
-    let text = require_backing(env.get("data"), span)?;
-    let Some(rest) = index_arg(env, span)?
-        .and_then(|offset| text.get(offset..))
-        .filter(|rest| !rest.is_empty())
-    else {
+    let rest = remaining_text(env, span)?;
+    if rest.is_empty() {
         return wrap_option(None, env, span);
+    }
+    let raw = if flag(env, "back") {
+        let body = rest.strip_suffix('\n').unwrap_or(rest);
+        &rest[body.rfind('\n').map_or(0, |i| i + 1)..]
+    } else {
+        &rest[..rest.find('\n').map_or(rest.len(), |i| i + 1)]
     };
-
-    let (line, next) = match rest.split_once('\n') {
-        Some((line, tail)) => (
-            line.strip_suffix('\r').unwrap_or(line),
-            text.len() - tail.len(),
-        ),
-        None => (rest, text.len()),
-    };
-
-    text_step(line, next, env, span)
+    let line = raw
+        .strip_suffix("\r\n")
+        .or_else(|| raw.strip_suffix('\n'))
+        .unwrap_or(raw);
+    text_step(line, raw.len(), env, span)
 }
 
 // The bundled wrapper supplies a fresh Str() so the result has the same
@@ -355,10 +387,15 @@ pub fn install(env: &mut Env<'_>) {
         intrinsic(
             "__str_len",
             Env::new(),
-            &["data"],
+            &["data", "bytes"],
             Expr::Builtin(|expr, env| {
                 let text = require_backing(env.get("data"), expr.span)?;
-                Ok(Value::Prim(Prim::Uint(text.chars().count() as u64)))
+                let len = if flag(env, "bytes") {
+                    text.len()
+                } else {
+                    text.chars().count()
+                };
+                Ok(Value::Prim(Prim::Uint(len as u64)))
             }),
         ),
     );
@@ -642,11 +679,15 @@ pub fn install(env: &mut Env<'_>) {
         intrinsic(
             "__str_iter_next",
             tuple::literal::scope(env),
-            &["data", "index", "some", "none"],
+            &["data", "index", "back", "some", "none"],
             Expr::Builtin(|expr, env| {
                 let text = require_backing(env.get("data"), expr.span)?;
                 // The private cursor tracks a byte offset, not a character index.
                 let next = index_arg(env, expr.span)?.and_then(|offset| {
+                    if flag(env, "back") {
+                        let c = text.get(..offset)?.chars().next_back()?;
+                        return Some((c, offset - c.len_utf8()));
+                    }
                     let c = text.get(offset..)?.chars().next()?;
                     Some((c, offset + c.len_utf8()))
                 });
@@ -666,7 +707,16 @@ pub fn install(env: &mut Env<'_>) {
         intrinsic(
             "__str_split_next",
             tuple::literal::scope(env),
-            &["data", "index", "separator", "template", "some", "none"],
+            &[
+                "data",
+                "index",
+                "count",
+                "back",
+                "separator",
+                "template",
+                "some",
+                "none",
+            ],
             Expr::Builtin(|expr, env| split_next(env, expr.span)),
         ),
     );
@@ -675,7 +725,7 @@ pub fn install(env: &mut Env<'_>) {
         intrinsic(
             "__str_line_next",
             tuple::literal::scope(env),
-            &["data", "index", "template", "some", "none"],
+            &["data", "index", "count", "back", "template", "some", "none"],
             Expr::Builtin(|expr, env| line_next(env, expr.span)),
         ),
     );

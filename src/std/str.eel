@@ -6,9 +6,21 @@ import res.Result
 import templates.{ Integral, Text }
 import array.checked_index
 
+let text_parts = fn(lo, hi, advance) {
+    let pull = fn(back) advance(lo, hi - lo, back)..map(fn((part, consumed)) {
+        let rest = if consumed > hi - lo { Iter.empty(). } else {
+            if back { text_parts(lo, hi - consumed, advance). }
+            else { text_parts(lo + consumed, hi, advance). }
+        };
+        (part, rest)
+    }).;
+    Iter.from_ends(fn() pull(false)., fn() pull(true).).
+};
+
 let {
     Str = fn() as text {
-        let len = fn() __str_len(__str_data).;
+        let len = fn() __str_len(__str_data, false).;
+        let byte_len = fn() __str_len(__str_data, true).;
         let is_empty = fn() __str_is_empty(__str_data).;
         let to_str = fn() text;
         let to_formatted_str = fn(FormatOptions(style, fill, align, width, _, _, _, precision, _)) {
@@ -65,13 +77,24 @@ let {
         let take = fn(Integral(..) as n) __str_slice(__str_data, n, true, Str()).;
         let drop = fn(Integral(..) as n) __str_slice(__str_data, n, false, Str()).;
 
-        let iter = fn() Iter.unfold(0u, fn(offset) {
-            __str_iter_next(__str_data, offset, Option.some, Option.none).
-        }).;
+        let iter = fn() {
+            let chars = fn(lo, hi, size) {
+                if size == 0u { Iter.empty(). } else {
+                    let pull = fn(offset, back) {
+                        __str_iter_next(__str_data, offset, back, Option.some, Option.none)..map(fn((c, next)) {
+                            let rest = if back { chars(lo, next, size - 1u). } else { chars(next, hi, size - 1u). };
+                            (c, rest)
+                        }).
+                    };
+                    Iter.from_sized_ends(fn() pull(lo, false)., fn() pull(hi, true)., size).
+                }
+            };
+            chars(0u, byte_len()., len().).
+        };
 
         let char_indices = fn() iter()..enumerate().;
-        let bytes = fn() Iter.unfold(0u, fn(i) {
-            __str_byte(__str_data, i, Option.some, Option.none)..map(fn(b) { (b, i + 1u) }).
+        let bytes = fn() Iter.range(0u, byte_len().)..map(fn(i) {
+            __str_byte(__str_data, i, Option.some, Option.none)..unwrap().
         }).;
         let reverse = fn() __str_reverse(__str_data, Str()).;
         let to_lowercase = fn() __str_lower(__str_data, Str()).;
@@ -92,27 +115,34 @@ let {
         let rfind = fn(Text(..) as pat) __str_find(__str_data, pat, true, Option.some, Option.none).;
         let split_once = fn(pat) find(pat)..map(fn(i) { (take(i)., drop(i + pat.to_str()..len().).) }).;
         let rsplit_once = fn(pat) rfind(pat)..map(fn(i) { (take(i)., drop(i + pat.to_str()..len().).) }).;
-        let split = fn() Iter.unfold(0u, fn(offset) {
-            __str_split_next(__str_data, offset, unit, Str(), Option.some, Option.none).
+        let split = fn() text_parts(0u, byte_len()., fn(offset, count, back) {
+            __str_split_next(__str_data, offset, count, back, unit, Str(), Option.some, Option.none).
         }).;
         let split_with = fn(Text(..) as separator) case separator {
             Str() as s if s.is_empty(). => {
                 let chars = iter()..map(fn(c) c.to_str().).;
                 Iter.once(Str())..chain(chars)..chain(Iter.once(Str()).).
             }
-            _ => Iter.unfold(0u, fn(offset) {
-                __str_split_next(__str_data, offset, separator, Str(), Option.some, Option.none).
+            _ => text_parts(0u, byte_len()., fn(offset, count, back) {
+                __str_split_next(__str_data, offset, count, back, separator, Str(), Option.some, Option.none).
             }).
         };
         let match_indices = fn(Text(..) as pat) {
             let s = pat.to_str().;
             let width = s.len().;
             if width == 0u { Iter.range_inclusive(0u, len().)..map(fn(i) { (i, s) }). } else {
-                let limit = len().;
-                split_with(s)..scan(0u, fn(offset, part) {
-                    let i = offset + part.len().;
-                    (i < limit).then_some(((i, s), i + width)).
-                }).
+                let indices = fn(parts, lo, hi) {
+                    let pull = fn(step, back) step()..and_then(fn((part, rest)) {
+                        let gap = part.len().;
+                        if gap == hi - lo { Option.none(). } else {
+                            let i = if back { hi - gap - width } else { lo + gap };
+                            let tail = if back { indices(rest, lo, i). } else { indices(rest, i + width, hi). };
+                            Option.some(((i, s), tail)).
+                        }
+                    }).;
+                    Iter.from_ends(fn() pull(parts.next, false)., fn() pull(parts.next_back, true).).
+                };
+                indices(split_with(s)., 0u, len().).
             }
         };
         let matches = fn(pat) match_indices(pat)..map(fn((_, s)) s).;
@@ -124,8 +154,8 @@ let {
                 Option.some((result, (offset + part.len(). + width, left - 1u))).
             }).
         };
-        let lines = fn() Iter.unfold(0u, fn(offset) {
-            __str_line_next(__str_data, offset, Str(), Option.some, Option.none).
+        let lines = fn() text_parts(0u, byte_len()., fn(offset, count, back) {
+            __str_line_next(__str_data, offset, count, back, Str(), Option.some, Option.none).
         }).;
     };
 

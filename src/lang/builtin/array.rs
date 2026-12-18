@@ -2,7 +2,7 @@ use std::{alloc::Layout, ops::Range, rc::Rc};
 
 use rpds::Vector;
 
-use super::{count_arg, flag, index_arg, intrinsic, tuple, wrap_option};
+use super::{count_arg, flag, index_arg, integer_arg, intrinsic, tuple, wrap_option};
 use crate::lang::{declare::*, diagnostic::Diagnostic, interp};
 
 const DATA: &str = "__array_data";
@@ -357,15 +357,13 @@ pub fn install(env: &mut Env<'_>) {
         intrinsic(
             "__array_slice",
             Env::new(),
-            &["data", "count", "prefix", "result"],
+            &["data", "start", "end", "result"],
             Expr::Builtin(|expr, env| {
                 let elements = require_backing(env.get("data"), expr.span)?;
-                let count = count_arg(env, expr.span)?.min(elements.len());
-                let range = if flag(env, "prefix") {
-                    0..count
-                } else {
-                    count..elements.len()
-                };
+                let limit = elements.len() as i128;
+                let start = integer_arg(env.get("start"), expr.span)?.clamp(0, limit);
+                let end = integer_arg(env.get("end"), expr.span)?.clamp(start, limit);
+                let range = start as usize..end as usize;
                 with_backing(env.get("result"), slice(elements, range), expr.span)
             }),
         ),

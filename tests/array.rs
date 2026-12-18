@@ -3,6 +3,37 @@ mod common;
 use common::{SourceFile, assert_exit, assert_failure};
 
 #[test]
+fn alternating_ends_preserve_window_chunk_and_split_boundaries() {
+    let source = SourceFile::new(
+        r#"
+        import std.array.Array
+        import std.opt.{ Option, None }
+
+        let xs = [1, 2, 3, 4, 5];
+        let windows = xs.windows(3).;
+        let 3u = windows.len().;
+        let ([3, 4, 5], tail) = windows.next_back()..unwrap().;
+        let [[1, 2, 3], [2, 3, 4]] = tail.collect(Array).;
+        let 0u = xs.windows(6)..len().;
+        let 2u = xs.chunks_exact(2)..len().;
+        let [[3, 4], [1, 2]] = xs.chunks_exact(2)..rev()..collect(Array).;
+        let runs = [1, 2, 1, 3, 0].chunk_by(fn(x, y) { x < y }).;
+        let ([0], a) = runs.next_back()..unwrap().;
+        let ([1, 2], b) = a.next()..unwrap().;
+        let [[1, 3]] = b.rev()..collect(Array).;
+        let parts = [0, 1, 0, 0, 2, 0].split(fn(x) { x == 0 }).;
+        let ([], c) = parts.next()..unwrap().;
+        let ([], d) = c.next_back()..unwrap().;
+        let [[2], [], [1]] = d.rev()..collect(Array).;
+        let Option(None()) = [].chunk_by(fn(_, _) true)..next_back().;
+        let [[]] = [].split(fn(_) true)..rev()..collect(Array).;
+        42
+        "#,
+    );
+    assert_exit(&source.run(), 42, "", "");
+}
+
+#[test]
 fn persistent_edits_distinguish_positions_from_element_indices() {
     let source = SourceFile::new(
         r#"

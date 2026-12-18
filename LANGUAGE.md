@@ -816,12 +816,15 @@ case "hi".push_back('!'). {
 ```
 
 String methods operate on Unicode scalar values (`char`), not bytes or
-grapheme clusters. `text.len().` returns the count as a `uint`.
+grapheme clusters. `text.len().` returns the count as a `uint`, while
+`text.byte_len().` counts UTF-8 bytes.
 `text.push_front(c).` and `text.push_back(c).` return new strings with `c`
 added at the start or end.
 
-`char_indices().` yields `(index, char)`
-pairs, and `bytes().` yields UTF-8 bytes as unsigned integers. `find` and
+`char_indices().` yields `(index, char)` pairs, and `bytes().` yields UTF-8
+bytes as unsigned integers. `iter`, `char_indices`, and `bytes` are
+double-ended and exact-sized. Character iterators count the scalar values
+once when created. `find` and
 `rfind` return an optional character index. `matches` yields non-overlapping
 matches as strings and `match_indices` pairs each one with its starting index.
 `split_once` and `rsplit_once` return an optional pair without the separator.
@@ -851,6 +854,10 @@ fields. An empty separator yields each character as a string, with an empty
 string at each end. `text.lines().` returns a lazy iterator over lines, removing
 `\n` and `\r\n` endings but leaving lone `\r` characters intact. Blank lines are
 kept, but a final line ending adds no extra item, and empty text yields no lines.
+`split`, `split_with`, `lines`, `matches`, and `match_indices` support pulls
+from either end. Reverse pulls preserve the matches chosen from the left,
+even when occurrences overlap. For example, `"aaa".split_with("aa").`
+yields `""` then `"a"`, so its first back pull yields `"a"`.
 `separator.join(cursor).` combines an iterator of strings, putting `separator`
 between consecutive items.
 
@@ -1108,8 +1115,11 @@ option instead, such as `try_remove(i).` or `try_slice(start, end).`.
 
 `windows(n).` yields overlapping arrays. `chunks(n).` yields disjoint arrays,
 and `chunks_exact(n).` omits a short final chunk. Sizes must be positive.
+All three iterators are double-ended and exact-sized.
 `chunk_by(f).` keeps adjacent elements together while `f(left, right).` is
-true. `split(f).` omits matching separators. `dedup`, `dedup_by` and
+true. `split(f).` omits matching separators. Both support pulls from either
+end, keeping each group in its original order. `chunk_by` always passes the
+left element first, even during reverse traversal. `dedup`, `dedup_by` and
 `dedup_by_key` keep the first of consecutive duplicates. `starts_with` and
 `ends_with` test array prefixes and suffixes. `strip_prefix` and `strip_suffix`
 return an optional remainder.
@@ -1238,8 +1248,8 @@ on each present item to get the next option.
 For a custom source, `Iter.unfold(state, advance).` calls
 `advance(state).` on demand: return `Option.some((item, next_state)).` to yield, or
 `Option.none().` to finish. If the step already returns an item paired with an
-iterator, use `Iter.forward(step).` (equivalent to `Iter(step, Option.none().)`).
-Use `Iter(..)` to match either kind of iterator.
+iterator, use `Iter.forward(step).` (equivalent to
+`Iter(step, Option.none()., Option.none().)`). Use `Iter(..)` to match any iterator.
 
 Array iterators, ranges, `empty`, `once`, `once_with`, `repeat`, and `repeat_n`
 support pulls from either end. Each pull returns the remaining items in their
@@ -1247,8 +1257,10 @@ original order. Use the returned cursor to alternate ends:
 
 ```eel
 let xs = [1, 2, 3, 4].iter().;
+let 4u = xs.len().;
 let (4, rest) = xs.next_back()..unwrap().;
 let (1, middle) = rest.next()..unwrap().;
+let 2u = middle.len().;
 let [3, 2] = middle.rev()..collect(Array).;
 ```
 
@@ -1263,9 +1275,31 @@ Calling reverse methods on a forward-only cursor raises an error. An empty
 double-ended cursor returns `Option.none().` from either end.
 
 For a custom double-ended source, `Iter.from_ends(front, back).` constructs
-`Iter(front, Option.some(DoubleEndedIter(back)).)`. Both zero-argument steps
+`Iter(front, Option.some(DoubleEndedIter(back))., Option.none().)`. Both zero-argument steps
 must return `Option.none().` when exhausted or `Option.some((item, rest)).`
 with a double-ended cursor for the same sequence minus the selected item.
+
+`xs.exact_size` holds an optional `ExactSizeIter`. When present, `xs.len().`
+returns the remaining `Uint` count without pulling any items. Calling `len`
+without an exact size raises an error. Use `count` to count by traversal.
+Exact size is independent of double-ended support. For example, `repeat` is
+double-ended but has no finite length.
+
+Array iterators, `empty`, `once`, `once_with`, `repeat_n`, and ranges have
+exact sizes when their lengths fit in `Uint`. `map` and `rev` preserve the
+size. `chain` adds two known sizes, leaving the size unknown on overflow.
+`filter` and `filter_map` cannot predict how many items will pass.
+
+`take`, `drop`, `step_by`, `zip`, `enumerate`, and `chunks` preserve exact
+size and support reverse pulls when all inputs are both exact-sized and
+double-ended. Reverse pulls preserve forward grouping: `zip` skips unmatched
+tails, `enumerate` keeps the original indices, and `chunks` yields any short
+final chunk first, with the items inside each chunk still in forward order.
+
+For a custom source, pass `Option.some(ExactSizeIter(n)).` as the third
+argument to `Iter`, or use `Iter.from_sized_ends(front, back, n).` for a
+double-ended source. Each successful pull must return a cursor with exactly
+one fewer item. At zero, both ends must return `Option.none().`.
 
 `map(f).`, `filter(predicate).`, `flatten().`, `take(n).`, and `drop(n).` wrap a
 cursor without pulling it. `flatten().` turns an iterator of iterators into a

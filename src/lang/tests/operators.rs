@@ -30,6 +30,12 @@ fn test_standard_infix_and_prefix_application_syntax() {
 }
 
 #[test]
+fn primitive_fast_path_follows_the_definition_not_the_spelling() {
+    assert_returned("let opl 70 + = fn(x, y) { x - y }; 50 + 8", 42);
+    assert_returned("let opl 70 + = -; 50 + 8", 42);
+}
+
+#[test]
 fn test_standard_operators_dispatch_to_user_defined_fields() {
     let number = "let Number = fn(value) {
         let add = fn(rhs) value.add(rhs.value).;

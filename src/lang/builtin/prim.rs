@@ -97,6 +97,62 @@ pub fn compare(a: &Prim, b: &Prim) -> Option<Ordering> {
     })
 }
 
+/// Only successful, same-type operations bypass the standard forwarder.
+/// Let the original method report type errors, overflow and division by zero.
+pub fn binary(op: &str, a: &Prim, b: &Prim) -> Option<Prim> {
+    use Prim::*;
+    macro_rules! integer {
+        ($a:expr, $b:expr, $kind:ident) => {
+            match op {
+                "+" => $kind($a.checked_add(*$b)?),
+                "-" => $kind($a.checked_sub(*$b)?),
+                "*" => $kind($a.checked_mul(*$b)?),
+                "/" => $kind($a.checked_div(*$b)?),
+                "%" => $kind($a.checked_rem(*$b)?),
+                "&" => $kind($a & $b),
+                "|" => $kind($a | $b),
+                "^" => $kind($a ^ $b),
+                _ => return None,
+            }
+        };
+    }
+    if let (Float(x), Float(y)) = (a, b) {
+        // Operators use IEEE comparisons, unlike cmp's total order.
+        return Some(match op {
+            "+" => Float(x + y),
+            "-" => Float(x - y),
+            "*" => Float(x * y),
+            "/" if *y != 0.0 => Float(x / y),
+            "%" if *y != 0.0 => Float(x % y),
+            "==" => Bool(x == y),
+            "!=" => Bool(x != y),
+            "<" => Bool(x < y),
+            "<=" => Bool(x <= y),
+            ">" => Bool(x > y),
+            ">=" => Bool(x >= y),
+            _ => return None,
+        });
+    }
+    Some(match op {
+        "==" => Bool(compare(a, b)?.is_eq()),
+        "!=" => Bool(compare(a, b)?.is_ne()),
+        "<" => Bool(compare(a, b)?.is_lt()),
+        "<=" => Bool(compare(a, b)?.is_le()),
+        ">" => Bool(compare(a, b)?.is_gt()),
+        ">=" => Bool(compare(a, b)?.is_ge()),
+        _ => match (a, b) {
+            (Int(x), Int(y)) => integer!(x, y, Int),
+            (Uint(x), Uint(y)) => integer!(x, y, Uint),
+            (Bool(x), Bool(y)) => Bool(match op {
+                "&&" => *x && *y,
+                "||" => *x || *y,
+                _ => return None,
+            }),
+            _ => return None,
+        },
+    })
+}
+
 fn gcd(mut x: u64, mut y: u64) -> u64 {
     while y != 0 {
         (x, y) = (y, x % y);

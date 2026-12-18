@@ -1081,6 +1081,26 @@ async fn eval_child<'src>(
     EvalFrame::enter_run(|_| eval_frame(expr, env)).await
 }
 
+async fn apply_call<'src>(
+    function: &Value<'src>,
+    call: &Call<Expr<'src>>,
+    span: Span,
+    env: &Env<'src>,
+) -> Result<Value<'src>, Diagnostic> {
+    apply_function(
+        function,
+        call.args.value.iter(),
+        |arg| async move {
+            let value = eval_child(arg, env.clone()).await?;
+            Ok((ValueRef::new(value), Some(arg.span)))
+        },
+        call.origin,
+        span,
+        call.callee.span,
+    )
+    .await
+}
+
 async fn eval_frame<'src>(
     expr: &Spanned<Expr<'src>>,
     mut env: Env<'src>,
@@ -1121,30 +1141,47 @@ async fn eval_frame<'src>(
                     builtin::array::literal::create(values.into_iter().collect(), &env, expr.span)?
                 }
             }
-            Expr::Call(Call {
-                callee,
-                args,
-                origin,
-            }) => {
-                apply_function(
-                    &eval_child(callee, env.clone()).await?,
-                    args.value.iter(),
-                    |arg| {
-                        let env = env.clone();
-                        async move {
-                            eval_child(arg, env)
-                                .await
-                                .map(|value| (ValueRef::new(value), Some(arg.span)))
-                        }
-                    },
-                    *origin,
-                    expr.span,
-                    callee.span,
-                )
-                .await?
+            Expr::Call(call) => {
+                let function = eval_child(&call.callee, env.clone()).await?;
+                apply_call(&function, call, expr.span, &env).await?
             }
             Expr::Eval(Eval { operand, field }) => {
-                let value = eval_child(operand, env.clone()).await?;
+                let value = if field.is_none()
+                    && let Expr::Call(call) = &operand.value
+                    && call.origin == CallOrigin::Infix
+                    && let [left, right] = call.args.value.as_slice()
+                {
+                    let function = eval_child(&call.callee, env.clone()).await?;
+                    // Only bundled forwarding bodies have an internal span.
+                    // Use the definition's original name, never its local alias.
+                    if let Value::Definition(Definition::Function(f)) = &function
+                        && let ClosureCode::Body(body) = &f.definition().code
+                        && body.span.end == 0
+                        && let Some(op) = f.definition().rec_name
+                        && matches!(f.definition().params.as_slice(), [a, b]
+                            if matches!(a.value, Patt::Var(_)) && matches!(b.value, Patt::Var(_)))
+                    {
+                        let a = eval_child(left, env.clone()).await?;
+                        let b = eval_child(right, env.clone()).await?;
+                        if let (Value::Prim(x), Value::Prim(y)) = (&a, &b)
+                            && let Some(result) = builtin::prim::binary(op, x, y)
+                        {
+                            return Ok(Value::Prim(result));
+                        }
+                        apply_closure(
+                            f,
+                            [(a, left.span), (b, right.span)].into_iter(),
+                            |(v, span)| std::future::ready(Ok((ValueRef::new(v), Some(span)))),
+                            operand.span,
+                            call.callee.span,
+                        )
+                        .await?
+                    } else {
+                        apply_call(&function, call, operand.span, &env).await?
+                    }
+                } else {
+                    eval_child(operand, env.clone()).await?
+                };
                 if let Some(field) = field {
                     lookup_member_frame(&value, field.value, &env, field.span)
                         .await?

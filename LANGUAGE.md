@@ -24,6 +24,10 @@ a file, this reports the message and where the error occurred, then exits with
 code `1`. In the REPL, it stops only the current evaluation. The trailing dot
 is required: `error("message")` alone creates a struct without raising an error.
 
+For debugging, `inspect(value).` prints the value to standard output in REPL
+format, followed by a newline, then returns the same value. For example,
+`inspect(40). + 2` prints `40` and evaluates to `42` without an `Io` action.
+
 The REPL prints each expression result and saves it as `it`. A standalone
 `let` or `let { ... }` adds immutable bindings without changing `it`.
 These standalone declarations can end with or without a semicolon. To

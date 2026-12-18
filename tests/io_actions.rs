@@ -7,6 +7,12 @@ fn io_source(source: &str) -> SourceFile {
 }
 
 #[test]
+fn test_inspect_prints_on_evaluation_and_returns_its_argument() {
+    let file = SourceFile::new("let pending = inspect(40); inspect(2). + pending.");
+    assert_exit(&file.run(), 42, "2\n40\n", "");
+}
+
+#[test]
 fn test_let_bind_requires_a_bind_field() {
     for (source, message) in [
         ("let x <- 1; x", "Primitive type `int` has no field `bind`"),

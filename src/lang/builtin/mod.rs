@@ -6,7 +6,7 @@ mod spans;
 pub mod str;
 pub mod tuple;
 
-use std::rc::Rc;
+use std::{io::Write, rc::Rc};
 
 use super::{declare::*, diagnostic::Diagnostic, interp};
 
@@ -30,7 +30,20 @@ pub fn env<'src>() -> Env<'src> {
         }),
     );
 
-    Env::new().insert("error", error)
+    let inspect = intrinsic(
+        "inspect",
+        Env::new(),
+        &["value"],
+        Expr::Builtin(|expr, env| {
+            let value = &env["value"];
+            writeln!(std::io::stdout().lock(), "{value}").map_err(|err| {
+                Diagnostic::new(expr.span, format!("Failed to write to stdout: {err}"))
+            })?;
+            Ok(value.as_ref().clone())
+        }),
+    );
+
+    Env::new().insert("error", error).insert("inspect", inspect)
 }
 
 fn intrinsic<'src>(

@@ -67,6 +67,10 @@ fn test_if_evaluates_only_the_selected_branch() {
     assert_returned("if true { 40 + 2 } else { missing }", 42);
     assert_returned("if false { missing } else { 6 * 7 }", 42);
     assert_returned(
+        "if false { missing } else if true { 42 } else if missing { 1 } else { 0 }",
+        42,
+    );
+    assert_returned(
         "let x = 2;
          let y = if x + 1 < 4 {
              let x = 39;

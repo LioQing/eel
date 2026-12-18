@@ -1030,21 +1030,23 @@ pub fn expr_and_item_parsers<
         })
         .labelled("case expression");
 
-    let r#if = just(Token::If)
-        .ignore_then(expr.clone())
-        .then(braced_expr.clone())
-        .then(just(Token::Else).ignore_then(braced_expr))
-        .map_with(|((condition, then_branch), else_branch), e| {
-            Spanned::new(
-                SyntaxExpr::If(If {
-                    condition: Box::new(condition),
-                    then_branch: Box::new(then_branch),
-                    else_branch: Box::new(else_branch),
-                }),
-                e.span(),
-            )
-        })
-        .labelled("if expression");
+    let r#if = recursive(|nested_if| {
+        just(Token::If)
+            .ignore_then(expr.clone())
+            .then(braced_expr.clone())
+            .then(just(Token::Else).ignore_then(braced_expr.or(nested_if)))
+            .map_with(|((condition, then_branch), else_branch), e| {
+                Spanned::new(
+                    SyntaxExpr::If(If {
+                        condition: Box::new(condition),
+                        then_branch: Box::new(then_branch),
+                        else_branch: Box::new(else_branch),
+                    }),
+                    e.span(),
+                )
+            })
+            .labelled("if expression")
+    });
 
     let misplaced_import = just(Token::Import).try_map_with(|_, e| {
         Err(Rich::custom(
@@ -1403,12 +1405,13 @@ mod tests {
     }
 
     #[test]
-    fn test_if_requires_both_braced_branches() {
+    fn test_if_requires_braced_bodies_and_final_else() {
         for src in [
             "if true { 1 }",
             "if true { 1 } else",
             "if true 1 else { 2 }",
             "if true { 1 } else 2",
+            "if true { 1 } else if false { 2 }",
         ] {
             let tokens = lex::lexer().parse(src).unwrap();
             let (expr, _) = expr_and_item_parsers();

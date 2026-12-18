@@ -56,7 +56,7 @@ let {
         let max = fn(other) if gt(other). { value } else { other };
         let clamp = fn(low, high) {
             if cmp(low, high)..is_gt(). { error("Expected `clamp` bounds to satisfy min <= max"). }
-            else { if lt(low). { low } else { if gt(high). { high } else { value } } }
+            else { if lt(low). { low } else if gt(high). { high } else { value } }
         };
     };
 

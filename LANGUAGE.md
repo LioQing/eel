@@ -1616,11 +1616,13 @@ Use `a && b`, `a || b`, and `a.not().` with booleans. Import `std.ops.not`
 to write `not(a).`. `&&` binds more tightly than `||`. Both binary operators
 evaluate both operands, even if the left operand already determines the result.
 
-Use `if` to evaluate only one branch. The condition must evaluate to a
-boolean, and both branches must be enclosed in braces.
+Use `if` to evaluate only one branch. Each condition must evaluate to a
+boolean. You can chain any number of `else if` branches. The first true
+condition selects its branch. If none are true, the required final `else`
+branch runs. Enclose each branch body in braces.
 
 ```eel
-if 2 < 3 { 42 } else { 0 }
+if 2 < 1 { 0 } else if 2 < 3 { 42 } else { 1 }
 // 42
 ```
 

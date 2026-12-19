@@ -144,10 +144,11 @@ fn debug_shows_native_collection_contents() {
         r#"
         import std.collections.{ Map, TreeMap, Set, TreeSet, Heap, Deque }
         let map = Map().insert("key", [1, 2]).;
-        let "Map[\"key\": [1, 2]]" = $"{map, ?}";
-        let "TreeMap[1: true]" = $"{TreeMap().insert(1, true)., ?}";
-        let "Set[1] TreeSet[2]" = $"{Set().insert(1)., ?} {TreeSet().insert(2)., ?}";
-        let "Heap[3, 1] Deque[1, 3]" = $"{[1, 3].iter()..collect(Heap)., ?} {[1, 3].iter()..collect(Deque)., ?}";
+        let "{\"key\": [1, 2]}" = $"{map, ?}";
+        let "{1: true}" = $"{TreeMap().insert(1, true)., ?}";
+        let "{1} {2}" = $"{Set().insert(1)., ?} {TreeSet().insert(2)., ?}";
+        let "[3, 1] [1, 3]" = $"{[1, 3].iter()..collect(Heap)., ?} {[1, 3].iter()..collect(Deque)., ?}";
+        let "{} {} [] []" = $"{Map(), ?} {Set(), ?} {Heap(), ?} {Deque(), ?}";
         42
         "#,
     );

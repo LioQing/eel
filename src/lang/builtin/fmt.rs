@@ -94,9 +94,13 @@ impl<'src> DebugWriter<'_, 'src> {
                             ")"
                         };
                         self.group(open, close, xs.iter().map(Entry::Item), depth)?;
-                    } else if let Some((name, data)) = collections::contents(s) {
-                        self.output.push_str(name);
-                        self.group("[", "]", data.debug_entries(), depth)?;
+                    } else if let Some(data) = collections::contents(s) {
+                        use collections::Collection::*;
+                        let (open, close) = match data {
+                            Map(_) | TreeMap(_) | Set(_) | TreeSet(_) => ("{", "}"),
+                            Heap(_) | Deque(_) => ("[", "]"),
+                        };
+                        self.group(open, close, data.debug_entries(), depth)?;
                     } else {
                         self.output.push_str(s.name.unwrap_or("<struct>"));
                         self.group("(", ")", s.args.iter().map(Entry::Field), depth)?;

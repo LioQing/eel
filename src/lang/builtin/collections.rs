@@ -345,7 +345,7 @@ impl<'src> Collection<'src> {
     }
 }
 
-pub fn contents<'a, 'src>(s: &'a Struct<'src>) -> Option<(&'src str, &'a Collection<'src>)> {
+pub fn contents<'a, 'src>(s: &'a Struct<'src>) -> Option<&'a Collection<'src>> {
     let name = s.name?;
     let binding = match name {
         "Map" => "__map_data",
@@ -362,7 +362,7 @@ pub fn contents<'a, 'src>(s: &'a Struct<'src>) -> Option<(&'src str, &'a Collect
     let Value::Native(NativeValue::Collection(data)) = s.applied_env.get(binding)?.as_ref() else {
         return None;
     };
-    (s.ctor == ctor.definition().id).then_some((name, data))
+    (s.ctor == ctor.definition().id).then_some(data)
 }
 
 // Build directly in the empty Map's trie. No intermediate Eel Map, Option,
@@ -374,7 +374,7 @@ impl<'s> Counts<'s> {
         let Value::Struct(result) = env["result"].as_ref() else {
             unreachable!()
         };
-        let Some((_, Collection::Map(map))) = contents(result) else {
+        let Some(Collection::Map(map)) = contents(result) else {
             unreachable!()
         };
         Self(map.clone())
